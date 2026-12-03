@@ -12,7 +12,7 @@ enum DemoData {
             "profile": {"ok": true, "data": {"stats": {"lifetime_tokens": 12458000, "peak_daily_tokens": 850000, "most_used_reasoning_effort": "high"}}}
           }},
           "local-usage": {
-            "sqlite_threads": {"selected": {"by_model": [{"model":"gpt-6.1-sol", "threads":42, "tokens_used":2350000}, {"model":"gpt-6.1-terra", "threads":18, "tokens_used":1230000}]}},
+            "sqlite_threads": {"selected": {"tokens_used_sum":3580000, "by_model": [{"model":"gpt-6.1-sol", "threads":42, "tokens_used":2350000}, {"model":"gpt-6.1-terra", "threads":18, "tokens_used":1230000}]}},
             "sessions": {"final_token_totals_sum":{"total_tokens":3580000,"input_tokens":2920000,"output_tokens":660000,"cached_input_tokens":2100000},
               "daily_usage":[{"date":"2026-11-04","sessions":8,"total_tokens":420000,"input_tokens":360000,"output_tokens":60000},{"date":"2026-11-05","sessions":5,"total_tokens":310000,"input_tokens":260000,"output_tokens":50000}],
               "top_sessions_by_total_tokens":[{"session_file":"sessions/example.jsonl","project":"~/Projects/Example","model":"gpt-6.1-sol","date":"2026-11-05","usage":{"total_tokens":180000}}]}

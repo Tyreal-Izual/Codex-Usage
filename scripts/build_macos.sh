@@ -13,7 +13,7 @@ if [[ "$MODE" != --release && "$MODE" != --development ]]; then
 fi
 source "$ROOT/scripts/xcode_env.sh"
 PYTHON="${USAGE_PYTHON:-python3}"
-APP="$ROOT/dist/Usage.app"
+APP="${USAGE_DIST_DIR:-$ROOT/dist}/Usage.app"
 mkdir -p "$ROOT/.build" "$APP/Contents/MacOS" "$APP/Contents/Resources"
 CONFIG=release
 [[ "$MODE" == --development ]] && CONFIG=debug
@@ -37,7 +37,7 @@ else
   export PYINSTALLER_CONFIG_DIR="$ROOT/.build/pyinstaller-cache"
   .build/python/bin/python -m PyInstaller --noconfirm --onedir --name usage-helper \
     --distpath "$ROOT/.build/frozen" --workpath "$ROOT/.build/pyinstaller" \
-    --specpath "$ROOT/.build" --log-level WARN native_backend.py
+    --add-data "$ROOT/codex_session_usage.py:." --specpath "$ROOT/.build" --log-level WARN native_backend.py
   HELPER_SOURCE="$ROOT/.build/frozen/usage-helper"
 fi
 # Replace the entire generated helper in either mode, including old frozen libraries.

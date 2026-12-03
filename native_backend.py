@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, TextIO
 
+from codex_host_usage import HostUsage, host_list
 import codex_radar
 import codex_usage
 from usage_common import cache_directory, tls_diagnostics
@@ -18,7 +19,7 @@ from usage_reports import collect_report, report_has_error
 from usage_sources import SOURCES, SourceCache, check_environment, resolve_sources
 
 REPORTS = frozenset({"local-usage", "online-usage", "resets", "claude-usage",
-                     "isambard-status", "api-usage", "all", "codex-usage"})
+                     "isambard-status", "api-usage", "all", "codex-usage", "host-usage"})
 MAX_LINE_BYTES = 64 * 1024
 
 
@@ -27,6 +28,8 @@ class NativeBackend:
                  radar: Any = None) -> None:
         self.sources = sources
         self.cache_dir = cache_dir
+        self.hosts = ()
+        self.host_usage = HostUsage(cache_dir)
         # Native reports are only inspected and serialized; immutable sharing avoids
         # cloning every cached response while legacy callers retain mutable copies.
         self.cache = SourceCache(shared_snapshots=True)
@@ -45,11 +48,12 @@ class NativeBackend:
                 if (not isinstance(sources, list) or
                         any(not isinstance(s, str) or s not in SOURCES for s in sources)):
                     raise ValueError("sources must contain only codex, claude, isambard, radar")
+                self.hosts = host_list(request.get("ssh_hosts", []))
                 self.sources = frozenset(sources)
                 self.radar.set_enabled("radar" in self.sources)
                 if "radar" in self.sources:
                     self.radar.start()
-            enabled = self.sources
+            enabled, hosts = self.sources, self.hosts
         if action in {"hello", "configure"}:
             return {"protocol": 1, "sources": sorted(enabled),
                     "bundled_python": bool(getattr(sys, "frozen", False)),
@@ -75,7 +79,8 @@ class NativeBackend:
                     self.force_after = now + 30
         data, errors = collect_report(
             request["report"], top, days, 7, "1d", None, [], False, force,
-            enabled_sources=enabled, source_cache=self.cache, cache_dir=self.cache_dir)
+            enabled_sources=enabled, source_cache=self.cache, cache_dir=self.cache_dir,
+            ssh_hosts=hosts, host_usage=self.host_usage, refresh_hosts=request.get("force") is True)
         return {"ok": not errors and not report_has_error(data), "data": data, "errors": errors}
 
     @staticmethod

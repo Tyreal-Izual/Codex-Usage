@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import ssl
+import sqlite3
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +18,32 @@ class CollectionError(RuntimeError):
     def __init__(self, message: str, exit_code: int = 1) -> None:
         super().__init__(message)
         self.exit_code = exit_code
+
+
+def unix_milliseconds(value: Any) -> int | None:
+    if isinstance(value, (int, float)) or (isinstance(value, str) and value.isdigit()):
+        try:
+            number = float(value)
+        except ValueError:
+            return None
+        if not math.isfinite(number):
+            return None
+        return round(number if number > 10_000_000_000 else number * 1000)
+    if isinstance(value, str):
+        try:
+            timestamp = datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+        return round(timestamp * 1000)
+    return None
+
+
+def codex_thread_databases(home: Path) -> tuple[Path, Path]:
+    return home / "state_5.sqlite", home / "sqlite" / "state_5.sqlite"
+
+
+def connect_sqlite_readonly(path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
 
 
 def resolve_claude_home() -> Path:

@@ -10,12 +10,12 @@ enum Language: String, CaseIterable, Identifiable {
 }
 
 enum Report: String, CaseIterable, Identifiable {
-    case local = "local-usage", claude = "claude-usage", online = "online-usage"
+    case hosts = "host-usage", local = "local-usage", claude = "claude-usage", online = "online-usage"
     case resets, isambard = "isambard-status", api = "api-usage", radar
     var id: String { rawValue }
     var source: String {
         switch self {
-        case .local, .online, .resets, .api: return "codex"
+        case .local, .hosts, .online, .resets, .api: return "codex"
         case .claude: return "claude"
         case .isambard: return "isambard"
         case .radar: return "radar"
@@ -60,6 +60,25 @@ final class DashboardModel {
     var interval: Int { didSet { if interval != oldValue { save(interval, "interval"); restartPolling() } } }
     var automatic: Bool { didSet { if automatic != oldValue { save(automatic, "automatic"); restartPolling() } } }
     var sources: Set<String> { didSet { save(Array(sources).sorted(), "sources"); configurationChanged() } }
+    var selectedUsageScope: UsageScope = .combined {
+        didSet { if selectedUsageScope != oldValue { save(selectedUsageScope.id, "codexUsageScope") } }
+    }
+    var usageScope: UsageScope { sshHosts.isEmpty ? .local : selectedUsageScope }
+
+    var sshHosts: [String] {
+        didSet {
+            guard oldValue != sshHosts else { return }
+            if case .remote(let name) = selectedUsageScope, !sshHosts.contains(name) {
+                selectedUsageScope = .combined
+            }
+            save(sshHosts, "sshHosts")
+            cancelReports([.hosts])
+            storeReport(nil, for: .hosts)
+            errors.removeValue(forKey: .hosts)
+            updated.removeValue(forKey: .hosts)
+            configurationChanged()
+        }
+    }
     @ObservationIgnored private let reportStates = Dictionary(uniqueKeysWithValues: Report.allCases.map { ($0, ReportState()) })
     private(set) var loadedReports: Set<Report> = []
     var hasReports: Bool { !loadedReports.isEmpty }
@@ -98,7 +117,7 @@ final class DashboardModel {
     @ObservationIgnored private var historyRefresh: Task<Void, Never>?
     @ObservationIgnored private var revision = UUID()
     @ObservationIgnored private var connectionID = UUID()
-    private static let historyReports: Set<Report> = [.local, .claude, .api]
+    private static let historyReports: Set<Report> = [.local, .hosts, .claude, .api]
     private let reconnectDelay: Duration
 
     init(defaults: UserDefaults = .standard, demo: Bool = ProcessInfo.processInfo.arguments.contains("--demo"),
@@ -112,7 +131,15 @@ final class DashboardModel {
         days = min(365, max(1, defaults.object(forKey: "days") as? Int ?? 30))
         interval = min(300, max(3, defaults.object(forKey: "interval") as? Int ?? 15))
         automatic = defaults.object(forKey: "automatic") as? Bool ?? true
+        sshHosts = demo ? [] : (defaults.stringArray(forKey: "sshHosts") ?? [])
         sources = Set(defaults.stringArray(forKey: "sources") ?? ["codex", "claude", "radar", "isambard"])
+        if !demo, let saved = defaults.string(forKey: "codexUsageScope") {
+            if let scope = UsageScope.options(hosts: sshHosts).first(where: { $0.id == saved }) {
+                selectedUsageScope = scope
+            } else {
+                defaults.removeObject(forKey: "codexUsageScope")
+            }
+        }
         self.client.onDisconnect = { [weak self] message in
             self?.stop()
             self?.connectionError = message
@@ -249,6 +276,7 @@ final class DashboardModel {
         do {
             while true {
                 let selection = sources
+                let hosts = sshHosts
                 historyRefresh?.cancel()
                 historyRefresh = nil
                 cancelReports(Set(Report.allCases))
@@ -257,10 +285,13 @@ final class DashboardModel {
                     errors.removeValue(forKey: report)
                     updated.removeValue(forKey: report)
                 }
-                _ = try await client.request("configure", values: ["sources": .array(selection.sorted().map(JSONValue.string))])
+                _ = try await client.request("configure", values: [
+                    "sources": .array(selection.sorted().map(JSONValue.string)),
+                    "ssh_hosts": .array(hosts.map(JSONValue.string))
+                ])
                 guard revision == current else { return }
                 // Startup suppresses configurationChanged(); reconcile edits made while awaiting the reply.
-                guard selection == sources else { continue }
+                guard selection == sources, hosts == sshHosts else { continue }
                 connectionError = nil
                 refresh()
                 return
@@ -279,7 +310,7 @@ final class DashboardModel {
         let current = revision
         let requestedDays = days
         for report in Report.allCases where requested.contains(report) && sources.contains(report.source) && !pending.contains(report) {
-            if report == .api && !adminEnabled { continue }
+            if report == .api && !adminEnabled || report == .hosts && sshHosts.isEmpty { continue }
             let requestID = UUID()
             requestIDs[report] = requestID
             reconnectDeadlines[report] = SuspendingClock().now.advanced(by: reconnectDelay)

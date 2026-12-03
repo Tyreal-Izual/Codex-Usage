@@ -2,6 +2,46 @@ import XCTest
 @testable import UsageMac
 
 final class PresentationContractTests: XCTestCase {
+    func testHostHeaderReadsTheSelectedHostsLastSuccessfulSync() {
+        let report: JSONValue = .object([
+            "combined_updated_at_unix_ms": .integer(1_700_000_200_000),
+            "status": .array([
+                .object(["host": .string("first"), "synced_at": .integer(1_700_000_100), "error": .string("offline")]),
+                .object(["host": .string("second"), "synced_at": .integer(1_700_000_150)]),
+                .object(["host": .string("new"), "synced_at": .null])
+            ])
+        ])
+        XCTAssertEqual(UsageScope.combined.updatedMilliseconds(in: report), 1_700_000_200_000)
+        XCTAssertEqual(UsageScope.remote("first").updatedMilliseconds(in: report), 1_700_000_100_000)
+        XCTAssertEqual(UsageScope.remote("second").updatedMilliseconds(in: report), 1_700_000_150_000)
+        XCTAssertNil(UsageScope.remote("new").updatedMilliseconds(in: report))
+        XCTAssertNil(UsageScope.remote("missing").updatedMilliseconds(in: report))
+    }
+
+    func testOverviewTotalUsesFullSelectedScopeIncludingThreadsOutsideTopModels() {
+        let local: JSONValue = .object(["sqlite_threads": .object(["selected": .object([
+            "tokens_used_sum": .integer(1000), "by_model": .array([.object(["tokens_used": .integer(800)])])])])])
+        let hosts: JSONValue = .object([
+            "model_usage": .object(["total_tokens": .integer(1040)]),
+            "combined": .object(["totals": .object(["total_tokens": .integer(200)])]),
+            "hosts": .object(["devbox": .object(["totals": .object(["total_tokens": .integer(60)])])])])
+        XCTAssertEqual(UsageScope.local.totalTokens(in: local), .integer(1000))
+        XCTAssertEqual(UsageScope.combined.totalTokens(in: hosts), .integer(1040))
+        XCTAssertEqual(UsageScope.remote("devbox").totalTokens(in: hosts), .integer(60))
+        XCTAssertEqual(UsageScope.remote("missing").totalTokens(in: hosts), .null)
+    }
+
+    func testHostTokenSplitUsesShortUnitsAndPreservesFullCounts() throws {
+        let data: JSONValue = .object(["source": .string("local_sqlite_and_ssh"),
+                                      "local_tokens": .integer(21_532_410_549),
+                                      "additional_ssh_tokens": .integer(521_942_376)])
+        let split = try XCTUnwrap(HostTokenSplit(data))
+        XCTAssertEqual(split.compact, "21.53B + 521.94M")
+        XCTAssertTrue(split.description(.zh).contains("21,532,410,549"))
+        XCTAssertTrue(split.description(.en).contains("521,942,376"))
+        XCTAssertNil(HostTokenSplit(.null))
+    }
+
     @MainActor
     func testLimitsIgnoreUnrelatedMetadataButKeepVisibleChanges() {
         let original = DemoData.reports[.online]!

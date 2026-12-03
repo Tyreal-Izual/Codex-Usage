@@ -4,6 +4,70 @@ import Observation
 
 final class DashboardLifecycleTests: XCTestCase {
     @MainActor
+    func testUsageScopePreferenceSurvivesRestartAndDoesNotCollideWithHostNames() {
+        let suite = "UsageScopeTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func reopen() -> DashboardModel { DashboardModel(defaults: defaults, demo: false, client: FakeCollectorConnection()) }
+        let first = reopen()
+        XCTAssertEqual(first.selectedUsageScope, .combined)
+        first.sshHosts = ["all", "local"]
+        XCTAssertEqual(first.usageScope, .combined)
+        for selection in [UsageScope.local, .remote("local"), .remote("all"), .combined] {
+            first.selectedUsageScope = selection
+            XCTAssertEqual(reopen().usageScope, selection)
+        }
+        first.selectedUsageScope = .remote("all")
+        first.sshHosts = ["local"]
+        XCTAssertEqual(reopen().usageScope, .combined)
+        defaults.set("ssh:missing", forKey: "codexUsageScope")
+        let repaired = reopen()
+        XCTAssertEqual(repaired.usageScope, .combined)
+        repaired.sshHosts.append("missing")
+        XCTAssertEqual(reopen().usageScope, .combined)
+    }
+
+    @MainActor
+    func testUsageScopeTracksHostSelectionAcrossReportsAndRemoval() {
+        let fixture = ModelFixture()
+        defer { fixture.close() }
+        let model = fixture.model
+        XCTAssertEqual(model.usageScope, .local)
+        model.sshHosts = ["devbox", "other"]
+        XCTAssertEqual(model.usageScope, .combined)
+        model.selectedUsageScope = .local
+        XCTAssertEqual(model.usageScope, .local)
+        model.selectedUsageScope = .remote("devbox")
+        model.sshHosts.removeAll { $0 == "other" }
+        XCTAssertEqual(model.usageScope, .remote("devbox"))
+        model.sshHosts = ["other"]
+        XCTAssertEqual(model.usageScope, .combined)
+        model.sshHosts = []
+        XCTAssertEqual(model.usageScope, .local)
+    }
+
+    @MainActor
+    func testSSHHostsAreOptInAndRemovedHostReportIsClearedFromExport() async throws {
+        let fixture = ModelFixture()
+        defer { fixture.close() }
+        let model = fixture.model
+        await model.start()
+        let ready = await eventually { model.canRefresh }
+        XCTAssertTrue(ready)
+        XCTAssertNil(model.reports[.hosts])
+        model.sshHosts = ["fixture"]
+        let added = await eventually { model.reports[.hosts] != nil && model.canRefresh }
+        XCTAssertTrue(added)
+        let configuration = fixture.client.requests.last { $0.action == "configure" }
+        XCTAssertEqual(configuration?.values["ssh_hosts"], .array([.string("fixture")]))
+        model.sshHosts = []
+        let removed = await eventually { model.reports[.hosts] == nil && model.canRefresh }
+        XCTAssertTrue(removed)
+        let snapshot = try JSONDecoder().decode(JSONValue.self, from: model.exportData())
+        XCTAssertEqual(snapshot["reports"]["host-usage"], .null)
+    }
+
+    @MainActor
     func testSourceObservationIsIsolatedAndFullExportRetainsEveryField() async throws {
         let model = DashboardModel(demo: true)
         await model.start()

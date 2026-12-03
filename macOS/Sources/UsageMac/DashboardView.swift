@@ -38,7 +38,8 @@ struct DashboardView: View {
             .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(model.demo ? language.text("Demo data", "演示数据") : language.text("On this Mac", "此 Mac 上的数据"), systemImage: "desktopcomputer")
+                    Label(model.demo ? language.text("Demo data", "演示数据") : (model.codexEnabled && !model.sshHosts.isEmpty
+                        ? language.text("This Mac and SSH hosts", "此 Mac 和 SSH 主机") : language.text("On this Mac", "此 Mac 上的数据")), systemImage: "desktopcomputer")
                         .font(.caption).foregroundStyle(DashboardTheme.muted)
                     SettingsLink { Label(language.text("Settings", "设置"), systemImage: "gearshape") }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding().background(DashboardTheme.background)
@@ -130,7 +131,7 @@ struct DashboardView: View {
             case .codex:
                 SourceSection(report: .online, model: model) { CodexLimits(data: $0, language: language).equatable() }
                     .id(codexLimitsID)
-                SourceSection(report: .local, model: model) { LocalDetails(data: $0, claude: false, language: language) }
+                CodexHistory(model: model)
                 SourceSection(report: .resets, model: model) { ResetCredits(data: $0, language: language).equatable() }
                 SourceSection(report: .online, model: model) { ProfileStatistics(data: $0, language: language) }
             case .claude:
@@ -176,17 +177,7 @@ struct DashboardView: View {
                     }
                 }
                 if model.sources.contains("codex") {
-                    SourceSection(report: .local, model: model, fillHeight: true) { data in
-                        ModelUsage(title: language.text("Codex Models", "Codex 模型"),
-                                   items: data["sqlite_threads"]["selected"]["by_model"].items,
-                                   tokenKey: "tokens_used", countKey: "threads", language: language,
-                                   subtitle: language.text("Local thread database", "本地会话数据库"),
-                                   updatedAt: data["sqlite_threads"]["selected"]["updated_at_unix_ms"].number,
-                                   fillHeight: true,
-                                   unavailable: !data["sqlite_threads"]["selected"]["error"].errorText.isEmpty,
-                                   detailTitle: language.text("View full Codex details", "查看 Codex 完整详情"),
-                                   showDetails: { selection = .codex })
-                    }
+                    CodexModelOverview(model: model) { selection = .codex }
                 }
             }
             SourceSection(report: .resets, model: model) { ResetCredits(data: $0, language: language).equatable() }

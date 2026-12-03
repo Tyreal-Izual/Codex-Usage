@@ -38,26 +38,31 @@ struct ModelUsage: View {
     var updatedAt: Double?
     var fillHeight = false
     var unavailable = false
+    var totalTokens: JSONValue?
     var detailTitle = ""
     var showDetails: (() -> Void)?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
             Panel(title: title, subtitle: subtitle, facts: updateFacts(now: timeline.date), fillHeight: fillHeight) {
-                ModelUsageContent(items: items, tokenKey: tokenKey, countKey: countKey,
-                                  language: language, unavailable: unavailable).equatable()
-                if let showDetails {
-                    Button(action: showDetails) {
-                        HStack(spacing: 6) { Text(detailTitle); Image(systemName: "arrow.right") }
-                            .font(.subheadline.weight(.semibold)).padding(.vertical, 5)
-                    }
-                    .buttonStyle(.plain).foregroundStyle(DashboardTheme.accent)
-                }
+                cardContent
             }
         }
     }
 
-    private func updateFacts(now: Date) -> [PanelFact] {
+    @ViewBuilder var cardContent: some View {
+        ModelUsageContent(items: items, tokenKey: tokenKey, countKey: countKey,
+                          language: language, unavailable: unavailable, totalTokens: totalTokens).equatable()
+        if let showDetails {
+            Button(action: showDetails) {
+                HStack(spacing: 6) { Text(detailTitle); Image(systemName: "arrow.right") }
+                    .font(.subheadline.weight(.semibold)).padding(.vertical, 5)
+            }
+            .buttonStyle(.plain).foregroundStyle(DashboardTheme.accent)
+        }
+    }
+
+    func updateFacts(now: Date) -> [PanelFact] {
         guard let updatedAt, updatedAt.isFinite, updatedAt > 0,
               let date = LimitFormatting.timestamp(.number(updatedAt / 1000)) else { return [] }
         return [PanelFact(id: "updated", label: language.text("Updated", "更新于"),
@@ -73,21 +78,23 @@ private struct ModelUsageContent: View, Equatable {
     let countKey: String
     let language: Language
     let unavailable: Bool
+    let totalTokens: JSONValue?
 
     var body: some View {
         let distribution = ModelDistribution(items: items, tokenKey: tokenKey, countKey: countKey, locale: language.locale)
+        let total = totalTokens ?? distribution.total.map(JSONValue.number) ?? .null
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 HStack(spacing: 4) {
-                    Text(distribution.total.map { JSONValue.number($0).display(locale: language.locale) } ?? "—")
-                        .highlightChanges(value: distribution.total.map { JSONValue.number($0).display })
+                    Text(total.display(locale: language.locale))
+                        .highlightChanges(value: total.number == nil ? nil : total.display)
                     Text(language.text("Tokens Used", "已用 token"))
                 }.accessibilityElement(children: .combine)
                 Spacer()
                 HStack(spacing: 4) {
                     Text(unavailable ? "—" : String(distribution.rows.count))
                         .highlightChanges(value: unavailable ? nil : String(distribution.rows.count))
-                    Text(language.text("Models", "个模型"))
+                    Text(language.text(distribution.rows.count == 1 ? "Model" : "Models", "个模型"))
                 }.accessibilityElement(children: .combine)
             }.font(.subheadline.weight(.semibold)).foregroundStyle(DashboardTheme.muted).monospacedDigit()
             ModelShareBar(distribution: distribution, locale: language.locale)

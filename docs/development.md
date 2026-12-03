@@ -31,7 +31,7 @@ without an open window. Preferences live in UserDefaults. Request IDs, `days` an
   A healthy reply preserves the connection; failed probes, control timeouts, EOF, process exit or
   malformed replies close the session and fail pending requests. Intentional stop is silent.
 - **Isolation:** the helper admits one collection per report and has capacity for all
-  eight report types. Duplicates are rejected before submission; late results can fill
+  nine report types. Duplicates are rejected before submission; late results can fill
   the cache. Control/Radar reads bypass the pool; Radar has its own fetch worker.
 - **Capture:** the optional Claude refresher drains stdout/stderr while the CLI runs,
   with bounded cleanup after timeout.
@@ -45,7 +45,7 @@ without an open window. Preferences live in UserDefaults. Request IDs, `days` an
 | `CLAUDE_USAGE_SNAPSHOT` | Limit snapshot: `~/.claude/usage-dashboard.json` |
 | `CLAUDE_USAGE_STALE_SECONDS` | Snapshot stale threshold: 900 seconds, minimum 60 |
 | `CLAUDE_USAGE_PROJECT_DIR` | Trusted project for the optional refresher |
-| `CODEX_USAGE_CACHE_DIR` | Public caches: `~/Library/Caches/codex-usage` |
+| `CODEX_USAGE_CACHE_DIR` | Public snapshots and private SSH usage metadata in `~/Library/Caches/codex-usage` |
 | `CODEX_USAGE_EXPORT_DIR` | CLI exports: `~/Downloads/codex-usage`; App exports use the save dialog |
 | `SSL_CERT_FILE` | Custom CA bundle; otherwise macOS `/etc/ssl/cert.pem` is used |
 | `OPENAI_ADMIN_KEY` | Optional organization usage/cost API; not needed for subscriptions |
@@ -91,6 +91,7 @@ codesign --verify --deep --strict dist/Usage.app
 open dist/Usage.app --args --demo
 ```
 
+Set `USAGE_DIST_DIR` to stage a separate app bundle while the regular copy is in use.
 Development builds require the checkout and selected Python; release builds bundle
 Python. Switching build modes replaces the helper directory completely. Native builds
 and tests require full Xcode; standalone Command Line Tools lack the SwiftUI macro
@@ -131,7 +132,11 @@ exercise highlights. Assess multi-day growth separately on a running app.
 
 Codex daily totals are grouped by session start date, not per-event consumption.
 Session totals use JSONL logs; model totals use SQLite threads and can differ.
-Native model lists show the top 20 entries; their totals and shares use those entries.
+Local SQLite model lists show the top 20 entries. The share bars and table percentages use those displayed rows.
+
+The overview and Codex detail pages share the scope saved in Settings. It defaults to all hosts and returns to that default when the selected SSH host is removed. The model overview shows the abbreviated local and additional SSH counts at the right of the combined header. The Tokens Used row below shows the full scoped count, including SQLite threads outside the local top-model display limit. The all-host model card keeps the local SQLite thread history and merges remote JSONL counters by thread UUID, retaining the larger cumulative count on overlap. If there is no usable thread database with identities, it falls back to session-log model totals. The separate token history, daily rows and host status counts are based on available session logs. The local and combined token history apply the same UUID deduplication to copied logs.
+The overview shows the last successful SSH sync for the selected host. All hosts shows the newest timestamp among local thread activity (or local log usage in log-only mode) and successful SSH syncs. Failed attempts keep the previous sync time.
+The SSH worker scans `$CODEX_HOME/sessions` (default `~/.codex/sessions`) using Python 3.7+ and the standard library. Automatic SSH reads are cached per host for 60 seconds. Each file contributes its last recorded cumulative usage. When a UUID appears on several hosts, the snapshot with the newest usage event wins, with total tokens breaking ties. Legacy files without a recoverable UUID use a host-specific file identity. A host without a successful snapshot is marked unavailable and excluded from the combined total.
 
 Claude counts each message/request identity once across files, retaining the snapshot
 with the greatest total usage (latest timestamp breaks ties). Counters from duplicate

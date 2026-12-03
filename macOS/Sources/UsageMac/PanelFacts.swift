@@ -12,7 +12,9 @@ struct PanelFactBadge: View, Equatable {
     }
     var body: some View {
         HStack(spacing: 5) {
-            Text(fact.label).fontWeight(.semibold).foregroundStyle(DashboardTheme.muted)
+            if !fact.label.isEmpty {
+                Text(fact.label).fontWeight(.semibold).foregroundStyle(DashboardTheme.muted)
+            }
             Text(fact.value).fontWeight(.semibold).foregroundStyle(valueColor).monospacedDigit()
                 .highlightChanges(value: fact.tracksChanges ? fact.value : nil)
         }

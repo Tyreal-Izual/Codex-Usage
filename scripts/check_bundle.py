@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -43,6 +44,26 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         if development:
             assert not (helper.parent / "_internal").exists(), "Development bundle retained frozen libraries"
         assert replies[2]["result"]["data"]["sqlite_threads"]["selected"]["tokens_used_sum"] == 42
+        # Execute the shipped SSH worker in an isolated fixture shell.
+        bin_dir = home / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "python3").symlink_to(sys.executable)
+        fake_ssh = bin_dir / "ssh"
+        fake_ssh.write_text('#!/bin/sh\nfor arg do command=$arg; done\nexec /bin/sh -c "$command"\n')
+        fake_ssh.chmod(0o700)
+        env["PATH"] = str(bin_dir) + ":/usr/bin:/bin"
+        session_dir = codex / "sessions/2026/12/01"
+        session_dir.mkdir(parents=True)
+        session = session_dir / "rollout-12345678-abcd-4321-abcd-123456789abc.jsonl"
+        session.write_text(json.dumps({"payload": {"info": {"total_token_usage": {"total_tokens": 17}}}}))
+        host_replies = {r["id"]: r for r in map(json.loads, run("--sources", "codex", payload=(
+            '{"id":1,"action":"configure","sources":["codex"],"ssh_hosts":["fixture"]}\n'
+            '{"id":2,"action":"report","report":"host-usage"}\n'
+        )).splitlines())}
+        host_data = host_replies[2]["result"]["data"]
+        assert host_data["hosts"]["fixture"]["totals"]["total_tokens"] == 17
+        assert host_data["combined"]["totals"]["total_tokens"] == 17
+        assert host_data["model_usage"]["total_tokens"] == 17
         run("--statusline", "--install")
         command = json.loads((claude / "settings.json").read_text())["statusLine"]["command"]
         assert ("claude_usage_statusline.py" if development else "--statusline") in command
@@ -54,7 +75,7 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         run("--refresh-claude", "--help")
         run("--codex", "export", "--report", "local-usage", "--format", "json", "--output-dir", str(home / "exports"))
         assert len(list((home / "exports").glob("*.json"))) == 1
-    print("Bundle checks passed: CA trust, private pipes, SQLite, capture, refresher entry point and CLI export."
+    print("Bundle checks passed: CA trust, private pipes, SQLite, SSH usage, capture, refresher entry point and CLI export."
           + (" Public HTTPS probes passed." if https else ""))
 
 

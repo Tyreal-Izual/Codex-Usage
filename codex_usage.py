@@ -19,7 +19,10 @@ or secrets.
 
 from __future__ import annotations
 
-from usage_common import CollectionError, export_directory, ssl_context
+from codex_session_usage import USAGE_FIELDS, scan_session_file, session_identity, snapshot_rank
+from codex_host_usage import HostUsage, host_list
+from usage_common import (CollectionError, cache_directory, codex_thread_databases,
+                          connect_sqlite_readonly, export_directory, ssl_context, unix_milliseconds)
 import threading
 import argparse
 import contextlib
@@ -59,13 +62,6 @@ ORIGINATOR = "Codex Desktop"
 USER_AGENT = "codex-usage-local-script/3.0"
 ADMIN_KEY_ENV = "OPENAI_ADMIN_KEY"
 ADMIN_MAX_PAGES = 10
-USAGE_FIELDS = [
-    "input_tokens",
-    "cached_input_tokens",
-    "output_tokens",
-    "reasoning_output_tokens",
-    "total_tokens",
-]
 ONLINE_ENDPOINTS = {
     "rate_limit_status": "/wham/usage",
     "daily_token_usage_breakdown": "/wham/usage/daily-token-usage-breakdown",
@@ -200,24 +196,6 @@ def fmt_local_timestamp(value: Any) -> str:
         except ValueError:
             return value
     return str(value)
-
-
-def unix_milliseconds(value: Any) -> int | None:
-    if isinstance(value, (int, float)) or (isinstance(value, str) and value.isdigit()):
-        try:
-            number = float(value)
-        except ValueError:
-            return None
-        if not math.isfinite(number):
-            return None
-        return round(number if number > 10_000_000_000 else number * 1000)
-    if isinstance(value, str):
-        try:
-            timestamp = datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            return None
-        return round(timestamp * 1000)
-    return None
 
 
 def parse_dt(value: str | None) -> datetime | None:
@@ -716,17 +694,9 @@ def cmd_resets(args: argparse.Namespace) -> None:
         print_resets(data, warn_days=args.warn_days)
 
 
-def connect_sqlite_readonly(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-
-
 def sqlite_threads_summary(codex_home: Path, top_n: int) -> dict[str, Any]:
-    candidates = [
-        codex_home / "state_5.sqlite",
-        codex_home / "sqlite" / "state_5.sqlite",
-    ]
     summaries: list[dict[str, Any]] = []
-    for db_path in candidates:
+    for db_path in codex_thread_databases(codex_home):
         if not db_path.exists():
             continue
         con = None
@@ -839,68 +809,6 @@ _SESSION_CACHE: dict[str, tuple[tuple[int, int, int, int], dict[str, Any]]] = {}
 _SESSION_CACHE_LOCK = threading.Lock()
 
 
-def scan_session_file(file_path: Path) -> dict[str, Any]:
-    """Parse one transcript; unchanged files reuse only usage metadata."""
-    lines_seen = parse_errors = 0
-    read_failed = False
-    final_usage: dict[str, int] | None = None
-    model: str | None = None
-    provider: str | None = None
-    context_window: int | None = None
-    project: str | None = None
-
-    try:
-        with file_path.open("r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                lines_seen += 1
-                try:
-                    obj = json.loads(line)
-                except json.JSONDecodeError:
-                    parse_errors += 1
-                    continue
-                if not isinstance(obj, dict):
-                    continue
-                payload = (
-                    obj.get("payload")
-                    if isinstance(obj.get("payload"), dict)
-                    else obj
-                )
-                if not isinstance(payload, dict):
-                    continue
-
-                if isinstance(payload.get("model"), str):
-                    model = payload["model"]
-                if isinstance(payload.get("model_provider"), str):
-                    provider = payload["model_provider"]
-                if isinstance(payload.get("cwd"), str):
-                    project = payload["cwd"]
-
-                info = payload.get("info")
-                if isinstance(info, dict):
-                    total_usage = info.get("total_token_usage")
-                    if isinstance(total_usage, dict):
-                        parsed_usage = {
-                            key: int(total_usage.get(key) or 0)
-                            for key in USAGE_FIELDS
-                            if isinstance(total_usage.get(key), (int, float))
-                            and not isinstance(total_usage.get(key), bool)
-                            and math.isfinite(total_usage[key])
-                            and total_usage[key] >= 0
-                        }
-                        if parsed_usage:
-                            final_usage = parsed_usage
-                    if isinstance(info.get("model_context_window"), int):
-                        context_window = int(info["model_context_window"])
-    except OSError:
-        parse_errors += 1
-        read_failed = True
-
-
-    return dict(final_usage=final_usage, model=model, provider=provider,
-                context_window=context_window, project=project, lines_seen=lines_seen,
-                parse_errors=parse_errors, read_failed=read_failed)
-
-
 def cached_session_file(file_path: Path) -> dict[str, Any]:
     with _SESSION_CACHE_LOCK:
         try:
@@ -940,9 +848,8 @@ def scan_sessions_metadata(codex_home: Path, top_n: int = 10) -> dict[str, Any]:
     files_with_usage = 0
     mtime_values: list[datetime] = []
 
+    selected = {}
     for file_path in files:
-        date_key = session_date_from_path(file_path) or "unknown"
-        daily_sessions[date_key] += 1
         try:
             mtime_values.append(
                 datetime.fromtimestamp(file_path.stat().st_mtime).astimezone()
@@ -955,6 +862,17 @@ def scan_sessions_metadata(codex_home: Path, top_n: int = 10) -> dict[str, Any]:
         parse_errors += scanned["parse_errors"]
         if scanned["read_failed"]:
             continue
+        usage = scanned["final_usage"]
+        if usage:
+            files_with_usage += 1
+        identity = session_identity(scanned["session_id"], file_path.stem) or file_path
+        rank = snapshot_rank(usage, scanned["usage_time"])
+        if identity not in selected or rank > selected[identity][0]:
+            selected[identity] = rank, file_path, scanned
+
+    for _, file_path, scanned in selected.values():
+        date_key = session_date_from_path(file_path) or "unknown"
+        daily_sessions[date_key] += 1
         final_usage = scanned["final_usage"]
         model, provider = scanned["model"], scanned["provider"]
         context_window, project = scanned["context_window"], scanned["project"]
@@ -966,7 +884,6 @@ def scan_sessions_metadata(codex_home: Path, top_n: int = 10) -> dict[str, Any]:
         if context_window is not None:
             context_windows[str(context_window)] += 1
         if final_usage:
-            files_with_usage += 1
             for key, value in final_usage.items():
                 final_sum[key] += value
                 daily_usage[date_key][key] += value
@@ -1280,6 +1197,14 @@ def print_local_usage(data: dict[str, Any], top: int, days: int) -> None:
     print(
         "• Session token totals are taken from the final total_token_usage seen per session file to avoid obvious double-counting."
     )
+
+
+def cmd_host_usage(args: argparse.Namespace) -> None:
+    try:
+        hosts = host_list(args.host)
+    except ValueError as exc:
+        die(str(exc))
+    print_json(HostUsage(cache_directory()).collect(CODEX_HOME, hosts, args.days, cached_session_file))
 
 
 def cmd_local_usage(args: argparse.Namespace) -> None:
@@ -3175,6 +3100,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Number of recent daily rows to show. Must be at least 1. Default: 30.",
     )
     local_usage.set_defaults(func=cmd_local_usage)
+
+    host_usage = subparsers.add_parser("host-usage", help="Print deduplicated local and SSH session usage as JSON.")
+    host_usage.add_argument("--host", action="append", required=True, help="SSH alias or user@host. Repeat for more hosts.")
+    host_usage.add_argument("--days", type=positive_int, default=30, help="Number of daily history rows.")
+    host_usage.set_defaults(func=cmd_host_usage)
 
     online_usage = subparsers.add_parser(
         "online-usage",

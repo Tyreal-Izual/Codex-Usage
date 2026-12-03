@@ -25,6 +25,9 @@ struct SettingsView: View {
                 Text(language.text("Radar syncs every 4 hours. Refresh reads the cached snapshot. Source choices are saved on this Mac.", "Radar 每 4 小时同步，刷新读取缓存快照。来源选择会保存在此 Mac 上。"))
                     .font(.caption).foregroundStyle(DashboardTheme.muted)
             }
+            if model.codexEnabled && !model.demo {
+                SSHHostSettings(model: model)
+            }
             Section(language.text("Diagnostics", "诊断")) {
                 HStack {
                     Button(language.text("Check setup", "检查配置")) { Task { await model.checkSetup() } }
@@ -40,6 +43,53 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .background(DashboardTheme.background)
-        .frame(width: 480, height: model.diagnostics.isEmpty ? 510 : 660)
+        .frame(width: 480, height: model.diagnostics.isEmpty ? 630 : 720)
+    }
+}
+
+private struct SSHHostSettings: View {
+    @Bindable var model: DashboardModel
+    @State private var draft = ""
+    private var language: Language { model.language }
+    private var host: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var valid: Bool {
+        host.utf8.count <= 255 && host.wholeMatch(of: #/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9_.-]*/#) != nil
+    }
+
+    var body: some View {
+        Section(language.text("Codex SSH hosts", "Codex SSH 主机")) {
+            Picker(language.text("Show usage for", "显示用量范围"), selection: $model.selectedUsageScope) {
+                ForEach(UsageScope.options(hosts: model.sshHosts)) { scope in
+                    Text(scope.title(language)).tag(scope)
+                }
+            }
+            ForEach(model.sshHosts, id: \.self) { name in
+                HStack {
+                    Text(name)
+                    Spacer()
+                    Button(role: .destructive) { model.sshHosts.removeAll { $0 == name } } label: {
+                        Label(language.text("Remove", "移除") + " " + name, systemImage: "minus.circle")
+                    }.labelStyle(.iconOnly)
+                }
+            }
+            HStack {
+                TextField(language.text("SSH alias or user@host", "SSH 别名或 user@host"), text: $draft)
+                    .onSubmit(addHost)
+                Button(language.text("Add", "添加"), action: addHost)
+                    .disabled(!valid || model.sshHosts.contains(host))
+            }
+            if !host.isEmpty && !valid {
+                Text(language.text("Enter an SSH alias, hostname or user@host.", "请输入 SSH 别名、主机名或 user@host。"))
+            } else {
+                Text(language.text("Uses your existing SSH login and the host’s Python 3 to read Codex usage.", "使用现有 SSH 登录方式和远端 Python 3 读取 Codex 用量。"))
+                    .font(.caption).foregroundStyle(DashboardTheme.muted)
+            }
+        }
+    }
+
+    private func addHost() {
+        guard valid, !model.sshHosts.contains(host) else { return }
+        model.sshHosts.append(host)
+        draft = ""
     }
 }
