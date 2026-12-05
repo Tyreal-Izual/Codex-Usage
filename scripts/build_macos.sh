@@ -15,10 +15,14 @@ source "$ROOT/scripts/xcode_env.sh"
 PYTHON="${USAGE_PYTHON:-python3}"
 APP="${USAGE_DIST_DIR:-$ROOT/dist}/Usage.app"
 mkdir -p "$ROOT/.build" "$APP/Contents/MacOS" "$APP/Contents/Resources"
-CONFIG=release
-[[ "$MODE" == --development ]] && CONFIG=debug
-xcrun swift build --package-path macOS --scratch-path "$ROOT/.build/swift" -c "$CONFIG"
-BIN_DIR="$(xcrun swift build --package-path macOS --scratch-path "$ROOT/.build/swift" -c "$CONFIG" --show-bin-path)"
+SWIFT_BUILD=(xcrun swift build --package-path macOS --scratch-path "$ROOT/.build/swift")
+if [[ "$MODE" == --development ]]; then
+  SWIFT_BUILD+=(-c debug)
+else
+  SWIFT_BUILD+=(-c release -Xswiftc -DUSAGE_PACKAGED_RELEASE)
+fi
+"${SWIFT_BUILD[@]}"
+BIN_DIR="$("${SWIFT_BUILD[@]}" --show-bin-path)"
 cp "$BIN_DIR/UsageMac" "$APP/Contents/MacOS/UsageMac"
 if [[ "$MODE" == --development ]]; then
   # This runner deliberately keeps the checkout dependency for fast iteration.
@@ -39,6 +43,27 @@ else
     --distpath "$ROOT/.build/frozen" --workpath "$ROOT/.build/pyinstaller" \
     --add-data "$ROOT/codex_session_usage.py:." --specpath "$ROOT/.build" --log-level WARN native_backend.py
   HELPER_SOURCE="$ROOT/.build/frozen/usage-helper"
+  # Remove linker debug records containing the build machine's paths before signing.
+  xcrun strip -S "$APP/Contents/MacOS/UsageMac"
+  .build/python/bin/python - "$HELPER_SOURCE/Licenses" <<'PYTHON'
+from importlib.metadata import distribution
+from pathlib import Path
+import shutil
+import sys
+import sysconfig
+
+out = Path(sys.argv[1])
+out.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(Path(sysconfig.get_path("stdlib")) / "LICENSE.txt", out / "Python.txt")
+pyinstaller = distribution("pyinstaller")
+copying = next(f for f in pyinstaller.files if f.name == "COPYING.txt")
+shutil.copyfile(pyinstaller.locate_file(copying), out / "PyInstaller.txt")
+for license_file in Path("macOS/ThirdParty").glob("*.txt"):
+    shutil.copy(license_file, out)
+notices = Path(sys.base_prefix) / "Resources/English.lproj/Documentation/_sources/license.rst.txt"
+if notices.is_file():
+    shutil.copyfile(notices, out / "Python-third-party.txt")
+PYTHON
 fi
 # Replace the entire generated helper in either mode, including old frozen libraries.
 rm -rf "$APP/Contents/Resources/helper"
@@ -47,7 +72,7 @@ cp macOS/Info.plist "$APP/Contents/Info.plist"
 cp LICENCE "$APP/Contents/Resources/LICENCE"
 xcrun swift scripts/make_icon.swift "$ROOT/.build/Usage.iconset"
 iconutil -c icns "$ROOT/.build/Usage.iconset" -o "$APP/Contents/Resources/Usage.icns"
-# Local builds are ad-hoc signed. Developer ID signing/notarization is a release step.
+# Ad-hoc sign the assembled bundle. Release notes identify its signing status.
 codesign --force --sign - "$APP/Contents/MacOS/UsageMac"
 codesign --force --sign - "$APP"
 echo "Built: $APP ($MODE, $(uname -m))"

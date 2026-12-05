@@ -5,19 +5,15 @@
 原生 SwiftUI 仪表盘，集中查看 Codex 和 Claude Code 额度、token、模型与会话，
 并集成 Isambard 状态和 Codex Radar。**仅支持 macOS 14.4+。**
 
-## 构建与启动
+## 下载
 
-构建需要完整 Xcode 15.3+ 和 Python 3.10+；单独安装 Command Line Tools 不足以构建。
-先用 `⌘Q` 完全退出 Usage，再在仓库目录运行：
+[下载 Apple 芯片版 Usage](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [版本说明与 SHA-256 校验值](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest)
 
-```sh
-./scripts/build_macos.sh
-open dist/Usage.app
-```
+适用于 macOS 14.4 或更高版本的 Apple 芯片 Mac。解压后，将 **Usage.app** 拖入「应用程序」并打开。同一个应用即可查看本机、SSH 主机、Codex 和 Claude Code 的用量，内置 Python。
 
-首次构建在 `.build/python` 中安装 PyInstaller。生成的 App 自带 Python，运行时
-无需终端、浏览器或另装 Python/Node。按构建机器的 CPU 架构生成；本地使用临时签名，
-公开分发前仍需 Developer ID 签名与公证。
+首个发布包采用临时签名，未经 Apple 公证。首次打开时，macOS 可能会提示确认。[Apple 关于打开下载应用的说明](https://support.apple.com/zh-cn/102445)
+
+如需从源码构建，请参阅[开发文档](docs/development.md#build-and-checks)。
 
 ## 使用
 

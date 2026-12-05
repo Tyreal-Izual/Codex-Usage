@@ -9,16 +9,15 @@ token 汇总规则见[统计口径](development.md#data-boundaries)。
 
 ## 状态栏采集
 
-构建应用后，在仓库目录运行：
+将 Usage.app 安装到「应用程序」后运行：
 
 ```sh
-HELPER="$PWD/dist/Usage.app/Contents/Resources/helper/usage-helper"
+HELPER="/Applications/Usage.app/Contents/Resources/helper/usage-helper"
 "$HELPER" --statusline --install
 "$HELPER" --statusline --status
 ```
 
-如果已移入 Applications，将 `HELPER` 改为
-`/Applications/Usage.app/Contents/Resources/helper/usage-helper`。
+从源码构建时，将命令中的 `/Applications/Usage.app` 换成仓库内的 `dist/Usage.app`。
 
 随后在兼容的 Claude Code 客户端完成一次回复。已有自定义状态栏会保留，只有显式
 使用 `--force` 才覆盖。卸载用 `"$HELPER" --statusline --uninstall`；移动应用后重新安装。

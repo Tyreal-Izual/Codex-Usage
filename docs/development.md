@@ -77,8 +77,7 @@ Reduce Motion disables the pulse.
 
 ## Build and checks
 
-Quit Usage before rebuilding or starting demo mode. Open `macOS/Package.swift` in
-Xcode; `./scripts/build_macos.sh --development` builds against the checkout's Python.
+Building from source requires full Xcode 15.3+ and Python 3.10+. Quit Usage before rebuilding or starting demo mode. Open `macOS/Package.swift` in Xcode for development, or run `./scripts/build_macos.sh --development` to build against the checkout’s Python.
 Run checks from the checkout root:
 
 ```sh
@@ -91,7 +90,15 @@ codesign --verify --deep --strict dist/Usage.app
 open dist/Usage.app --args --demo
 ```
 
-Set `USAGE_DIST_DIR` to stage a separate app bundle while the regular copy is in use.
+The single local app entry is `dist/Usage.app`. Settings select the machine scope inside that app.
+For distribution, build in release mode, run the bundle checks above, and archive the app with its symlinks intact. For the Apple silicon release:
+
+```sh
+ditto -c -k --norsrc --noextattr --noacl --keepParent dist/Usage.app dist/Usage-macOS-arm64.zip
+shasum -a 256 dist/Usage-macOS-arm64.zip
+```
+
+Publish the ZIP and its SHA-256 on [GitHub Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases). Both READMEs use the stable asset name `Usage-macOS-arm64.zip`.
 Development builds require the checkout and selected Python; release builds bundle
 Python. Switching build modes replaces the helper directory completely. Native builds
 and tests require full Xcode; standalone Command Line Tools lack the SwiftUI macro
@@ -110,7 +117,7 @@ For a built app, `Contents/Resources/helper/usage-helper --check` inspects setup
 `--check-tls` checks CA loading offline, and `--check-https` probes public endpoints.
 Demo mode reads no account files, starts no helper and saves no preferences.
 UI checks should cover both languages, resizing, keyboard access, source switches,
-export and quit cleanup. Public signing/notarization and automatic updates remain release work.
+export and quit cleanup. The first downloadable build uses ad-hoc signing. Its release notes identify the architecture and notarization status.
 
 ## Memory checks
 

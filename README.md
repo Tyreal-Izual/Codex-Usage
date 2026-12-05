@@ -5,20 +5,15 @@
 A native SwiftUI dashboard for Codex and Claude Code limits, tokens, models and
 sessions, with Isambard status and Codex Radar. **macOS 14.4+ only.**
 
-## Build and open
+## Download
 
-Requires full Xcode 15.3+ and Python 3.10+ to build; standalone Command Line Tools are insufficient.
-Quit Usage with `⌘Q`, then run from the checkout root:
+[Download Usage for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [Release notes and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest)
 
-```sh
-./scripts/build_macos.sh
-open dist/Usage.app
-```
+Requires an Apple silicon Mac running macOS 14.4 or later. Unzip the download, move **Usage.app** into **Applications**, then open it. One app covers this Mac, your SSH hosts, Codex and Claude Code. Python is included.
 
-The first build installs PyInstaller in `.build/python`. The resulting app bundles
-Python and runs without a terminal, browser or separate Python/Node installation.
-It targets the build Mac's CPU architecture. Local builds use ad-hoc signing;
-public distribution still needs Developer ID signing and notarization.
+The first release is ad-hoc signed and has not been notarized by Apple. macOS may ask for approval on first launch. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
+
+For a local build from source, see the [build instructions](docs/development.md#build-and-checks).
 
 ## Use
 

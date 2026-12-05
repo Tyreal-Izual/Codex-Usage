@@ -11,16 +11,15 @@ never overwrite or substitute for that total, even when it is missing.
 
 ## Status line capture
 
-From the checkout root after building the app:
+After moving Usage.app into Applications, run the following commands.
 
 ```sh
-HELPER="$PWD/dist/Usage.app/Contents/Resources/helper/usage-helper"
+HELPER="/Applications/Usage.app/Contents/Resources/helper/usage-helper"
 "$HELPER" --statusline --install
 "$HELPER" --statusline --status
 ```
 
-For an app moved to Applications, set `HELPER` to
-`/Applications/Usage.app/Contents/Resources/helper/usage-helper` instead.
+For a source build, replace `/Applications/Usage.app` with the path to `dist/Usage.app` in your checkout.
 
 Then complete a response in a compatible Claude Code client. An existing custom
 status line is preserved unless you explicitly pass `--force`. Remove capture with

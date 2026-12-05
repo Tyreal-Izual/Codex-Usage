@@ -99,12 +99,16 @@ final class CollectorClient: CollectorConnection {
         if let bundled, FileManager.default.isExecutableFile(atPath: bundled.path) {
             task.executableURL = bundled
         } else {
+            #if USAGE_PACKAGED_RELEASE
+            throw BridgeError.message("The bundled usage collector is missing. Reinstall Usage.app.")
+            #else
             let root = environment["USAGE_PROJECT_DIR"].map { URL(fileURLWithPath: $0) }
                 ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent()
                     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             let python = environment["USAGE_PYTHON"] ?? "/usr/bin/env"
             task.executableURL = URL(fileURLWithPath: python)
             task.arguments = (python == "/usr/bin/env" ? ["python3"] : []) + ["-B", root.appendingPathComponent("native_backend.py").path]
+            #endif
         }
         // Configuration is applied before any network collectors start.
         task.arguments = (task.arguments ?? []) + ["--sources", "codex,claude"]

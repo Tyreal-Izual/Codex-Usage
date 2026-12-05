@@ -43,6 +43,9 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         assert replies[1]["result"]["bundled_python"] is (not development), "Helper does not match the requested build mode"
         if development:
             assert not (helper.parent / "_internal").exists(), "Development bundle retained frozen libraries"
+        else:
+            for notice in ("Python.txt", "PyInstaller.txt", "OpenSSL.txt", "Zstandard.txt"):
+                assert (helper.parent / "Licenses" / notice).stat().st_size > 0, notice
         assert replies[2]["result"]["data"]["sqlite_threads"]["selected"]["tokens_used_sum"] == 42
         # Execute the shipped SSH worker in an isolated fixture shell.
         bin_dir = home / "bin"
