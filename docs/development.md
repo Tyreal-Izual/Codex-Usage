@@ -90,6 +90,8 @@ codesign --verify --deep --strict dist/Usage.app
 open dist/Usage.app --args --demo
 ```
 
+The packaged app uses the active Xcode macOS SDK for both compilation and linking. The build checks the main executable's Mach-O load command against that SDK and the minimum OS in `Info.plist`. For v0.1.1, repeat the check on the **extracted** release app with `python3 scripts/check_bundle.py /path/to/Usage.app --expect-sdk 27.2`. The expected deployment target is 14.4.
+
 The single local app entry is `dist/Usage.app`. Settings select the machine scope inside that app.
 For distribution, build in release mode, run the bundle checks above, and archive the app with its symlinks intact. For the Apple silicon release:
 

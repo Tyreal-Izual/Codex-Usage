@@ -9,9 +9,9 @@ sessions, with Isambard status and Codex Radar. **macOS 14.4+ only.**
 
 [Download Usage for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [Release notes and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest)
 
-Requires an Apple silicon Mac running macOS 14.4 or later. Unzip the download, move **Usage.app** into **Applications**, then open it. One app covers this Mac, your SSH hosts, Codex and Claude Code. Python is included.
+Requires an Apple silicon Mac running macOS 14.4 or later. Unzip the download, move **Usage.app** into **Applications**, then open it. One app covers this Mac, your SSH hosts, Codex and Claude Code. Python is included. On macOS 26 and later, the window toolbar uses the system’s Liquid Glass appearance.
 
-The first release is ad-hoc signed and has not been notarized by Apple. macOS may ask for approval on first launch. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
+The download is ad-hoc signed and has not been notarized by Apple. macOS may ask for approval on first launch. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
 For a local build from source, see the [build instructions](docs/development.md#build-and-checks).
 

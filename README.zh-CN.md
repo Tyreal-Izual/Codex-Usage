@@ -9,9 +9,9 @@
 
 [下载 Apple 芯片版 Usage](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [版本说明与 SHA-256 校验值](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest)
 
-适用于 macOS 14.4 或更高版本的 Apple 芯片 Mac。解压后，将 **Usage.app** 拖入「应用程序」并打开。同一个应用即可查看本机、SSH 主机、Codex 和 Claude Code 的用量，内置 Python。
+适用于 macOS 14.4 或更高版本的 Apple 芯片 Mac。解压后，将 **Usage.app** 拖入「应用程序」并打开。同一个应用即可查看本机、SSH 主机、Codex 和 Claude Code 的用量，内置 Python。macOS 26 及以上版本的窗口工具栏使用系统液态玻璃外观。
 
-首个发布包采用临时签名，未经 Apple 公证。首次打开时，macOS 可能会提示确认。[Apple 关于打开下载应用的说明](https://support.apple.com/zh-cn/102445)
+下载包采用临时签名，未经 Apple 公证。首次打开时，macOS 可能会提示确认。[Apple 关于打开下载应用的说明](https://support.apple.com/zh-cn/102445)
 
 如需从源码构建，请参阅[开发文档](docs/development.md#build-and-checks)。
 

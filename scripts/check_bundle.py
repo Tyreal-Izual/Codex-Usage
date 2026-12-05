@@ -3,11 +3,30 @@
 import argparse
 import json
 import os
+import plistlib
 import sqlite3
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+
+def check_build_target(app: Path, sdk: str) -> None:
+    """Verify each architecture of the signed app's main executable."""
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    binary = app / "Contents/MacOS" / info["CFBundleExecutable"]
+    minimum = info["LSMinimumSystemVersion"]
+    architectures = subprocess.check_output(["xcrun", "lipo", "-archs", binary], text=True).split()
+    if not architectures:
+        raise ValueError(f"No Mach-O architectures in {binary}")
+    for arch in architectures:
+        output = subprocess.check_output(["xcrun", "vtool", "-arch", arch, "-show-build", binary], text=True)
+        fields = dict(line.split() for line in output.splitlines()
+                      if line.strip().startswith(("platform ", "minos ", "sdk ")))
+        expected = {"platform": "MACOS", "minos": minimum, "sdk": sdk}
+        if fields != expected:
+            raise ValueError(f"{binary.name} ({arch}) has {fields}, expected {expected}")
+        print(f"{binary.name} ({arch}): minos {minimum}, sdk {sdk}")
 
 
 def check(app: Path, *, https: bool = False, development: bool = False) -> None:
@@ -87,5 +106,12 @@ if __name__ == "__main__":
     parser.add_argument("app", type=Path)
     parser.add_argument("--https", action="store_true", help="Also probe public HTTPS without account data")
     parser.add_argument("--development", action="store_true", help="Check the source-backed helper and absence of frozen libraries")
+    parser.add_argument("--expect-sdk", help="Check the Mach-O SDK version and the deployment target against Info.plist")
+    parser.add_argument("--target-only", action="store_true", help="Only check the executable's build target")
     args = parser.parse_args()
-    check(args.app, https=args.https, development=args.development)
+    if args.target_only and not args.expect_sdk:
+        parser.error("--target-only requires --expect-sdk")
+    if args.expect_sdk:
+        check_build_target(args.app, args.expect_sdk)
+    if not args.target_only:
+        check(args.app, https=args.https, development=args.development)

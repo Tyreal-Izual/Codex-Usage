@@ -42,17 +42,10 @@ enum DashboardTheme {
 
 struct DashboardAppearance: ViewModifier {
     func body(content: Content) -> some View {
-        let themed = content
+        content
             .preferredColorScheme(.dark)
             .foregroundStyle(DashboardTheme.ink)
             .tint(DashboardTheme.accent)
-            .toolbarBackground(DashboardTheme.panelStrong, for: .windowToolbar)
-            .toolbarColorScheme(.dark, for: .windowToolbar)
-        if #available(macOS 15, *) {
-            themed.toolbarBackgroundVisibility(.visible, for: .windowToolbar)
-        } else {
-            themed.toolbarBackground(.visible, for: .windowToolbar)
-        }
     }
 }
 

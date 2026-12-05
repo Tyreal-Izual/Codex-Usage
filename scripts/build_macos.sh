@@ -15,7 +15,11 @@ source "$ROOT/scripts/xcode_env.sh"
 PYTHON="${USAGE_PYTHON:-python3}"
 APP="${USAGE_DIST_DIR:-$ROOT/dist}/Usage.app"
 mkdir -p "$ROOT/.build" "$APP/Contents/MacOS" "$APP/Contents/Resources"
-SWIFT_BUILD=(xcrun swift build --package-path macOS --scratch-path "$ROOT/.build/swift")
+# The Swift compiler and the Clang link driver both need the selected SDK root.
+MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+SWIFT_BUILD=(xcrun swift build --package-path macOS --scratch-path "$ROOT/.build/swift"
+  --sdk "$MACOS_SDK"
+  -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$MACOS_SDK")
 if [[ "$MODE" == --development ]]; then
   SWIFT_BUILD+=(-c debug)
 else
@@ -75,4 +79,5 @@ iconutil -c icns "$ROOT/.build/Usage.iconset" -o "$APP/Contents/Resources/Usage.
 # Ad-hoc sign the assembled bundle. Release notes identify its signing status.
 codesign --force --sign - "$APP/Contents/MacOS/UsageMac"
 codesign --force --sign - "$APP"
+"$PYTHON" -B scripts/check_bundle.py "$APP" --target-only --expect-sdk "$(xcrun --sdk macosx --show-sdk-version)"
 echo "Built: $APP ($MODE, $(uname -m))"
