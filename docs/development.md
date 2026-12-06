@@ -31,7 +31,7 @@ without an open window. Preferences live in UserDefaults. Request IDs, `days` an
   A healthy reply preserves the connection; failed probes, control timeouts, EOF, process exit or
   malformed replies close the session and fail pending requests. Intentional stop is silent.
 - **Isolation:** the helper admits one collection per report and has capacity for all
-  nine report types. Duplicates are rejected before submission; late results can fill
+  ten report types. Duplicates are rejected before submission; late results can fill
   the cache. Control/Radar reads bypass the pool; Radar has its own fetch worker.
 - **Capture:** the optional Claude refresher drains stdout/stderr while the CLI runs,
   with bounded cleanup after timeout.
@@ -145,7 +145,9 @@ Local SQLite model lists show the top 20 entries. The share bars and table perce
 
 The overview and Codex detail pages share the scope saved in Settings. It defaults to all hosts and returns to that default when the selected SSH host is removed. The model overview shows the abbreviated local and additional SSH counts at the right of the combined header. The Tokens Used row below shows the full scoped count, including SQLite threads outside the local top-model display limit. The all-host model card keeps the local SQLite thread history and merges remote JSONL counters by thread UUID, retaining the larger cumulative count on overlap. If there is no usable thread database with identities, it falls back to session-log model totals. The separate token history, daily rows and host status counts are based on available session logs. The local and combined token history apply the same UUID deduplication to copied logs.
 The overview shows the last successful SSH sync for the selected host. All hosts shows the newest timestamp among local thread activity (or local log usage in log-only mode) and successful SSH syncs. Failed attempts keep the previous sync time.
-The SSH worker scans `$CODEX_HOME/sessions` (default `~/.codex/sessions`) using Python 3.7+ and the standard library. Automatic SSH reads are cached per host for 60 seconds. Each file contributes its last recorded cumulative usage. When a UUID appears on several hosts, the snapshot with the newest usage event wins, with total tokens breaking ties. Legacy files without a recoverable UUID use a host-specific file identity. A host without a successful snapshot is marked unavailable and excluded from the combined total.
+The Codex SSH worker scans `$CODEX_HOME/sessions` (default `~/.codex/sessions`) using Python 3.7+ and the standard library. Automatic SSH reads are cached per host for 60 seconds. Each file contributes its last recorded cumulative usage. When a UUID appears on several hosts, the snapshot with the newest usage event wins, with total tokens breaking ties. Legacy files without a recoverable UUID use a host-specific file identity. A host without a successful snapshot is marked unavailable and excluded from the combined total.
+
+The independent `claude-host-usage` report uses the same selected SSH hosts and noninteractive transport. The low-priority Python worker scans `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`). Each changed file returns hashed request identities, timestamps, models and the four usage counters. The collector scopes ambiguous legacy keys to their original host and file when both IDs and a reliable session/timestamp pair are missing. Daily rows use the request timestamp in the dashboard’s local time zone. Offline data comes from the last successful per-host Claude snapshot.
 
 Claude counts each message/request identity once across files, retaining the snapshot
 with the greatest total usage (latest timestamp breaks ties). Counters from duplicate

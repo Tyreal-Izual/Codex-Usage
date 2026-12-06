@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, TextIO
 
+from claude_host_usage import ClaudeHostUsage
 from codex_host_usage import HostUsage, host_list
 import codex_radar
 import codex_usage
@@ -19,7 +20,7 @@ from usage_reports import collect_report, report_has_error
 from usage_sources import SOURCES, SourceCache, check_environment, resolve_sources
 
 REPORTS = frozenset({"local-usage", "online-usage", "resets", "claude-usage",
-                     "isambard-status", "api-usage", "all", "codex-usage", "host-usage"})
+                     "isambard-status", "api-usage", "all", "codex-usage", "host-usage", "claude-host-usage"})
 MAX_LINE_BYTES = 64 * 1024
 
 
@@ -30,6 +31,7 @@ class NativeBackend:
         self.cache_dir = cache_dir
         self.hosts = ()
         self.host_usage = HostUsage(cache_dir)
+        self.claude_host_usage = ClaudeHostUsage(cache_dir)
         # Native reports are only inspected and serialized; immutable sharing avoids
         # cloning every cached response while legacy callers retain mutable copies.
         self.cache = SourceCache(shared_snapshots=True)
@@ -80,7 +82,8 @@ class NativeBackend:
         data, errors = collect_report(
             request["report"], top, days, 7, "1d", None, [], False, force,
             enabled_sources=enabled, source_cache=self.cache, cache_dir=self.cache_dir,
-            ssh_hosts=hosts, host_usage=self.host_usage, refresh_hosts=request.get("force") is True)
+            ssh_hosts=hosts, host_usage=self.host_usage, claude_host_usage=self.claude_host_usage,
+            refresh_hosts=request.get("force") is True)
         return {"ok": not errors and not report_has_error(data), "data": data, "errors": errors}
 
     @staticmethod

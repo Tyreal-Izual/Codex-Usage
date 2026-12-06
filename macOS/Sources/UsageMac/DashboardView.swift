@@ -38,7 +38,7 @@ struct DashboardView: View {
             .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(model.demo ? language.text("Demo data", "演示数据") : (model.codexEnabled && !model.sshHosts.isEmpty
+                    Label(model.demo ? language.text("Demo data", "演示数据") : ((model.codexEnabled || model.claudeEnabled) && !model.sshHosts.isEmpty
                         ? language.text("This Mac and SSH hosts", "此 Mac 和 SSH 主机") : language.text("On this Mac", "此 Mac 上的数据")), systemImage: "desktopcomputer")
                         .font(.caption).foregroundStyle(DashboardTheme.muted)
                     SettingsLink { Label(language.text("Settings", "设置"), systemImage: "gearshape") }
@@ -131,14 +131,14 @@ struct DashboardView: View {
             case .codex:
                 SourceSection(report: .online, model: model) { CodexLimits(data: $0, language: language).equatable() }
                     .id(codexLimitsID)
-                CodexHistory(model: model)
+                HostUsageHistory(model: model, claude: false)
                 SourceSection(report: .resets, model: model) { ResetCredits(data: $0, language: language).equatable() }
                 SourceSection(report: .online, model: model) { ProfileStatistics(data: $0, language: language) }
             case .claude:
                 SourceSection(report: .claude, model: model) {
                     ClaudeLimits(data: $0, language: language).equatable()
-                    LocalDetails(data: $0, claude: true, language: language)
                 }
+                HostUsageHistory(model: model, claude: true)
             case .radar:
                 SourceSection(report: .radar, model: model) { RadarView(snapshot: $0, language: language) }
             case .isambard:
@@ -165,19 +165,10 @@ struct DashboardView: View {
             SourceSection(report: .isambard, model: model) { IsambardView(data: $0, language: language, maintenance: false).equatable() }
             EqualWidthCardsLayout(minimumColumnWidth: 400) {
                 if model.sources.contains("claude") {
-                    SourceSection(report: .claude, model: model, fillHeight: true) { data in
-                        ModelUsage(title: language.text("Claude Code Models", "Claude Code 模型"),
-                                   items: data["local_usage"]["by_model"].items,
-                                   tokenKey: "total_tokens", countKey: "requests", language: language,
-                                   subtitle: language.text("Token totals grouped by model", "按模型汇总的 token"),
-                                   updatedAt: data["local_usage"]["latest_record_at_unix_ms"].number,
-                                   fillHeight: true,
-                                   detailTitle: language.text("View full Claude Code details", "查看 Claude Code 完整详情"),
-                                   showDetails: { selection = .claude })
-                    }
+                    HostModelOverview(model: model, claude: true) { selection = .claude }
                 }
                 if model.sources.contains("codex") {
-                    CodexModelOverview(model: model) { selection = .codex }
+                    HostModelOverview(model: model, claude: false) { selection = .codex }
                 }
             }
             SourceSection(report: .resets, model: model) { ResetCredits(data: $0, language: language).equatable() }

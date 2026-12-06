@@ -25,7 +25,7 @@ struct SettingsView: View {
                 Text(language.text("Radar syncs every 4 hours. Refresh reads the cached snapshot. Source choices are saved on this Mac.", "Radar 每 4 小时同步，刷新读取缓存快照。来源选择会保存在此 Mac 上。"))
                     .font(.caption).foregroundStyle(DashboardTheme.muted)
             }
-            if model.codexEnabled && !model.demo {
+            if (model.codexEnabled || model.claudeEnabled) && !model.demo {
                 SSHHostSettings(model: model)
             }
             Section(language.text("Diagnostics", "诊断")) {
@@ -57,7 +57,7 @@ private struct SSHHostSettings: View {
     }
 
     var body: some View {
-        Section(language.text("Codex SSH hosts", "Codex SSH 主机")) {
+        Section(language.text("SSH hosts", "SSH 主机")) {
             Picker(language.text("Show usage for", "显示用量范围"), selection: $model.selectedUsageScope) {
                 ForEach(UsageScope.options(hosts: model.sshHosts)) { scope in
                     Text(scope.title(language)).tag(scope)
@@ -81,7 +81,7 @@ private struct SSHHostSettings: View {
             if !host.isEmpty && !valid {
                 Text(language.text("Enter an SSH alias, hostname or user@host.", "请输入 SSH 别名、主机名或 user@host。"))
             } else {
-                Text(language.text("Uses your existing SSH login and the host’s Python 3 to read Codex usage.", "使用现有 SSH 登录方式和远端 Python 3 读取 Codex 用量。"))
+                Text(language.text("Uses your existing SSH login and the host’s Python 3 to read usage for your enabled sources.", "使用现有 SSH 登录方式和远端 Python 3 读取已启用来源的用量。"))
                     .font(.caption).foregroundStyle(DashboardTheme.muted)
             }
         }

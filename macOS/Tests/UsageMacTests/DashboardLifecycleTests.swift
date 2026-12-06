@@ -55,16 +55,18 @@ final class DashboardLifecycleTests: XCTestCase {
         let ready = await eventually { model.canRefresh }
         XCTAssertTrue(ready)
         XCTAssertNil(model.reports[.hosts])
+        XCTAssertNil(model.reports[.claudeHosts])
         model.sshHosts = ["fixture"]
-        let added = await eventually { model.reports[.hosts] != nil && model.canRefresh }
+        let added = await eventually { model.reports[.hosts] != nil && model.reports[.claudeHosts] != nil && model.canRefresh }
         XCTAssertTrue(added)
         let configuration = fixture.client.requests.last { $0.action == "configure" }
         XCTAssertEqual(configuration?.values["ssh_hosts"], .array([.string("fixture")]))
         model.sshHosts = []
-        let removed = await eventually { model.reports[.hosts] == nil && model.canRefresh }
+        let removed = await eventually { model.reports[.hosts] == nil && model.reports[.claudeHosts] == nil && model.canRefresh }
         XCTAssertTrue(removed)
         let snapshot = try JSONDecoder().decode(JSONValue.self, from: model.exportData())
         XCTAssertEqual(snapshot["reports"]["host-usage"], .null)
+        XCTAssertEqual(snapshot["reports"]["claude-host-usage"], .null)
     }
 
     @MainActor

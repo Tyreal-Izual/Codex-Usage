@@ -14,28 +14,22 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import shlex
 import subprocess
 import sys
 import threading
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from collections.abc import Collection
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
+from claude_session_usage import (TOKEN_FIELDS, TOTAL_FIELD, UsageCounts, UsageRecord, finite_number,
+                                 file_scoped_key, merge_record, parse_timestamp, scan_file)
 from usage_common import resolve_claude_home, resolve_snapshot_path, find_claude_binary
 
 
-TOKEN_FIELDS = (
-    "input_tokens",
-    "output_tokens",
-    "cache_creation_input_tokens",
-    "cache_read_input_tokens",
-)
-TOTAL_FIELD = "total_tokens"
 DEFAULT_STALE_SECONDS = 15 * 60
 CLAUDE_AUTH_TIMEOUT_SECONDS = 5
 
@@ -47,49 +41,11 @@ def local_now_text() -> str:
     return datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z %z")
 
 
-def parse_timestamp(value: Any) -> datetime | None:
-    if isinstance(value, (int, float)) and math.isfinite(float(value)):
-        try:
-            return datetime.fromtimestamp(float(value), tz=timezone.utc)
-        except (OSError, OverflowError, ValueError):
-            return None
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed
-
-
 def local_timestamp_text(value: Any) -> str | None:
     parsed = parse_timestamp(value)
     if parsed is None:
         return None
     return parsed.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z %z")
-
-
-def local_date(value: Any) -> str:
-    parsed = parse_timestamp(value)
-    if parsed is None:
-        return "unknown"
-    return parsed.astimezone().strftime("%Y-%m-%d")
-
-
-def finite_number(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
-
-
-def nonnegative_int(value: Any) -> int:
-    number = finite_number(value)
-    if number is None:
-        return 0
-    return max(0, int(number))
 
 
 def short_path(value: str | None, max_chars: int = 64) -> str:
@@ -102,127 +58,6 @@ def short_path(value: str | None, max_chars: int = 64) -> str:
     if len(parts) >= 3:
         text = f"{parts[0]}/…/{parts[-1]}"
     return text if len(text) <= max_chars else text[: max_chars - 1] + "…"
-
-
-def token_usage(usage: dict[str, Any]) -> dict[str, int]:
-    out = {field: nonnegative_int(usage.get(field)) for field in TOKEN_FIELDS}
-    out[TOTAL_FIELD] = sum(out.values())
-    return out
-
-
-def usage_key(
-    obj: dict[str, Any],
-    message: dict[str, Any],
-    usage: dict[str, int],
-    file_path: Path,
-) -> str:
-    message_id = str(message.get("id") or "").strip()
-    request_id = str(obj.get("requestId") or "").strip()
-    if message_id or request_id:
-        return f"message={message_id}|request={request_id}"
-
-    # Older or provider-specific records can omit both identifiers. This
-    # fallback still collapses repeated streaming records in the same file.
-    signature = [
-        str(obj.get("sessionId") or file_path.stem),
-        str(obj.get("timestamp") or ""),
-        str(message.get("model") or "unknown"),
-        *(str(usage[field]) for field in (*TOKEN_FIELDS, TOTAL_FIELD)),
-    ]
-    return "fallback=" + "|".join(signature)
-
-
-class UsageCounts(NamedTuple):
-    input_tokens: int
-    output_tokens: int
-    cache_creation_input_tokens: int
-    cache_read_input_tokens: int
-    total_tokens: int
-
-
-@dataclass(frozen=True, slots=True)
-class UsageRecord:
-    key: str
-    timestamp: Any
-    date: str
-    model: str
-    project: str
-    session_id: str
-    session_file: str
-    usage: UsageCounts
-
-
-def prefer_usage_record(candidate: UsageRecord, previous: UsageRecord) -> bool:
-    """Choose one complete snapshot; never add or mix counters from duplicate rows."""
-    amount, old_amount = candidate.usage.total_tokens, previous.usage.total_tokens
-    if amount != old_amount:
-        return amount > old_amount
-    date, old_date = parse_timestamp(candidate.timestamp), parse_timestamp(previous.timestamp)
-    return date is not None and (old_date is None or date > old_date)
-
-
-def scan_file(file_path: Path, claude_home: Path) -> dict[str, Any]:
-    records: dict[str, UsageRecord] = {}
-    session_file = str(file_path.relative_to(claude_home))
-    # A file-local pool shares repeated metadata without an ever-growing global intern table.
-    strings: dict[str, str] = {}
-    def shared(value: str) -> str:
-        return strings.setdefault(value, value)
-    lines_seen = 0
-    parse_errors = 0
-    read_failed = False
-    usage_rows_seen = 0
-    duplicate_rows = 0
-
-    try:
-        with file_path.open("r", encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                lines_seen += 1
-                try:
-                    obj = json.loads(line)
-                except json.JSONDecodeError:
-                    parse_errors += 1
-                    continue
-                if not isinstance(obj, dict) or obj.get("type") != "assistant":
-                    continue
-                message = obj.get("message")
-                if not isinstance(message, dict):
-                    continue
-                raw_usage = message.get("usage")
-                if not isinstance(raw_usage, dict):
-                    continue
-
-                usage = token_usage(raw_usage)
-                usage_rows_seen += 1
-                if usage[TOTAL_FIELD] <= 0:
-                    continue
-                key = usage_key(obj, message, usage, file_path)
-                timestamp = obj.get("timestamp")
-                cwd = obj.get("cwd") if isinstance(obj.get("cwd"), str) else None
-                record = UsageRecord(
-                    key=key, timestamp=timestamp, date=shared(local_date(timestamp)),
-                    model=shared(str(message.get("model") or "unknown")), project=shared(cwd or "-"),
-                    session_id=shared(str(obj.get("sessionId") or file_path.stem)), session_file=session_file,
-                    usage=UsageCounts(*(usage[field] for field in (*TOKEN_FIELDS, TOTAL_FIELD))),
-                )
-                previous = records.get(key)
-                if previous is not None:
-                    duplicate_rows += 1
-                    if not prefer_usage_record(record, previous):
-                        continue
-                records[key] = record
-    except OSError:
-        parse_errors += 1
-        read_failed = True
-
-    return {
-        "records": list(records.values()),
-        "lines_seen": lines_seen,
-        "parse_errors": parse_errors,
-        "read_failed": read_failed,
-        "usage_rows_seen": usage_rows_seen,
-        "duplicate_rows": duplicate_rows,
-    }
 
 
 _FILE_CACHE: dict[str, tuple[tuple[int, int, int, int], dict[str, Any]]] = {}
@@ -257,6 +92,7 @@ def cached_file_scan(file_path: Path, claude_home: Path) -> dict[str, Any]:
 
 
 def add_usage(target: Counter[str], usage: UsageCounts) -> None:
+    target["requests"] += 1
     for field, value in zip((*TOKEN_FIELDS, TOTAL_FIELD), usage):
         target[field] += value
 
@@ -265,26 +101,21 @@ def counter_dict(counter: Counter[str]) -> dict[str, int]:
     return {field: int(counter.get(field, 0)) for field in (*TOKEN_FIELDS, TOTAL_FIELD)}
 
 
-def aggregate_local_usage(claude_home: Path, top_n: int, days: int) -> dict[str, Any]:
+def ranked_usage(groups, label, limit):
+    ranked = sorted(groups.items(), key=lambda item: item[1][TOTAL_FIELD], reverse=True)
+    return [{label: name, "requests": counter["requests"], **counter_dict(counter)}
+            for name, counter in ranked[:limit]]
+
+
+def local_usage_records(claude_home: Path) -> tuple[dict[str, UsageRecord], dict[str, Any]]:
     projects_dir = claude_home / "projects"
     files = sorted(projects_dir.rglob("*.jsonl")) if projects_dir.exists() else []
-
-    totals: Counter[str] = Counter()
-    daily: dict[str, Counter[str]] = defaultdict(Counter)
-    daily_sessions: dict[str, set[str]] = defaultdict(set)
-    model_totals: dict[str, Counter[str]] = defaultdict(Counter)
-    model_requests: Counter[str] = Counter()
-    project_totals: dict[str, Counter[str]] = defaultdict(Counter)
-    project_requests: Counter[str] = Counter()
-    session_totals: dict[str, Counter[str]] = defaultdict(Counter)
-    session_meta: dict[str, dict[str, Any]] = {}
 
     lines_seen = 0
     parse_errors = 0
     usage_rows_seen = 0
     duplicate_rows = 0
     unique: dict[str, UsageRecord] = {}
-    latest_record_at: datetime | None = None
 
     with _CACHE_LOCK:
         live_paths = {str(path) for path in files}
@@ -301,15 +132,32 @@ def aggregate_local_usage(claude_home: Path, top_n: int, days: int) -> dict[str,
                 continue
 
             for record in scanned["records"]:
-                key = record.key
-                previous = unique.get(key)
-                if previous is not None:
-                    duplicate_rows += 1
-                    if not prefer_usage_record(record, previous):
-                        continue
-                unique[key] = record
+                key = file_scoped_key(record.key, record.session_file)
+                duplicate_rows += merge_record(unique, key, record)
 
-    for record in unique.values():
+    return unique, {
+        "available": projects_dir.is_dir(), "projects_dir": str(projects_dir), "session_files": len(files),
+        "jsonl_lines_scanned": lines_seen, "parse_or_read_errors": parse_errors,
+        "usage_rows_seen": usage_rows_seen, "duplicate_usage_records_skipped": duplicate_rows,
+    }
+
+
+def aggregate_local_usage(claude_home: Path, top_n: int, days: int) -> dict[str, Any]:
+    unique, stats = local_usage_records(claude_home)
+    return {**stats, **summarize_records(unique.values(), top_n, days)}
+
+
+def summarize_records(records: Collection[UsageRecord], top_n: int | None, days: int, *, details: bool = True) -> dict[str, Any]:
+    latest_record_at: datetime | None = None
+    totals: Counter[str] = Counter()
+    daily: dict[str, Counter[str]] = defaultdict(Counter)
+    daily_sessions: dict[str, set[str]] = defaultdict(set)
+    model_totals: dict[str, Counter[str]] = defaultdict(Counter)
+    project_totals: dict[str, Counter[str]] = defaultdict(Counter)
+    session_totals: dict[str, Counter[str]] = defaultdict(Counter)
+    session_meta: dict[str, dict[str, Any]] = {}
+
+    for record in records:
         record_at = parse_timestamp(record.timestamp)
         if record_at is not None and (
             latest_record_at is None or record_at > latest_record_at
@@ -324,14 +172,12 @@ def aggregate_local_usage(claude_home: Path, top_n: int, days: int) -> dict[str,
 
         add_usage(totals, usage)
         add_usage(daily[day], usage)
-        daily[day]["requests"] += 1
-        daily_sessions[day].add(session_file)
         add_usage(model_totals[model], usage)
-        model_requests[model] += 1
+        if not details:
+            continue
+        daily_sessions[day].add(session_file)
         add_usage(project_totals[project], usage)
-        project_requests[project] += 1
         add_usage(session_totals[session_file], usage)
-        session_totals[session_file]["requests"] += 1
 
         meta = session_meta.get(session_file)
         if meta is None:
@@ -353,29 +199,14 @@ def aggregate_local_usage(claude_home: Path, top_n: int, days: int) -> dict[str,
     for day in sorted(daily):
         row: dict[str, Any] = {
             "date": day,
-            "sessions": len(daily_sessions[day]),
             "requests": int(daily[day].get("requests", 0)),
         }
+        if details:
+            row["sessions"] = len(daily_sessions[day])
         row.update(counter_dict(daily[day]))
         daily_rows.append(row)
     if days > 0:
         daily_rows = daily_rows[-days:]
-
-    by_model = []
-    for model, counter in sorted(
-        model_totals.items(), key=lambda item: item[1].get(TOTAL_FIELD, 0), reverse=True
-    ):
-        row = {"model": model, "requests": int(model_requests[model])}
-        row.update(counter_dict(counter))
-        by_model.append(row)
-
-    by_project = []
-    for project, counter in sorted(
-        project_totals.items(), key=lambda item: item[1].get(TOTAL_FIELD, 0), reverse=True
-    ):
-        row = {"project": project, "requests": int(project_requests[project])}
-        row.update(counter_dict(counter))
-        by_project.append(row)
 
     top_sessions = []
     for session_file, counter in sorted(
@@ -395,18 +226,11 @@ def aggregate_local_usage(claude_home: Path, top_n: int, days: int) -> dict[str,
         )
 
     return {
-        "available": projects_dir.exists(),
-        "projects_dir": str(projects_dir),
-        "session_files": len(files),
-        "jsonl_lines_scanned": lines_seen,
-        "parse_or_read_errors": parse_errors,
-        "usage_rows_seen": usage_rows_seen,
-        "unique_usage_records": len(unique),
-        "duplicate_usage_records_skipped": duplicate_rows,
+        "unique_usage_records": len(records),
         "token_totals": counter_dict(totals),
         "daily_usage": daily_rows,
-        "by_model": by_model[:top_n],
-        "by_project": by_project[:top_n],
+        "by_model": ranked_usage(model_totals, "model", top_n),
+        "by_project": ranked_usage(project_totals, "project", top_n),
         "top_sessions": top_sessions,
         "latest_record_at_local": (
             latest_record_at.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z %z")

@@ -21,10 +21,10 @@ enum UsageScope: Hashable, Identifiable {
         }
     }
 
-    func totalTokens(in data: JSONValue) -> JSONValue {
+    func totalTokens(in data: JSONValue, claude: Bool = false) -> JSONValue {
         switch self {
         case .combined: return data["model_usage"]["total_tokens"]
-        case .local: return data["sqlite_threads"]["selected"]["tokens_used_sum"]
+        case .local: return claude ? data["local_usage"]["token_totals"]["total_tokens"] : data["sqlite_threads"]["selected"]["tokens_used_sum"]
         case .remote(let name): return data["hosts"][name]["totals"]["total_tokens"]
         }
     }
@@ -34,9 +34,9 @@ enum UsageScope: Hashable, Identifiable {
         return nil
     }
 
-    func updatedMilliseconds(in data: JSONValue) -> Double? {
+    func updatedMilliseconds(in data: JSONValue, claude: Bool = false) -> Double? {
         switch self {
-        case .local: return data["sqlite_threads"]["selected"]["updated_at_unix_ms"].number
+        case .local: return (claude ? data["local_usage"]["latest_record_at_unix_ms"] : data["sqlite_threads"]["selected"]["updated_at_unix_ms"]).number
         case .combined: return data["combined_updated_at_unix_ms"].number
         case .remote(let name):
             let status = data["status"].items.first { $0["host"].text == name }
@@ -56,10 +56,16 @@ private extension JSONValue {
 struct HostTokenSplit {
     let local: JSONValue
     let ssh: JSONValue
+    let claude: Bool
 
     init?(_ usage: JSONValue) {
-        guard usage["source"].text == "local_sqlite_and_ssh",
-              usage["local_tokens"].number != nil, usage["additional_ssh_tokens"].number != nil else { return nil }
+        claude = usage["source"].text == "claude_requests"
+        if claude {
+            guard usage["total_tokens"].number != nil else { return nil }
+        } else {
+            guard usage["source"].text == "local_sqlite_and_ssh",
+                  usage["local_tokens"].number != nil, usage["additional_ssh_tokens"].number != nil else { return nil }
+        }
         local = usage["local_tokens"]
         ssh = usage["additional_ssh_tokens"]
     }
@@ -67,7 +73,7 @@ struct HostTokenSplit {
     var compact: String { local.compactTokens + " + " + ssh.compactTokens }
 
     func description(_ language: Language) -> String {
-        language.text("Local thread database", "本机会话数据库") + " " + local.display(locale: language.locale)
+        (claude ? language.text("Local Claude usage", "本机 Claude 用量") : language.text("Local thread database", "本机会话数据库")) + " " + local.display(locale: language.locale)
             + " + " + language.text("SSH additions", "SSH 新增") + " " + ssh.display(locale: language.locale)
     }
 }
@@ -107,22 +113,25 @@ private struct HostHeaderUpdate: View {
     }
 }
 
-struct CodexModelOverview: View {
+struct HostModelOverview: View {
     let model: DashboardModel
+    let claude: Bool
     let showDetails: () -> Void
     private var language: Language { model.language }
 
     var body: some View {
-        let waiting = model.usageScope == .combined && model.reportState(.hosts).data == nil
-        let report: Report = model.usageScope == .local || waiting ? .local : .hosts
+        let localReport: Report = claude ? .claude : .local
+        let hostReport: Report = claude ? .claudeHosts : .hosts
+        let waiting = model.usageScope == .combined && model.reportState(hostReport).data == nil
+        let scope: UsageScope = waiting ? .local : model.usageScope
+        let report = scope == .local ? localReport : hostReport
         let data = model.reportState(report).data ?? .null
-        let split = report == .hosts && model.usageScope == .combined ? HostTokenSplit(data["model_usage"]) : nil
-        let scope: UsageScope = report == .local ? .local : model.usageScope
+        let split = scope == .combined ? HostTokenSplit(data["model_usage"]) : nil
         let scopeName = (waiting ? UsageScope.local : model.selectedUsageScope).title(language)
-        let total = scope.totalTokens(in: data)
+        let total = scope.totalTokens(in: data, claude: claude)
         let exactTotal = scopeName + " · " + total.display(locale: language.locale) + " tokens"
         let totalHelp = [exactTotal, split?.description(language)].compactMap { $0 }.joined(separator: "\n")
-        let usage = modelCard(report: report, data: data, waiting: waiting, total: total)
+        let usage = modelCard(scope: scope, data: data, waiting: waiting, total: total)
         let host = scope.remoteHost
         let hasIssue = data["status"].items.contains { !$0["error"].text.isEmpty && (host == nil || $0["host"].text == host) }
 
@@ -158,47 +167,49 @@ struct CodexModelOverview: View {
         }
     }
 
-    private func modelCard(report: Report, data: JSONValue, waiting: Bool, total: JSONValue) -> ModelUsage {
-        let title = language.text("Codex Models", "Codex 模型")
-        let detail = language.text("View full Codex details", "查看 Codex 完整详情")
-        if report == .local {
-            let sqlite = data["sqlite_threads"]["selected"]
-            return ModelUsage(title: title, items: sqlite["by_model"].items,
-                              tokenKey: "tokens_used", countKey: "threads", language: language,
-                              subtitle: waiting ? language.text("This Mac · waiting for SSH data", "本机 · 等待 SSH 数据")
-                                                : language.text("Local thread database", "本地会话数据库"),
-                              updatedAt: UsageScope.local.updatedMilliseconds(in: data), fillHeight: true,
-                              unavailable: !sqlite["error"].errorText.isEmpty, totalTokens: total, detailTitle: detail, showDetails: showDetails)
+    private func modelCard(scope: UsageScope, data: JSONValue, waiting: Bool, total: JSONValue) -> ModelUsage {
+        let items: JSONValue
+        let subtitle: String
+        if scope == .local {
+            items = claude ? data["local_usage"]["by_model"] : data["sqlite_threads"]["selected"]["by_model"]
+            subtitle = waiting ? language.text("This Mac · waiting for SSH data", "本机 · 等待 SSH 数据")
+                               : language.text("Local usage", "本机用量")
+        } else {
+            items = scope.remoteHost.map { data["hosts"][$0]["models"] } ?? data["model_usage"]["models"]
+            subtitle = language.text("Session logs across hosts", "各主机会话日志")
         }
-        let name = model.usageScope.remoteHost
-        let items = name.map { data["hosts"][$0]["models"] } ?? data["model_usage"]["models"]
-        let subtitle = name == nil ? language.text("Session logs across hosts", "各主机会话日志") : ""
-        return ModelUsage(title: title, items: items.items, tokenKey: "tokens_used", countKey: "threads",
-                          language: language, subtitle: subtitle, updatedAt: model.usageScope.updatedMilliseconds(in: data),
-                          fillHeight: true, unavailable: items == .null, totalTokens: total, detailTitle: detail, showDetails: showDetails)
+        let title = claude ? language.text("Claude Code Models", "Claude Code 模型") : language.text("Codex Models", "Codex 模型")
+        let detail = claude ? language.text("View full Claude Code details", "查看 Claude Code 完整详情")
+                            : language.text("View full Codex details", "查看 Codex 完整详情")
+        return ModelUsage(title: title, items: items.items, tokenKey: claude ? "total_tokens" : "tokens_used",
+                          countKey: claude ? "requests" : "threads", language: language, subtitle: subtitle,
+                          updatedAt: scope.updatedMilliseconds(in: data, claude: claude), fillHeight: true,
+                          unavailable: items == .null, totalTokens: total, detailTitle: detail, showDetails: showDetails)
     }
 }
 
-struct CodexHistory: View {
+struct HostUsageHistory: View {
     let model: DashboardModel
+    let claude: Bool
+    private var hostReport: Report { claude ? .claudeHosts : .hosts }
     private var language: Language { model.language }
 
     var body: some View {
         switch model.usageScope {
         case .local:
-            SourceSection(report: .local, model: model) { LocalDetails(data: $0, claude: false, language: language) }
+            SourceSection(report: claude ? .claude : .local, model: model) { LocalDetails(data: $0, claude: claude, language: language) }
         case .combined:
-            SourceSection(report: .hosts, model: model) { data in
+            SourceSection(report: hostReport, model: model) { data in
                 let statuses = data["status"].items
-                HostHistory(summary: data["combined"], statuses: statuses.filter { $0["host"] == .null } + statuses.filter { $0["host"] != .null },
+                HostHistory(claude: claude, summary: data["combined"], statuses: statuses.filter { $0["host"] == .null } + statuses.filter { $0["host"] != .null },
                             title: language.text("All hosts · session logs", "全部主机 · 会话日志"),
                             language: language, models: data["model_usage"]["models"], modelSource: HostTokenSplit(data["model_usage"])?.description(language)
                                 ?? language.text("Session logs across hosts", "各主机会话日志"))
             }
         case .remote(let host):
-            SourceSection(report: .hosts, model: model) { data in
+            SourceSection(report: hostReport, model: model) { data in
                 let summary = data["hosts"][host]
-                HostHistory(summary: summary, statuses: data["status"].items.filter { $0["host"].text == host },
+                HostHistory(claude: claude, summary: summary, statuses: data["status"].items.filter { $0["host"].text == host },
                             title: host, language: language, models: summary["models"],
                             modelSource: language.text("SSH session logs", "SSH 会话日志"))
             }
@@ -207,6 +218,7 @@ struct CodexHistory: View {
 }
 
 private struct HostHistory: View {
+    let claude: Bool
     let summary: JSONValue
     let statuses: [JSONValue]
     let title: String
@@ -246,15 +258,17 @@ private struct HostHistory: View {
             }
             if models != .null {
                 ModelUsage(title: language.text("Usage by model", "按模型统计"), items: models.items,
-                           tokenKey: "tokens_used", countKey: "threads", language: language, subtitle: modelSource)
+                           tokenKey: claude ? "total_tokens" : "tokens_used", countKey: claude ? "requests" : "threads",
+                           language: language, subtitle: modelSource, totalTokens: claude ? summary["totals"]["total_tokens"] : nil)
             }
             if summary != .null {
                 Panel(title: language.text("Daily history", "每日记录"),
-                      subtitle: language.text("Session totals grouped by session start date", "按会话开始日期汇总的会话累计量")) {
-                    RecordTable(headers: [language.text("Date", "日期"), language.text("Sessions", "会话"), "Tokens",
+                      subtitle: claude ? language.text("Usage grouped by request date", "按请求日期汇总用量")
+                                    : language.text("Session totals grouped by session start date", "按会话开始日期汇总的会话累计量")) {
+                    RecordTable(headers: [language.text("Date", "日期"), claude ? language.text("Requests", "请求") : language.text("Sessions", "会话"), "Tokens",
                                           language.text("Input", "输入"), language.text("Output", "输出")],
                                 rows: rows(summary["daily"].items.reversed(), identity: "date",
-                                           keys: ["date", "sessions", "total_tokens", "input_tokens", "output_tokens"],
+                                           keys: ["date", claude ? "requests" : "sessions", "total_tokens", "input_tokens", "output_tokens"],
                                            language: language), language: language)
                 }
             }
@@ -271,6 +285,8 @@ private func hostError(_ error: String, language: Language) -> String {
     case "SSH connection failed": return language.text(error, "SSH 连接失败")
     case "SSH collection failed or timed out": return language.text(error, "SSH 采集失败或超时")
     case "Python 3 unavailable": return language.text(error, "远端缺少 Python 3")
+    case "Claude projects directory unavailable": return language.text(error, "找不到 Claude 会话日志目录")
+    case "Some Claude usage records could not be read": return language.text(error, "部分 Claude 用量记录未能读取")
     case "Codex sessions directory unavailable": return language.text(error, "找不到 Codex 会话目录")
     case "Cannot read local Codex sessions": return language.text(error, "无法读取本机会话日志")
     case "Could not save the offline snapshot": return language.text(error, "无法保存离线快照")

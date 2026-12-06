@@ -11,12 +11,13 @@ enum Language: String, CaseIterable, Identifiable {
 
 enum Report: String, CaseIterable, Identifiable {
     case hosts = "host-usage", local = "local-usage", claude = "claude-usage", online = "online-usage"
+    case claudeHosts = "claude-host-usage"
     case resets, isambard = "isambard-status", api = "api-usage", radar
     var id: String { rawValue }
     var source: String {
         switch self {
         case .local, .hosts, .online, .resets, .api: return "codex"
-        case .claude: return "claude"
+        case .claude, .claudeHosts: return "claude"
         case .isambard: return "isambard"
         case .radar: return "radar"
         }
@@ -72,10 +73,13 @@ final class DashboardModel {
                 selectedUsageScope = .combined
             }
             save(sshHosts, "sshHosts")
-            cancelReports([.hosts])
-            storeReport(nil, for: .hosts)
-            errors.removeValue(forKey: .hosts)
-            updated.removeValue(forKey: .hosts)
+            let reports: Set<Report> = [.hosts, .claudeHosts]
+            cancelReports(reports)
+            for report in reports {
+                storeReport(nil, for: report)
+                errors.removeValue(forKey: report)
+                updated.removeValue(forKey: report)
+            }
             configurationChanged()
         }
     }
@@ -117,7 +121,7 @@ final class DashboardModel {
     @ObservationIgnored private var historyRefresh: Task<Void, Never>?
     @ObservationIgnored private var revision = UUID()
     @ObservationIgnored private var connectionID = UUID()
-    private static let historyReports: Set<Report> = [.local, .hosts, .claude, .api]
+    private static let historyReports: Set<Report> = [.local, .hosts, .claude, .claudeHosts, .api]
     private let reconnectDelay: Duration
 
     init(defaults: UserDefaults = .standard, demo: Bool = ProcessInfo.processInfo.arguments.contains("--demo"),
@@ -310,7 +314,7 @@ final class DashboardModel {
         let current = revision
         let requestedDays = days
         for report in Report.allCases where requested.contains(report) && sources.contains(report.source) && !pending.contains(report) {
-            if report == .api && !adminEnabled || report == .hosts && sshHosts.isEmpty { continue }
+            if report == .api && !adminEnabled || (report == .hosts || report == .claudeHosts) && sshHosts.isEmpty { continue }
             let requestID = UUID()
             requestIDs[report] = requestID
             reconnectDeadlines[report] = SuspendingClock().now.advanced(by: reconnectDelay)

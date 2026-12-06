@@ -31,6 +31,19 @@ final class PresentationContractTests: XCTestCase {
         XCTAssertEqual(UsageScope.remote("missing").totalTokens(in: hosts), .null)
     }
 
+    func testClaudeHeaderUsesTheWholeRequestTotalAndCountsOnlyAdditionalSSHUsage() throws {
+        let local: JSONValue = .object(["local_usage": .object(["token_totals": .object(["total_tokens": .integer(110)]),
+            "by_model": .array([.object(["total_tokens": .integer(100)])]), "latest_record_at_unix_ms": .integer(1500)])])
+        let data: JSONValue = .object(["model_usage": .object(["source": .string("claude_requests"),
+            "local_tokens": .integer(110), "additional_ssh_tokens": .integer(90), "total_tokens": .integer(200)])])
+        XCTAssertEqual(UsageScope.local.totalTokens(in: local, claude: true), .integer(110))
+        XCTAssertEqual(UsageScope.local.updatedMilliseconds(in: local, claude: true), 1500)
+        XCTAssertEqual(try XCTUnwrap(HostTokenSplit(data["model_usage"])).compact, "110 + 90")
+        let partial = JSONValue.object(["source": .string("claude_requests"), "total_tokens": .integer(110),
+                                        "local_tokens": .integer(110), "additional_ssh_tokens": .null])
+        XCTAssertEqual(try XCTUnwrap(HostTokenSplit(partial)).compact, "110 + —")
+    }
+
     func testHostTokenSplitUsesShortUnitsAndPreservesFullCounts() throws {
         let data: JSONValue = .object(["source": .string("local_sqlite_and_ssh"),
                                       "local_tokens": .integer(21_532_410_549),

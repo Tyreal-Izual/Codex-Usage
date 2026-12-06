@@ -12,6 +12,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import codex_host_usage as hosts
+import ssh_usage
 import codex_session_usage as sessions
 from codex_usage import cached_session_file, scan_sessions_metadata
 
@@ -43,7 +44,7 @@ class HostUsageTest(unittest.TestCase):
                 self.deltas.append(json.loads(reply.stdout))
             return reply
 
-        self.transport = self.enter_patch(patch.object(hosts.subprocess, "run", side_effect=transport))
+        self.transport = self.enter_patch(patch.object(ssh_usage.subprocess, "run", side_effect=transport))
 
     def enter_patch(self, patcher):
         self.addCleanup(patcher.stop)
@@ -133,11 +134,11 @@ class HostUsageTest(unittest.TestCase):
             db.execute("CREATE TABLE threads(id TEXT, model TEXT, tokens_used INTEGER, updated_at INTEGER)")
             db.execute("INSERT INTO threads VALUES (?, 'example', 25, 1700000000)", (str(uuid4()),))
         self.log(self.remote, str(uuid4()), 60)
-        with patch.object(hosts.time, "time", return_value=1700000100):
+        with patch.object(ssh_usage.time, "time", return_value=1700000100):
             synced = self.report(force=True)
         self.assertEqual(synced["combined_updated_at_unix_ms"], 1700000100000)
         self.offline = True
-        with patch.object(hosts.time, "time", return_value=1700000300):
+        with patch.object(ssh_usage.time, "time", return_value=1700000300):
             offline = self.report(force=True)
             self.assertEqual(offline["combined_updated_at_unix_ms"], synced["combined_updated_at_unix_ms"])
             with closing(sqlite3.connect(db_path)) as db, db:

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import claude_usage
+from claude_host_usage import ClaudeHostUsage
 import codex_usage
 from codex_host_usage import HostUsage
 import isambard_status
@@ -58,6 +59,7 @@ def collect_report(
     isambard_force_refresh: bool, *, enabled_sources: frozenset[str] = SOURCES,
     source_cache: SourceCache | None = None, cache_dir: Path | None = None,
     ssh_hosts: tuple[str, ...] = (), host_usage: HostUsage | None = None, refresh_hosts: bool = False,
+    claude_host_usage: ClaudeHostUsage | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Compose reports from the same source collectors used by progressive UI requests."""
     if report == "host-usage":
@@ -65,6 +67,12 @@ def collect_report(
             return {"disabled": True}, []
         data, error = safe_collect(report, lambda: host_usage.collect(
             codex_usage.CODEX_HOME, ssh_hosts, days, codex_usage.cached_session_file, force=refresh_hosts))
+        return data, [error] if error else []
+    if report == "claude-host-usage":
+        if not ssh_hosts or "claude" not in enabled_sources or claude_host_usage is None:
+            return {"disabled": True}, []
+        data, error = safe_collect(report, lambda: claude_host_usage.collect(
+            claude_usage.CLAUDE_HOME, ssh_hosts, days, force=refresh_hosts))
         return data, [error] if error else []
     api_args = argparse.Namespace(days=days, top=top, bucket_width=bucket_width,
                                   limit=limit, group_by=group_by, no_costs=no_costs)

@@ -1,41 +1,18 @@
 """Collect session counters over OpenSSH and merge cumulative session snapshots."""
 from __future__ import annotations
 
-import hashlib
-import json
 import re
-import shlex
 import sqlite3
-import subprocess
-import time
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from pathlib import Path
 
 import codex_session_usage as sessions
-from usage_common import atomic_write_json, codex_thread_databases, connect_sqlite_readonly, unix_milliseconds
-from usage_sources import SourceCache
-
-TARGET = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9_.-]*")
-CACHE_SECONDS = 60
-
-
-def host_list(values: object) -> tuple[str, ...]:
-    if not isinstance(values, list) or any(
-        not isinstance(host, str) or len(host) > 255 or not TARGET.fullmatch(host)
-        for host in values
-    ):
-        raise ValueError("Enter an SSH alias, hostname, or user@host.")
-    return tuple(dict.fromkeys(values))
-
+from usage_common import codex_thread_databases, connect_sqlite_readonly, unix_milliseconds
+from ssh_usage import SSHUsageSnapshots, host_list
 
 def valid_record(row):
     fields = {"id", "date", "time", "model", "usage", "errors", "signature"}
     if not isinstance(row, dict) or row.keys() != fields:
-        return False
-    signature = row["signature"]
-    if not isinstance(signature, list) or len(signature) != 4 or any(type(n) is not int for n in signature):
         return False
     stamp = row["time"]
     if type(stamp) not in (float, int) or not -1e12 < stamp < 1e12:
@@ -54,65 +31,6 @@ def valid_record(row):
     return isinstance(usage, dict) and bool(usage) and all(
         key in sessions.USAGE_FIELDS and type(n) is int and 0 <= n < 2**63 for key, n in usage.items()
     )
-
-
-def checked_files(files, previous):
-    """Accept only the metadata schema, including when reloading a disk snapshot."""
-    if not isinstance(files, dict):
-        raise ValueError("Invalid session inventory")
-    result = {}
-    for key, row in files.items():
-        if not re.fullmatch("[0-9a-f]{64}", key):
-            raise ValueError("Invalid file identity")
-        if row is None and key in previous:
-            result[key] = previous[key]
-            continue
-        if not valid_record(row):
-            raise ValueError("Invalid session metadata")
-        result[key] = row
-    return result
-
-
-def fetch_files(host: str, previous: dict) -> dict:
-    # The command is fixed. Only change signatures go to the remote program's stdin.
-    worker = Path(__file__).with_name("codex_session_usage.py").read_text(encoding="utf-8")
-    command = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-               "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
-               "-o", "ConnectTimeout=6", "--", host, "python3 -IB -c " + shlex.quote(worker)]
-    known = {key: row["signature"] for key, row in previous.items()}
-    reply = subprocess.run(command, input=json.dumps(known).encode(), stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, timeout=90)
-    if reply.returncode:
-        raise ValueError({3: "Codex sessions directory unavailable", 4: "Cannot read session metadata",
-                          127: "Python 3 unavailable", 255: "SSH connection failed"}.get(
-                              reply.returncode, "Remote collector failed"))
-    return checked_files(json.loads(reply.stdout), previous)
-
-
-def remote_snapshot(host: str, directory: Path) -> tuple[dict, dict]:
-    key = hashlib.sha256(host.encode()).hexdigest()
-    path = directory / "ssh-usage" / (key + ".json")
-    files, synced_at = {}, None
-    try:
-        stored = json.loads(path.read_bytes())
-        if stored["version"] == 1 and type(stored["synced_at"]) is int:
-            files = checked_files(stored["files"], {})
-            synced_at = stored["synced_at"]
-    except (OSError, KeyError, ValueError, TypeError):
-        pass
-    try:
-        current = fetch_files(host, files)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        # No remote stderr or transcript fragments in diagnostics or exports.
-        message = str(error) if type(error) is ValueError else "SSH collection failed or timed out"
-        return files, {"host": host, "synced_at": synced_at, "error": message}
-    synced_at = int(time.time())
-    status = {"host": host, "synced_at": synced_at}
-    try:
-        atomic_write_json(path, {"version": 1, "synced_at": synced_at, "files": current})
-    except OSError:
-        status["error"] = "Could not save the offline snapshot"
-    return current, status
 
 
 def unique_sessions(inventories):
@@ -204,18 +122,11 @@ def model_rows(counts):
 
 class HostUsage:
     def __init__(self, directory):
-        self.directory = directory
-        self.cache = SourceCache(shared_snapshots=True)
+        self.snapshots = SSHUsageSnapshots(directory / "ssh-usage", "codex_session_usage.py",
+                                           valid_record, "Codex sessions directory unavailable")
 
     def collect(self, home, hosts, days, parse, *, force=False):
-        hosts = host_list(list(hosts))
-
-        def read_host(host):
-            return self.cache.get((host,), lambda: remote_snapshot(host, self.directory),
-                                  CACHE_SECONDS, force=force)
-
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            futures = [(host, pool.submit(read_host, host)) for host in hosts]
+        with self.snapshots.read_hosts(hosts, force) as futures:
             sources, statuses, by_host = [], [], {}
             local_summary = None
             local_log_ms = None

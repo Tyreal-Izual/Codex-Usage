@@ -37,12 +37,13 @@ Online Codex limits require an existing sign-in; Claude subscription limits need
 the optional [capture setup](docs/claude-setup.md).
 Use Settings → Check setup / Reconnect collectors for diagnostics.
 
-## Track Codex on SSH hosts
+## Track Codex and Claude Code on SSH hosts
 
-In **Settings → Codex SSH hosts**, add an SSH config alias or `user@host`. The host needs a verified SSH host key, noninteractive key or agent authentication and Python 3.7+ available as `python3` on the remote command path.
-In **Settings → Codex SSH hosts → Show usage for**, choose all hosts (the default), this Mac or one SSH host. The app remembers the selection for both the overview and the Codex detail page. The all-host Codex Models header shows local usage plus the additional SSH usage on the right. The row below shows the full token count for the selected scope. The combined model breakdown retains local database history and merges remote counts by thread ID. Token history and daily rows come from the available session logs. All hosts merges sessions by ID and groups daily totals by session start date. Offline hosts retain their last successful snapshot and sync time. After the first scan, the collector parses only changed files. Press `⌘R` to retry immediately.
+In **Settings → SSH hosts**, add an SSH config alias or `user@host`. The host needs a verified SSH host key, noninteractive key or agent authentication and Python 3.7+ available as `python3` on the remote command path.
+In **Settings → SSH hosts → Show usage for**, choose all hosts (the default), this Mac or one SSH host. Codex and Claude share this selection across their overview cards and detail pages. Each Models card displays local usage plus the additional SSH usage on the right, with the full deduplicated total below. Codex merges thread counters by ID. Claude merges request snapshots before aggregating input, output, cache-write and cache-read tokens. Its quota windows still come from the local account snapshot.
+The collector parses changed files on each remote host and keeps the last successful snapshot for offline use. Press `⌘R` to retry immediately.
 
-For JSON output, run `python3 codex_usage.py host-usage --host devbox`. Repeat `--host` for multiple machines.
+For Codex CLI JSON output, run `python3 codex_usage.py host-usage --host devbox`. Repeat `--host` for multiple machines.
 
 ## Reference
 

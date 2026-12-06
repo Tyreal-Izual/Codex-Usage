@@ -86,6 +86,19 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         assert host_data["hosts"]["fixture"]["totals"]["total_tokens"] == 17
         assert host_data["combined"]["totals"]["total_tokens"] == 17
         assert host_data["model_usage"]["total_tokens"] == 17
+        claude_projects = claude / "projects/fixture"
+        claude_projects.mkdir(parents=True)
+        (claude_projects / "history.jsonl").write_text(json.dumps({
+            "type": "assistant", "requestId": "fixture", "message": {
+                "id": "fixture", "model": "smoke", "usage": {"input_tokens": 11, "output_tokens": 6}}}))
+        claude_replies = {r["id"]: r for r in map(json.loads, run("--sources", "claude", payload=(
+            '{"id":1,"action":"configure","sources":["claude"],"ssh_hosts":["fixture"]}\n'
+            '{"id":2,"action":"report","report":"claude-host-usage"}\n'
+        )).splitlines())}
+        claude_data = claude_replies[2]["result"]["data"]
+        assert claude_data["hosts"]["fixture"]["totals"]["total_tokens"] == 17
+        assert claude_data["model_usage"]["total_tokens"] == 17
+        assert claude_data["model_usage"]["additional_ssh_tokens"] == 0
         run("--statusline", "--install")
         command = json.loads((claude / "settings.json").read_text())["statusLine"]["command"]
         assert ("claude_usage_statusline.py" if development else "--statusline") in command
