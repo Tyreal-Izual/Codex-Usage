@@ -216,12 +216,24 @@ private struct DashboardToolbar: ToolbarContent {
                     Label(language.text("Reconnect", "重新连接"), systemImage: "arrow.triangle.2.circlepath")
                 }.disabled(model.connecting)
             }
-            if !model.pending.isEmpty {
-                ProgressView().controlSize(.small).help(language.text("Refreshing sources", "正在刷新来源"))
-            }
+            let refreshing = !model.pending.isEmpty
             Button { model.refresh(force: true) } label: {
-                Label(language.text("Refresh", "刷新"), systemImage: "arrow.clockwise")
-            }.keyboardShortcut("r").disabled(!model.canRefresh)
+                Label {
+                    Text(language.text("Refresh", "刷新"))
+                } icon: {
+                    Image(systemName: "arrow.clockwise")
+                        .opacity(refreshing ? 0 : 1)
+                        .frame(width: 18, height: 18)
+                        .overlay {
+                            if refreshing {
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                }
+            }
+            .help(refreshing ? language.text("Refreshing sources", "正在刷新来源") : language.text("Refresh", "刷新"))
+            .accessibilityLabel(refreshing ? language.text("Refreshing sources", "正在刷新来源") : language.text("Refresh", "刷新"))
+            .keyboardShortcut("r").disabled(!model.canRefresh)
             Button(action: onExport) {
                 Label(language.text("Export JSON", "导出 JSON"), systemImage: "square.and.arrow.up")
             }.disabled(!model.hasReports)
