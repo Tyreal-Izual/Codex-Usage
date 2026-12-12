@@ -42,6 +42,23 @@ class TLSTransportTest(unittest.TestCase):
             self.assertIs(call.kwargs['context'], context)
             self.assertEqual(call.kwargs['timeout'], 25)
 
+    def test_raw_error_bodies_are_never_exported_by_either_transport(self):
+        for fetch in (lambda: codex_usage.fetch_json('/fixture', 'fixture', 'fixture'),
+                      lambda: codex_usage.fetch_admin_json('/fixture', {}, 'fixture')):
+            error = HTTPError('https://example.invalid', 403, 'private-marker', {},
+                              io.BytesIO(b'{"access_token":"private-marker"}'))
+            with patch('urllib.request.urlopen', side_effect=error):
+                result = fetch()
+            self.assertEqual(result['status'], 403)
+            self.assertNotIn('private-marker', str(result))
+            response = Mock(status=200, read=lambda: b'private-marker: invalid json')
+            manager = Mock(__enter__=lambda _: response, __exit__=lambda *args: None)
+            with patch('urllib.request.urlopen', return_value=manager):
+                result = fetch()
+            self.assertFalse(result['ok'])
+            self.assertIn('not valid JSON', result['error'])
+            self.assertNotIn('private-marker', str(result))
+
     def test_real_https_rejects_an_untrusted_local_server_for_both_transports(self):
         # Public, untrusted test identity: no platform-specific openssl executable.
         fixtures = Path(__file__).resolve().parent / 'tests' / 'fixtures'

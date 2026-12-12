@@ -66,8 +66,8 @@ enum JSONValue: Codable, Equatable, Sendable {
     }
 }
 
-struct BridgeReply: Decodable {
-    let id: Int?
+struct BridgeReply: Decodable, Sendable {
+    let id: Int
     let ok: Bool
     let result: JSONValue?
     let error: String?

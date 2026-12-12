@@ -70,6 +70,72 @@ final class DashboardLifecycleTests: XCTestCase {
     }
 
     @MainActor
+    func testHostChangesOnlyRefreshHostReportsAfterLatestConfiguration() async {
+        let fixture = ModelFixture()
+        defer { fixture.close() }
+        let model = fixture.model, client = fixture.client
+        await model.start()
+        let ready = await eventually { model.canRefresh }
+        XCTAssertTrue(ready)
+        client.requests.removeAll()
+        client.holdNextConfigure = true
+        model.sshHosts = ["old"]
+        model.sshHosts = ["new"]
+        XCTAssertFalse(model.canRefresh)
+        let configuring = await eventually { client.held.count == 1 }
+        XCTAssertTrue(configuring)
+        model.refresh(reports: [.hosts])
+        XCTAssertTrue(model.pending.isEmpty)
+        XCTAssertEqual(client.requests.map(\.action), ["configure"])
+        XCTAssertEqual(client.requests.first?.values["ssh_hosts"], .array([.string("new")]))
+        client.releaseFirst()
+        let done = await eventually { model.canRefresh }
+        XCTAssertTrue(done)
+        XCTAssertEqual(client.requests.count, 3)
+        XCTAssertEqual(Set(client.requests.compactMap { $0.values["report"]?.text }), ["host-usage", "claude-host-usage"])
+    }
+
+    @MainActor
+    func testFailedConfigurationStopsPollingPreviousHosts() async {
+        let fixture = ModelFixture()
+        defer { fixture.close() }
+        let model = fixture.model, client = fixture.client
+        model.sshHosts = ["old"]
+        await model.start()
+        let ready = await eventually { model.canRefresh }
+        XCTAssertTrue(ready)
+        client.requests.removeAll()
+        client.rejectConfiguration = true
+        model.sshHosts = ["new"]
+        let stopped = await eventually { model.needsReconnect }
+        XCTAssertTrue(stopped)
+        model.refresh()
+        XCTAssertTrue(model.pending.isEmpty)
+        XCTAssertNil(model.reports[.hosts])
+        XCTAssertNotNil(model.reports[.local])
+        XCTAssertEqual(client.requests.map(\.action), ["configure"])
+    }
+
+    @MainActor
+    func testHostErrorsStayWithTheirOwnReportAndClearWhenDisabled() async throws {
+        let fixture = ModelFixture()
+        defer { fixture.close() }
+        let model = fixture.model, client = fixture.client
+        model.sshHosts = ["fixture"]
+        client.failNextReports = ["claude-host-usage"]
+        await model.start()
+        let ready = await eventually { model.canRefresh }
+        XCTAssertTrue(ready)
+        XCTAssertNil(model.reportState(.hosts).error)
+        XCTAssertNotNil(model.reportState(.claudeHosts).error)
+        let snapshot = try JSONDecoder().decode(JSONValue.self, from: model.exportData())
+        XCTAssertEqual(snapshot["errors"]["claude-host-usage"].text, model.reportState(.claudeHosts).error)
+        model.claudeEnabled = false
+        XCTAssertNil(model.reportState(.claudeHosts).error)
+        XCTAssertFalse(model.offersReconnect)
+    }
+
+    @MainActor
     func testSourceObservationIsIsolatedAndFullExportRetainsEveryField() async throws {
         let model = DashboardModel(demo: true)
         await model.start()
@@ -469,11 +535,13 @@ private final class FakeCollectorConnection: CollectorConnection {
     var failNextReports: Set<String> = []
     var holdNextHello = false
     var holdNextConfigure = false
+    var rejectConfiguration = false
     var held: [(Request, CheckedContinuation<JSONValue, Error>)] = []
     func start() { starts += 1 }
     func request(_ action: String, values: [String: JSONValue]) async throws -> JSONValue {
         let request = Request(action: action, values: values)
         requests.append(request)
+        if action == "configure" && rejectConfiguration { throw BridgeError.message("Rejected") }
         if action == "report", let report = values["report"]?.text,
            failNextReports.remove(report) != nil { throw BridgeError.reportTimeout }
         let holdHello = action == "hello" && holdNextHello

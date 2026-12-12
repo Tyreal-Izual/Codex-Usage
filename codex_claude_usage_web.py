@@ -24,7 +24,7 @@ from typing import Any, Callable
 from pathlib import Path
 from usage_common import cache_directory
 from usage_sources import SOURCES, SourceCache, check_environment, resolve_sources
-from usage_reports import collect_report, error_message, report_has_error, safe_collect
+from usage_reports import MAX_HISTORY_DAYS, collect_report, error_message, report_has_error, safe_collect
 from dashboard_assets import asset_text, load_page
 import codex_usage
 import claude_usage
@@ -37,7 +37,7 @@ DEFAULT_PORT = 8765
 DEFAULT_REFRESH_SECONDS = 15
 DEFAULT_DAYS = 30
 MAX_TOP = 100
-MAX_DAYS = 365
+MAX_DAYS = MAX_HISTORY_DAYS
 MAX_ADMIN_LIMIT = 1440
 ACCESS_COOKIE_NAME = "codex_usage_session"
 DEFAULT_MAX_WORKERS = 4

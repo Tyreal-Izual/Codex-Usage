@@ -28,6 +28,7 @@ struct LocalDetails: View {
     let language: Language
     private var local: JSONValue { claude ? data["local_usage"] : data["sessions"] }
     var body: some View {
+        let models = UsageScope.local.models(in: data, claude: claude)
         VStack(spacing: 14) {
             TokenSummary(title: language.text("Local token history", "本地 token 历史"),
                          totals: claude ? local["token_totals"] : local["final_token_totals_sum"], language: language)
@@ -35,11 +36,11 @@ struct LocalDetails: View {
                 Notice(text: language.text("Some transcript records could not be read: ", "部分记录未能读取：") + local["parse_or_read_errors"].display(locale: language.locale))
             }
             ModelUsage(title: language.text("Usage by model", "按模型统计"),
-                       items: claude ? local["by_model"].items : data["sqlite_threads"]["selected"]["by_model"].items,
+                       items: models.items,
                        tokenKey: claude ? "total_tokens" : "tokens_used", countKey: claude ? "requests" : "threads", language: language,
-                       updatedAt: claude ? local["latest_record_at_unix_ms"].number : data["sqlite_threads"]["selected"]["updated_at_unix_ms"].number,
-                       unavailable: !claude && !data["sqlite_threads"]["selected"]["error"].errorText.isEmpty,
-                       totalTokens: claude ? local["token_totals"]["total_tokens"] : nil)
+                       updatedAt: UsageScope.local.updatedMilliseconds(in: data, claude: claude),
+                       unavailable: models == .null,
+                       totalTokens: UsageScope.local.totalTokens(in: data, claude: claude))
             Panel(title: language.text("Daily history", "每日记录"),
                   subtitle: claude ? "" : language.text("Session totals grouped by session start date", "按会话开始日期汇总的会话累计量")) {
                 RecordTable(headers: [language.text("Date", "日期"), language.text("Sessions", "会话"), "Tokens", language.text("Input", "输入"), language.text("Output", "输出")],

@@ -48,6 +48,24 @@ class CollectionTest(unittest.TestCase):
             web.collect_report('online-usage', 20, 60, 7, '1d', None, [], False, False, source_cache=cache)
         self.assertEqual(collect.call_count, 1)
 
+    def test_history_rows_share_snapshots_without_truncating_subsequent_requests(self):
+        for shared in (False, True):
+            for report, section, module, function in (
+                ('local-usage', 'sessions', web.codex_usage, 'collect_local_usage'),
+                ('claude-usage', 'local_usage', web.claude_usage, 'collect_usage'),
+            ):
+                cache = sources.SourceCache(shared_snapshots=shared)
+                data = {section: {'daily_usage': [{'date': i} for i in range(5)], 'total': 42}}
+                with self.subTest(shared=shared, report=report), patch.object(module, function, return_value=data) as collect:
+                    for days in (1, 3, 2, 5):
+                        result, errors = web.collect_report(report, 10, days, 7, '1d', None, [], False, False,
+                                                            source_cache=cache)
+                        self.assertFalse(errors)
+                        self.assertEqual(result[section]['total'], 42)
+                        self.assertEqual([r['date'] for r in result[section]['daily_usage']], list(range(5-days, 5)))
+                    collect.assert_called_once()
+                    self.assertEqual(len(data[section]['daily_usage']), 5)
+
     def test_live_isambard_survives_cache_write_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             status = {'statuses': [{'title': 'OK'}], 'fetched_at': '2026-10-05T00:00:00+00:00'}

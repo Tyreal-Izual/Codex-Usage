@@ -52,6 +52,7 @@ enum Destination: String, CaseIterable, Identifiable {
 @MainActor @Observable
 final class ReportState {
     fileprivate(set) var data: JSONValue?
+    fileprivate(set) var error: String?
 }
 
 @MainActor @Observable
@@ -60,7 +61,14 @@ final class DashboardModel {
     var days: Int { didSet { if days != oldValue { save(days, "days"); historyChanged() } } }
     var interval: Int { didSet { if interval != oldValue { save(interval, "interval"); restartPolling() } } }
     var automatic: Bool { didSet { if automatic != oldValue { save(automatic, "automatic"); restartPolling() } } }
-    var sources: Set<String> { didSet { save(Array(sources).sorted(), "sources"); configurationChanged() } }
+    var sources: Set<String> {
+        didSet {
+            guard oldValue != sources else { return }
+            save(sources.sorted(), "sources")
+            let changed = sources.symmetricDifference(oldValue)
+            configurationChanged(affecting: Set(Report.allCases.filter { changed.contains($0.source) }))
+        }
+    }
     var selectedUsageScope: UsageScope = .combined {
         didSet { if selectedUsageScope != oldValue { save(selectedUsageScope.id, "codexUsageScope") } }
     }
@@ -73,14 +81,7 @@ final class DashboardModel {
                 selectedUsageScope = .combined
             }
             save(sshHosts, "sshHosts")
-            let reports: Set<Report> = [.hosts, .claudeHosts]
-            cancelReports(reports)
-            for report in reports {
-                storeReport(nil, for: report)
-                errors.removeValue(forKey: report)
-                updated.removeValue(forKey: report)
-            }
-            configurationChanged()
+            configurationChanged(affecting: [.hosts, .claudeHosts])
         }
     }
     @ObservationIgnored private let reportStates = Dictionary(uniqueKeysWithValues: Report.allCases.map { ($0, ReportState()) })
@@ -100,7 +101,8 @@ final class DashboardModel {
         if !wasLoaded && data != nil { loadedReports.insert(report) }
         else if wasLoaded && data == nil { loadedReports.remove(report) }
     }
-    var errors: [Report: String] = [:]
+    var errors: [Report: String] { reportStates.compactMapValues(\.error) }
+    private var deferredReports: Set<Report>?
     var pending: Set<Report> = []
     var updated: [Report: Date] = [:]
     var connectionError: String?
@@ -116,6 +118,7 @@ final class DashboardModel {
     @ObservationIgnored private var requestIDs: [Report: UUID] = [:]
     @ObservationIgnored private var reconnectDeadlines: [Report: SuspendingClock.Instant] = [:]
     @ObservationIgnored private var timedOutReports: Set<Report> = []
+    @ObservationIgnored private var scheduledDeadline: SuspendingClock.Instant?
     @ObservationIgnored private var slowCollectionCheck: Task<Void, Never>?
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var historyRefresh: Task<Void, Never>?
@@ -150,7 +153,7 @@ final class DashboardModel {
         }
     }
 
-    var canRefresh: Bool { connected && !connecting && pending.isEmpty && !demo }
+    var canRefresh: Bool { connected && !connecting && deferredReports == nil && pending.isEmpty && !demo }
     var needsReconnect: Bool { !connected && !connecting && !demo }
     var offersReconnect: Bool { !demo && !connecting && (needsReconnect || collectionIsSlow) }
 
@@ -174,9 +177,25 @@ final class DashboardModel {
         if enabled { sources.insert(source) } else { sources.remove(source) }
     }
     private func save(_ value: Any, _ key: String) { if !demo { defaults.set(value, forKey: key) } }
-    private func configurationChanged() {
-        guard connected && !connecting && !demo else { return }
-        Task { await configure() }
+    private func configurationChanged(affecting reports: Set<Report>) {
+        guard !demo else { return }
+        for report in reports {
+            storeReport(nil, for: report)
+            reportState(report).error = nil
+            updated.removeValue(forKey: report)
+        }
+        // Startup already reconciles changes made during its handshake.
+        guard connected, !connecting else { return }
+        let current = beginConfiguration(refreshing: reports)
+        Task { [weak self] in await self?.configure(current) }
+    }
+
+    private func beginConfiguration(refreshing reports: Set<Report>) -> UUID {
+        revision = UUID()
+        // Invalidate old replies synchronously. Keep completed, unaffected reports.
+        deferredReports = (deferredReports ?? []).union(reports).union(pending)
+        cancelReports(pending.union(reports))
+        return revision
     }
 
     private func cancelReports(_ reports: Set<Report>) {
@@ -191,11 +210,15 @@ final class DashboardModel {
     }
 
     private func updateSlowCollection() {
+        let clock = SuspendingClock()
+        let earliest = reconnectDeadlines.values.min()
+        collectionIsSlow = !timedOutReports.isEmpty || earliest.map { $0 <= clock.now } == true
+        let next = collectionIsSlow ? nil : earliest
+        guard scheduledDeadline != next else { return }
+        scheduledDeadline = next
         slowCollectionCheck?.cancel()
         slowCollectionCheck = nil
-        let clock = SuspendingClock()
-        collectionIsSlow = !timedOutReports.isEmpty || reconnectDeadlines.values.contains { $0 <= clock.now }
-        guard !collectionIsSlow, let deadline = reconnectDeadlines.values.min() else { return }
+        guard let deadline = next else { return }
         slowCollectionCheck = Task { [weak self] in
             do { try await clock.sleep(until: deadline) }
             catch { return }
@@ -263,7 +286,8 @@ final class DashboardModel {
             }
             connected = true
             connectionError = nil
-            await configure()
+            let current = beginConfiguration(refreshing: Set(Report.allCases))
+            await configure(current)
             guard connectionID == session, connected else { return }
             try Task.checkCancellation()
         } catch {
@@ -273,22 +297,13 @@ final class DashboardModel {
         }
     }
 
-    func configure() async {
-        guard connected, !demo else { return }
-        let current = UUID()
-        revision = current
+    private func configure(_ current: UUID) async {
+        // Multiple edits in one main-actor turn only send the last configuration.
+        guard revision == current else { return }
         do {
             while true {
                 let selection = sources
                 let hosts = sshHosts
-                historyRefresh?.cancel()
-                historyRefresh = nil
-                cancelReports(Set(Report.allCases))
-                for report in Report.allCases where !selection.contains(report.source) {
-                    storeReport(nil, for: report)
-                    errors.removeValue(forKey: report)
-                    updated.removeValue(forKey: report)
-                }
                 _ = try await client.request("configure", values: [
                     "sources": .array(selection.sorted().map(JSONValue.string)),
                     "ssh_hosts": .array(hosts.map(JSONValue.string))
@@ -297,16 +312,25 @@ final class DashboardModel {
                 // Startup suppresses configurationChanged(); reconcile edits made while awaiting the reply.
                 guard selection == sources, hosts == sshHosts else { continue }
                 connectionError = nil
-                refresh()
+                let requested = deferredReports ?? []
+                deferredReports = nil
+                refresh(reports: requested)
                 return
             }
         } catch {
-            if revision == current { connectionError = error.localizedDescription }
+            guard revision == current else { return }
+            // A rejected configuration must never poll the previous host list.
+            stop()
+            connectionError = error.localizedDescription
         }
     }
 
     func refresh(force: Bool = false, reports requested: Set<Report> = Set(Report.allCases)) {
         guard connected, !demo else { return }
+        if deferredReports != nil {
+            deferredReports?.formUnion(requested)
+            return
+        }
         if requested.isSuperset(of: Self.historyReports) {
             historyRefresh?.cancel()
             historyRefresh = nil
@@ -343,13 +367,14 @@ final class DashboardModel {
                         self.storeReport(data, for: report)
                     }
                     let error = message.isEmpty ? nil : message
-                    if self.errors[report] != error { self.errors[report] = error }
+                    let state = self.reportState(report)
+                    if state.error != error { state.error = error }
                     if data["ok"].flag != false { self.updated[report] = Date() }
                 } catch is CancellationError { }
                 catch {
                     guard self.revision == current, self.requestIDs[report] == requestID else { return }
                     if case BridgeError.reportTimeout = error { self.timedOutReports.insert(report) }
-                    self.errors[report] = error.localizedDescription
+                    self.reportState(report).error = error.localizedDescription
                 }
             }
         }
@@ -363,13 +388,14 @@ final class DashboardModel {
     }
 
     func exportData() throws -> Data {
+        let formatter = ISO8601DateFormatter()
         let snapshot = JSONValue.object([
-            "exported_at": .string(ISO8601DateFormatter().string(from: Date())),
+            "exported_at": .string(formatter.string(from: Date())),
             "sources": .array(sources.sorted().map(JSONValue.string)),
             "reports": .object(Dictionary(uniqueKeysWithValues: reports.filter { sources.contains($0.key.source) }.map { ($0.key.rawValue, $0.value) })),
             "errors": .object(Dictionary(uniqueKeysWithValues: errors.filter { sources.contains($0.key.source) }.map { ($0.key.rawValue, .string($0.value)) })),
             "updated_at": .object(Dictionary(uniqueKeysWithValues: updated.filter { sources.contains($0.key.source) }.map {
-                ($0.key.rawValue, .string(ISO8601DateFormatter().string(from: $0.value)))
+                ($0.key.rawValue, .string(formatter.string(from: $0.value)))
             }))
         ])
         let encoder = JSONEncoder()
@@ -380,6 +406,7 @@ final class DashboardModel {
     func stop() {
         connectionID = UUID()
         revision = UUID()
+        deferredReports = nil
         timer?.cancel()
         timer = nil
         historyRefresh?.cancel()

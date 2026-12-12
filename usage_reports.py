@@ -10,8 +10,20 @@ from claude_host_usage import ClaudeHostUsage
 import codex_usage
 from codex_host_usage import HostUsage
 import isambard_status
-from usage_common import CollectionError, cache_directory
+from usage_common import CollectionError, cache_directory, local_now_text, with_history_days
 from usage_sources import SOURCES, SourceCache
+
+
+REPORT_SECTIONS = {
+    "all": ("reset_credits", "local_usage", "online_usage", "claude_usage", "isambard_status"),
+    "codex-usage": ("reset_credits", "local_usage", "online_usage", "api_usage"),
+    "resets": ("reset_credits",), "local-usage": ("local_usage",),
+    "online-usage": ("online_usage",), "claude-usage": ("claude_usage",),
+    "isambard-status": ("isambard_status",), "api-usage": ("api_usage",),
+}
+SECTION_NAMES = frozenset(name for sections in REPORT_SECTIONS.values() for name in sections)
+REPORTS = frozenset(REPORT_SECTIONS) | {"host-usage", "claude-host-usage"}
+MAX_HISTORY_DAYS = 365
 
 
 def sqlite_error(data: Any) -> str | None:
@@ -38,15 +50,13 @@ def safe_collect(
         result = collector()
         message = sqlite_error(result)
         return result, {"section": section, "message": message} if message else None
-    except SystemExit as exc:
-        message = error_message(exc)
-    except Exception as exc:  # Keep the dashboard alive if one collector changes.
+    except (SystemExit, Exception) as exc:  # Keep the dashboard alive if one collector changes.
         message = error_message(exc)
 
     return (
         {
             "ok": False,
-            "retrieved_at_local": codex_usage.local_now_text(),
+            "retrieved_at_local": local_now_text(),
             "error": {"message": message},
         },
         {"section": section, "message": message},
@@ -76,36 +86,28 @@ def collect_report(
         return data, [error] if error else []
     api_args = argparse.Namespace(days=days, top=top, bucket_width=bucket_width,
                                   limit=limit, group_by=group_by, no_costs=no_costs)
-    def local() -> dict[str, Any]:
-        result = codex_usage.collect_local_usage(codex_usage.CODEX_HOME, top_n=top)
-        codex_usage.limit_local_usage_days(result, days)
-        return result
-
+    # History length is a display preference. Cache one local snapshot per top
+    # limit and slice after lookup. Admin API days still change the actual query.
+    history_days = max(days, MAX_HISTORY_DAYS) if source_cache is not None else days
     # name -> source, TTL, cache parameters, collector
     collectors = {
         "reset_credits": ("codex", 60, (), codex_usage.collect_resets),
-        "local_usage": ("codex", 5, (top, days), local),
+        "local_usage": ("codex", 5, (top,), lambda: codex_usage.collect_local_usage(codex_usage.CODEX_HOME, top_n=top)),
         "online_usage": ("codex", 60, (), codex_usage.collect_online_usage),
-        "claude_usage": ("claude", 15, (top, days), lambda: claude_usage.collect_usage(top_n=top, days=days)),
+        "claude_usage": ("claude", 15, (top, history_days), lambda: claude_usage.collect_usage(top_n=top, days=history_days)),
         "isambard_status": ("isambard", 30, (), lambda: isambard_status.collect_status(
             cache_path=(cache_dir or cache_directory()) / "isambard_status_snapshot.json",
             force_refresh=isambard_force_refresh)),
         "api_usage": ("codex", 60, (days, top, bucket_width, limit, tuple(group_by), no_costs),
                       lambda: codex_usage.collect_api_usage(api_args)),
     }
-    reports = {
-        "all": ("reset_credits", "local_usage", "online_usage", "claude_usage", "isambard_status"),
-        "codex-usage": ("reset_credits", "local_usage", "online_usage", "api_usage"),
-        "resets": ("reset_credits",), "local-usage": ("local_usage",),
-        "online-usage": ("online_usage",), "claude-usage": ("claude_usage",),
-        "isambard-status": ("isambard_status",), "api-usage": ("api_usage",),
-    }
-    if report not in reports:
+    if report not in REPORT_SECTIONS:
         message = f"unknown report: {report}"
         return {"ok": False, "error": {"message": message}}, [{"section": "request", "message": message}]
-    data: dict[str, Any] = {"retrieved_at_local": codex_usage.local_now_text()}
+    sections = REPORT_SECTIONS[report]
+    data: dict[str, Any] = {"retrieved_at_local": local_now_text()} if len(sections) > 1 else {}
     errors = []
-    for name in reports[report]:
+    for name in sections:
         source, ttl, params, collector = collectors[name]
         if source not in enabled_sources or (name == "api_usage" and not codex_usage.admin_api_key()):
             result, error = {"ok": True, "disabled": True, "source": source}, None
@@ -115,12 +117,17 @@ def collect_report(
             result, error = source_cache.get(
                 (name, *params), lambda: safe_collect(name, collector), ttl,
                 force=name == "isambard_status" and isambard_force_refresh)
+        if name == "local_usage":
+            result = with_history_days(result, "sessions", days)
+        elif name == "claude_usage":
+            result = with_history_days(result, "local_usage", days)
         data[name] = result
         if error:
             errors.append(error)
-    if report not in {"all", "codex-usage"}:
-        data = data[reports[report][0]]
+    if len(sections) == 1:
+        data = data[sections[0]]
     return data, errors
+
 
 def report_has_error(data: Any) -> bool:
     if not isinstance(data, dict):
@@ -132,14 +139,4 @@ def report_has_error(data: Any) -> bool:
         for item in endpoints.values():
             if isinstance(item, dict) and item.get("ok") is False:
                 return True
-    for key in (
-        "reset_credits",
-        "local_usage",
-        "online_usage",
-        "claude_usage",
-        "api_usage",
-        "isambard_status",
-    ):
-        if report_has_error(data.get(key)):
-            return True
-    return False
+    return any(report_has_error(data[key]) for key in SECTION_NAMES if key in data)

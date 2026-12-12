@@ -29,6 +29,14 @@ enum UsageScope: Hashable, Identifiable {
         }
     }
 
+    func models(in data: JSONValue, claude: Bool = false) -> JSONValue {
+        switch self {
+        case .combined: return data["model_usage"]["models"]
+        case .local: return claude ? data["local_usage"]["by_model"] : data["sqlite_threads"]["selected"]["by_model"]
+        case .remote(let name): return data["hosts"][name]["models"]
+        }
+    }
+
     var remoteHost: String? {
         if case .remote(let host) = self { return host }
         return nil
@@ -127,7 +135,7 @@ struct HostModelOverview: View {
         let report = scope == .local ? localReport : hostReport
         let data = model.reportState(report).data ?? .null
         let split = scope == .combined ? HostTokenSplit(data["model_usage"]) : nil
-        let scopeName = (waiting ? UsageScope.local : model.selectedUsageScope).title(language)
+        let scopeName = scope.title(language)
         let total = scope.totalTokens(in: data, claude: claude)
         let exactTotal = scopeName + " · " + total.display(locale: language.locale) + " tokens"
         let totalHelp = [exactTotal, split?.description(language)].compactMap { $0 }.joined(separator: "\n")
@@ -135,47 +143,45 @@ struct HostModelOverview: View {
         let host = scope.remoteHost
         let hasIssue = data["status"].items.contains { !$0["error"].text.isEmpty && (host == nil || $0["host"].text == host) }
 
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            Panel(fillHeight: true) {
-                HStack(spacing: 6) {
-                    Text(usage.title).font(.headline.weight(.bold))
-                        .accessibilityAddTraits(.isHeader).fixedSize()
-                    Group {
-                        if waiting {
-                            Text(language.text("Waiting for SSH", "等待 SSH")).help(usage.subtitle)
-                                .font(.caption).foregroundStyle(DashboardTheme.muted).lineLimit(1)
-                        } else {
+        Panel(fillHeight: true) {
+            HStack(spacing: 6) {
+                Text(usage.title).font(.headline.weight(.bold))
+                    .accessibilityAddTraits(.isHeader).fixedSize()
+                Group {
+                    if waiting {
+                        Text(language.text("Waiting for SSH", "等待 SSH")).help(usage.subtitle)
+                            .font(.caption).foregroundStyle(DashboardTheme.muted).lineLimit(1)
+                    } else {
+                        TimelineView(.periodic(from: .now, by: 60)) { timeline in
                             HostHeaderUpdate(scope: scope, updatedAt: usage.updatedAt, now: timeline.date, language: language)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if hasIssue {
-                        let hint = language.text("Partial or cached", "部分数据暂缺或来自缓存")
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.caption).foregroundStyle(DashboardTheme.warning)
-                            .help(hint).accessibilityLabel(hint)
-                    }
-                    Text(split?.compact ?? scopeName)
-                        .font(.subheadline.weight(.semibold)).monospacedDigit()
-                        .lineLimit(1).truncationMode(.middle)
-                        .fixedSize(horizontal: split != nil, vertical: true).help(totalHelp).accessibilityLabel(totalHelp)
                 }
-            } content: {
-                if waiting, let error = model.errors[.hosts] { Notice(text: error) }
-                SourceSection(report: report, model: model, fillHeight: true) { _ in usage.cardContent }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if hasIssue {
+                    let hint = language.text("Partial or cached", "部分数据暂缺或来自缓存")
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(DashboardTheme.warning)
+                        .help(hint).accessibilityLabel(hint)
+                }
+                Text(split?.compact ?? scopeName)
+                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .lineLimit(1).truncationMode(.middle)
+                    .fixedSize(horizontal: split != nil, vertical: true).help(totalHelp).accessibilityLabel(totalHelp)
             }
+        } content: {
+            if waiting, let error = model.reportState(hostReport).error { Notice(text: error) }
+            SourceSection(report: report, model: model, fillHeight: true) { _ in usage.cardContent }
         }
     }
 
     private func modelCard(scope: UsageScope, data: JSONValue, waiting: Bool, total: JSONValue) -> ModelUsage {
-        let items: JSONValue
+        let items = scope.models(in: data, claude: claude)
         let subtitle: String
         if scope == .local {
-            items = claude ? data["local_usage"]["by_model"] : data["sqlite_threads"]["selected"]["by_model"]
             subtitle = waiting ? language.text("This Mac · waiting for SSH data", "本机 · 等待 SSH 数据")
                                : language.text("Local usage", "本机用量")
         } else {
-            items = scope.remoteHost.map { data["hosts"][$0]["models"] } ?? data["model_usage"]["models"]
             subtitle = language.text("Session logs across hosts", "各主机会话日志")
         }
         let title = claude ? language.text("Claude Code Models", "Claude Code 模型") : language.text("Codex Models", "Codex 模型")

@@ -19,6 +19,7 @@ enum LimitFormatting {
             let date = Date(timeIntervalSince1970: seconds)
             return (Date.distantPast...Date.distantFuture).contains(date) ? date : nil
         }
+        guard !value.text.isEmpty else { return nil }
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return parser.date(from: value.text) ?? ISO8601DateFormatter().date(from: value.text)

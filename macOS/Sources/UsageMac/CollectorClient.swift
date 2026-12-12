@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import os
 
 /// Consume a burst without moving its remaining bytes after every reply.
 struct ReplyBuffer {
@@ -35,6 +36,26 @@ struct ReplyBuffer {
         return line
     }
 
+    mutating func consume(_ data: Data, deliver: (Result<BridgeReply, BridgeError>) -> Void) {
+        guard !data.isEmpty else {
+            deliver(.failure(.message("Collector disconnected. Use Reconnect to try again.")))
+            return
+        }
+        guard append(data) else {
+            deliver(.failure(.message("Collector response exceeded the size limit. Reconnect to try again.")))
+            return
+        }
+        while let line = nextLine() {
+            do {
+                let reply = try autoreleasepool { try JSONDecoder().decode(BridgeReply.self, from: line) }
+                deliver(.success(reply))
+            } catch {
+                deliver(.failure(.message("Invalid collector response. Use Reconnect to try again.")))
+                return
+            }
+        }
+    }
+
     mutating func reset() {
         storage = Data()
         cursor = storage.startIndex
@@ -56,8 +77,6 @@ final class CollectorClient: CollectorConnection {
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
-    private var buffer = ReplyBuffer()
-    private let decoder = JSONDecoder()
     private var nextID = 0
     private var generation = UUID()
     private var pending: [Int: CheckedContinuation<JSONValue, Error>] = [:]
@@ -119,14 +138,21 @@ final class CollectorClient: CollectorConnection {
         task.standardError = FileHandle.nullDevice
         let session = UUID()
         generation = session
-        buffer.reset()
-        outgoing.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
+        // Each pipe owns its partial line. Decode on the file handler's queue,
+        // then deliver complete replies in wire order to this session only.
+        let buffer = OSAllocatedUnfairLock(initialState: ReplyBuffer())
+        let deliver: @Sendable (Result<BridgeReply, BridgeError>) -> Void = { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.generation == session else { return }
-                if data.isEmpty { self.disconnected("Collector disconnected. Use Reconnect to try again.") }
-                else { self.receive(data) }
+                switch result {
+                case .success(let reply): self.receive(reply)
+                case .failure(let error): self.disconnected(error.localizedDescription)
+                }
             }
+        }
+        outgoing.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            buffer.withLock { $0.consume(data, deliver: deliver) }
         }
         task.terminationHandler = { [weak self] _ in
             DispatchQueue.main.async {
@@ -191,31 +217,14 @@ final class CollectorClient: CollectorConnection {
         }
     }
 
-    private func receive(_ data: Data) {
-        // Reports contain metadata only. Bound a corrupt/misbehaving helper response.
-        guard buffer.append(data) else {
-            disconnected("Collector response exceeded the size limit. Reconnect to try again.")
-            return
-        }
-        while let line = buffer.nextLine() {
-            do {
-                let reply = try autoreleasepool { try decoder.decode(BridgeReply.self, from: line) }
-                guard let id = reply.id else {
-                    disconnected("Invalid collector response. Reconnect to try again.")
-                    return
-                }
-                finish(id, result: reply.ok ? .success(reply.result ?? .null)
-                       : .failure(BridgeError.message(reply.error ?? "Collection failed")))
-                if let report = activeReports.first(where: { $0.value == id })?.key {
-                    activeReports.removeValue(forKey: report)
-                    if let next = queuedReports.removeValue(forKey: report) {
-                        activeReports[report] = next.id
-                        send(next.data)
-                    }
-                }
-            } catch {
-                disconnected("Invalid collector response. Use Reconnect to try again.")
-                return
+    private func receive(_ reply: BridgeReply) {
+        finish(reply.id, result: reply.ok ? .success(reply.result ?? .null)
+               : .failure(BridgeError.message(reply.error ?? "Collection failed")))
+        if let report = activeReports.first(where: { $0.value == reply.id })?.key {
+            activeReports.removeValue(forKey: report)
+            if let next = queuedReports.removeValue(forKey: report) {
+                activeReports[report] = next.id
+                send(next.data)
             }
         }
     }
@@ -276,7 +285,6 @@ final class CollectorClient: CollectorConnection {
         try? output?.close()
         output = nil
         if let task, task.isRunning { task.terminate() }
-        buffer.reset()
         activeReports.removeAll()
         queuedReports.removeAll()
         for id in Array(pending.keys) { finish(id, result: .failure(BridgeError.message(message))) }

@@ -27,7 +27,7 @@ from typing import Any
 
 from claude_session_usage import (TOKEN_FIELDS, TOTAL_FIELD, UsageCounts, UsageRecord, finite_number,
                                  file_scoped_key, merge_record, parse_timestamp, scan_file)
-from usage_common import resolve_claude_home, resolve_snapshot_path, find_claude_binary
+from usage_common import local_now_text, resolve_claude_home, resolve_snapshot_path, find_claude_binary
 
 
 DEFAULT_STALE_SECONDS = 15 * 60
@@ -35,10 +35,6 @@ CLAUDE_AUTH_TIMEOUT_SECONDS = 5
 
 
 CLAUDE_HOME = resolve_claude_home()
-
-
-def local_now_text() -> str:
-    return datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z %z")
 
 
 def local_timestamp_text(value: Any) -> str | None:
@@ -170,7 +166,6 @@ def summarize_records(records: Collection[UsageRecord], top_n: int | None, days:
         project = record.project
         session_file = record.session_file
 
-        add_usage(totals, usage)
         add_usage(daily[day], usage)
         add_usage(model_totals[model], usage)
         if not details:
@@ -183,20 +178,24 @@ def summarize_records(records: Collection[UsageRecord], top_n: int | None, days:
         if meta is None:
             meta = {
                 "date": day,
-                "timestamp": record.timestamp,
+                "timestamp": record_at,
                 "models": set(),
                 "project": project,
                 "session_id": record.session_id,
             }
             session_meta[session_file] = meta
         meta["models"].add(model)
-        if str(record.timestamp or "") > str(meta.get("timestamp") or ""):
-            meta["timestamp"] = record.timestamp
+        if record_at is not None and (meta["timestamp"] is None or record_at > meta["timestamp"]):
+            meta["timestamp"] = record_at
             meta["date"] = day
             meta["project"] = project
 
+    # All models contribute to totals, including those below the display limit.
+    for counts in model_totals.values():
+        totals.update(counts)
     daily_rows: list[dict[str, Any]] = []
-    for day in sorted(daily):
+    dates = sorted(daily)
+    for day in dates[-days:] if days > 0 else dates:
         row: dict[str, Any] = {
             "date": day,
             "requests": int(daily[day].get("requests", 0)),
@@ -205,8 +204,6 @@ def summarize_records(records: Collection[UsageRecord], top_n: int | None, days:
             row["sessions"] = len(daily_sessions[day])
         row.update(counter_dict(daily[day]))
         daily_rows.append(row)
-    if days > 0:
-        daily_rows = daily_rows[-days:]
 
     top_sessions = []
     for session_file, counter in sorted(

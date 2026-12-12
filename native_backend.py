@@ -16,11 +16,9 @@ from codex_host_usage import HostUsage, host_list
 import codex_radar
 import codex_usage
 from usage_common import cache_directory, tls_diagnostics
-from usage_reports import collect_report, report_has_error
+from usage_reports import MAX_HISTORY_DAYS, REPORTS, collect_report, report_has_error
 from usage_sources import SOURCES, SourceCache, check_environment, resolve_sources
 
-REPORTS = frozenset({"local-usage", "online-usage", "resets", "claude-usage",
-                     "isambard-status", "api-usage", "all", "codex-usage", "host-usage", "claude-host-usage"})
 MAX_LINE_BYTES = 64 * 1024
 
 
@@ -69,7 +67,7 @@ class NativeBackend:
             return self.radar.snapshot()
         if action != "report" or request.get("report") not in REPORTS:
             raise ValueError("Unknown action or report")
-        days = self.integer(request, "days", 30, 1, 365)
+        days = self.integer(request, "days", 30, 1, MAX_HISTORY_DAYS)
         top = self.integer(request, "top", 10, 1, 100)
         force = request.get("force") is True and request["report"] == "isambard-status"
         with self.lock:

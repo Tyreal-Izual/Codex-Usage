@@ -188,11 +188,7 @@ func dateText(_ date: Date, language: Language) -> String {
 }
 
 func localDate(_ value: JSONValue, language: Language) -> String {
-    if let epoch = value.number { return dateText(Date(timeIntervalSince1970: epoch), language: language) }
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let date = formatter.date(from: value.text) ?? ISO8601DateFormatter().date(from: value.text)
-    return date.map { dateText($0, language: language) } ?? value.display(locale: language.locale)
+    LimitFormatting.timestamp(value).map { dateText($0, language: language) } ?? value.display(locale: language.locale)
 }
 
 struct SourceSection<Content: View>: View {
@@ -203,7 +199,7 @@ struct SourceSection<Content: View>: View {
     var body: some View {
         if model.sources.contains(report.source) {
             VStack(alignment: .leading, spacing: 12) {
-                if let error = model.errors[report] { Notice(text: error) }
+                if let error = model.reportState(report).error { Notice(text: error) }
                 if let data = model.reportState(report).data {
                     content(data)
                 } else if model.pending.contains(report) {

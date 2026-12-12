@@ -116,6 +116,12 @@ def snapshot_rank(usage, stamp):
     return bool(counters), stamp, counters.get("total_tokens", 0), len(counters)
 
 
+def session_date(relative_parts):
+    """Use the date below the session root, even if a parent is also named sessions."""
+    date = "-".join(relative_parts[:3])
+    return date if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date) else "unknown"
+
+
 def inventory(home, known, parse=scan_session_file):
     """Return all live files; send counters only for new or changed files."""
     root = home / "sessions"
@@ -143,11 +149,10 @@ def inventory(home, known, parse=scan_session_file):
             scanned = parse(path)
             if scanned["read_failed"]:
                 raise OSError("Unreadable Codex session file")
-            date = "-".join(relative.parts[:3])
             files[key] = {
                 "signature": signature,
                 "id": session_identity(scanned["session_id"], path.stem),
-                "date": date if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) else "unknown",
+                "date": session_date(relative.parts),
                 "model": (scanned["model"] or "")[:128],
                 "time": scanned["usage_time"],
                 "usage": scanned["final_usage"],

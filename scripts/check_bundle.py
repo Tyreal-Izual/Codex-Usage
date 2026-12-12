@@ -108,6 +108,8 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         run("--statusline", "--uninstall")
         assert "statusLine" not in json.loads((claude / "settings.json").read_text())
         run("--refresh-claude", "--help")
+        terminal = run("--codex", "local-usage", "--no-colour")
+        assert "Codex Local Usage Summary" in terminal and "fixture" in terminal
         run("--codex", "export", "--report", "local-usage", "--format", "json", "--output-dir", str(home / "exports"))
         assert len(list((home / "exports").glob("*.json"))) == 1
     print("Bundle checks passed: CA trust, private pipes, SQLite, SSH usage, capture, refresher entry point and CLI export."

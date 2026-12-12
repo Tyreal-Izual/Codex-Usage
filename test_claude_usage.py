@@ -135,6 +135,22 @@ class ClaudeTranscriptTest(unittest.TestCase):
             self.assertEqual(result[key][0]['requests'], 1)
         self.assertEqual(result['top_sessions'][0]['usage']['total_tokens'], 60)
 
+    def test_top_session_uses_actual_time_across_offsets_and_totals_include_all_models(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            project = home / 'projects'
+            project.mkdir()
+            older = self.usage_row('first', cwd='/older')
+            older['timestamp'] = '2026-11-08T15:00:00+08:00'
+            newer = self.usage_row('second', cwd='/newer', output=15)
+            newer['message']['model'] = 'other'
+            (project / 'one.jsonl').write_text(json.dumps(older) + '\n' + json.dumps(newer))
+            result = claude_usage.aggregate_local_usage(home, 1, 1)
+        self.assertEqual(result['top_sessions'][0]['project'], '/newer')
+        self.assertEqual(len(result['by_model']), 1)
+        self.assertEqual(result['by_model'][0]['total_tokens'], 25)
+        self.assertEqual(result['token_totals']['total_tokens'], 40)
+
     def test_cross_file_duplicates_choose_larger_snapshot_in_either_file_order(self):
         for outputs in ((5, 50), (50, 5)):
             with self.subTest(outputs=outputs), tempfile.TemporaryDirectory() as directory:

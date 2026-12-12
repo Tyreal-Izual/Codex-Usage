@@ -9,20 +9,33 @@
 | `macOS/Sources/UsageMac/` | SwiftUI scenes, layouts/theme, observable state, limit presentation and helper client |
 | `native_backend.py` | Private JSON-lines dispatcher: request IDs and one active collection per report |
 | `usage_reports.py`, `usage_sources.py`, `usage_common.py` | Report composition, source caches, paths, atomic writes and verified TLS |
-| `codex_usage.py`, `claude_usage.py` | Local/online collectors and token aggregation |
+| `codex_usage.py`, `claude_usage.py` | CLI entry points, local and online collectors, token aggregation and export |
+| `codex_terminal.py` | Codex text reports, terminal formatting, interactive menu helpers and field previews |
+| `codex_session_usage.py`, `claude_session_usage.py` | Transcript parsers shared by local collection and standalone SSH workers |
+| `ssh_usage.py`, `codex_host_usage.py`, `claude_host_usage.py` | Incremental SSH snapshots, per-host aggregation and cross-host deduplication |
 | `codex_radar.py`, `isambard_status.py` | Public-source collection and disk caches |
 | `claude_usage_statusline.py`, `claude_usage_refresher.py` | Optional Claude snapshot capture and scheduling |
 | `scripts/` | App packaging, icon generation and bundle verification |
 | `codex_claude_usage_web.py`, `static/`, `templates/` | Retained web interface; excluded from the native app's UI resources |
 
-SwiftUI communicates with a persistent Python helper over stdin/stdout; there is no
-HTTP listener or WebView. `AppDelegate` owns the model and starts collection even
+The Codex menu, direct commands and exports use the same report collection path.
+Only text output and online CSV field previews load the terminal module. The quick
+summary fetches reset credits, rate limits and the profile. Full online reports
+also fetch daily usage and credit events.
+
+SwiftUI communicates with a persistent Python helper over stdin/stdout.
+The file handler decodes replies off the main thread. The main actor accepts
+results only for the current connection and request. `AppDelegate` owns the model and starts collection even
 without an open window. Preferences live in UserDefaults. Request IDs, `days` and
 `top` are JSON integers.
 
 - **Settings and replies:** source changes invalidate pending replies. The client keeps
   one active collection and only the latest waiting replacement per report. Cancellation
-  or timeout does not free the helper's slot; its reply does, and reconnect clears both.
+  or timeout leaves the helper's slot occupied until the reply arrives. Reconnecting
+  clears both slots. Settings changes in one main-actor turn share a configuration
+  request. Polls wait for acknowledgement. A successful change refreshes affected
+  reports and interrupted requests. A rejected configuration disconnects the helper
+  so polling cannot silently continue with the old host list.
 - **Deadlines:** reports have 120 seconds, control requests/probes 15 seconds. Reconnect
   appears after 12 seconds of waiting or immediately after disconnection. After a report
   timeout it remains until a later result or cancellation. Timers include client queue
@@ -67,8 +80,10 @@ is independent. History rows
 limit local daily tables; local totals remain historical. Admin API uses the same
 value as its lookback in days. Limit countdowns and snapshot age update without a
 fetch. Missing values, false and zero stay distinct.
-History-size edits coalesce for 300 ms and refresh only local, Claude and enabled
-Admin reports; they do not reconfigure sources or refresh online/public reports.
+History-size edits coalesce for 300 ms and refresh local, configured SSH and enabled
+Admin reports. Local Codex and Claude reports reuse the same cached snapshot for
+different row limits within the source TTL. Slicing daily rows leaves the original
+snapshot intact. Admin cache keys include the requested lookback.
 Reset credits prioritize active entries by expiry and highlight those due within
 seven days. Counts remain server-reported; expiry cues follow the Mac's clock.
 Changed limit percentages, model counts/tokens/shares, server credit counts/balance and
@@ -122,6 +137,14 @@ UI checks should cover both languages, resizing, keyboard access, source switche
 export and quit cleanup. The first downloadable build uses ad-hoc signing. Its release notes identify the architecture and notarization status.
 
 ## Memory checks
+
+Measure repeated Codex scans against a trusted local Git revision with synthetic
+session files. The benchmark checks output equality and reports the median of
+seven warm scans. It measures peak Python allocations in a separate pass.
+
+```sh
+python3 -B scripts/benchmark_memory.py --codex-files 3000 --baseline-ref 00773a2
+```
 
 Compare Claude aggregation and cache allocations against the pre-optimization commit,
 then build both SwiftUI replay apps with the same options.

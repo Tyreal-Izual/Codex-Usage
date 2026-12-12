@@ -204,6 +204,21 @@ final class CollectorLifecycleTests: XCTestCase {
     }
 
     @MainActor
+    func testLargeReplySpansPipeReadsWithoutLosingFollowingControlReply() async throws {
+        let fixture = try HelperFixture()
+        defer { fixture.remove() }
+        let client = fixture.client()
+        defer { client.stop() }
+        try client.start()
+        async let large = client.request("large")
+        async let hello = client.request("hello")
+        let (rows, control) = try await (large, hello)
+        XCTAssertEqual(rows.items.count, 5000)
+        XCTAssertEqual(rows.items.last?["name"].text, "模型-4999")
+        XCTAssertEqual(control["protocol"].number, 1)
+    }
+
+    @MainActor
     func testBrokenResponsesAndCrashesFailAllRequestsAndAllowRestart() async throws {
         for action in ["malformed", "missing_id", "crash"] {
             let fixture = try HelperFixture()
@@ -320,6 +335,10 @@ private struct HelperFixture {
                         time.sleep(0.25)
             if action == 'crash':
                 os._exit(7)
+            if action == 'large':
+                rows = [{'name': '模型-' + str(i), 'tokens': i} for i in range(5000)]
+                print(json.dumps({'id': request['id'], 'ok': True, 'result': rows}, ensure_ascii=False), flush=True)
+                continue
             if action == 'malformed':
                 print('{broken-json', flush=True)
                 continue

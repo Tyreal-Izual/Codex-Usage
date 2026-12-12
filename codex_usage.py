@@ -19,31 +19,30 @@ or secrets.
 
 from __future__ import annotations
 
-from codex_session_usage import USAGE_FIELDS, scan_session_file, session_identity, snapshot_rank
-from codex_host_usage import HostUsage, host_list
-from usage_common import (CollectionError, cache_directory, codex_thread_databases,
-                          connect_sqlite_readonly, export_directory, ssl_context, unix_milliseconds)
-import threading
 import argparse
-import contextlib
 import csv
-import io
+import heapq
 import json
-import math
 import os
 import re
-import shutil
 import sqlite3
 import sys
 import textwrap
-import unicodedata
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from http.client import responses
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+
+from codex_session_usage import USAGE_FIELDS, scan_session_file, session_date, session_identity, snapshot_rank
+from codex_host_usage import HostUsage, host_list
+from usage_common import (CollectionError, cache_directory, codex_thread_databases,
+                          connect_sqlite_readonly, export_directory, fmt_duration_seconds,
+                          fmt_local_timestamp, local_now_text, ssl_context, unix_milliseconds, with_history_days)
 
 
 def resolve_codex_home() -> Path:
@@ -72,10 +71,8 @@ SENSITIVE_KEY_RE = re.compile(
     r"(access[_-]?token|refresh[_-]?token|id[_-]?token|authorization|secret|password|cookie|session|account[_-]?id|email|phone)",
     re.I,
 )
-INTERESTING_ONLINE_KEY_RE = re.compile(
-    r"(usage|token|credit|limit|remaining|reset|plan|tier|quota|rate|bucket|daily|lifetime|status|used|expires|renew|model|source)",
-    re.I,
-)
+
+
 ADMIN_USAGE_GROUP_FIELDS = {
     "project_id",
     "user_id",
@@ -87,119 +84,18 @@ ADMIN_USAGE_GROUP_FIELDS = {
 ADMIN_COST_GROUP_FIELDS = {"project_id", "line_item", "api_key_id"}
 ADMIN_IDENTIFIER_KEYS = {"api_key_id", "organization_id", "project_id", "user_id"}
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-ANSI = {
-    "red": "\033[31m",
-    "green": "\033[32m",
-    "yellow": "\033[33m",
-    "blue": "\033[34m",
-    "magenta": "\033[35m",
-    "cyan": "\033[36m",
-    "bold": "\033[1m",
-    "dim": "\033[2m",
-    "reset": "\033[0m",
-}
-COLOR_ENABLED = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
 
 
 def die(message: str, exit_code: int = 1) -> None:
     raise CollectionError(message, exit_code)
 
 
-def set_colour_mode(mode: str | None) -> None:
-    global COLOR_ENABLED
-    if mode == "always":
-        COLOR_ENABLED = True
-    elif mode == "never":
-        COLOR_ENABLED = False
-    else:
-        COLOR_ENABLED = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
-
-
-def colour(text: str, name: str) -> str:
-    if not COLOR_ENABLED:
-        return text
-    return f"{ANSI.get(name, '')}{text}{ANSI['reset']}"
-
-
-def local_now_text() -> str:
-    return datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z %z")
-
-
-def fmt_int(value: int | float | None) -> str:
-    if value is None:
-        return "—"
-    return f"{int(value):,}"
-
-
-def fmt_number(value: Any, decimals: int = 2) -> str:
-    if value is None:
-        return "—"
-    if isinstance(value, bool):
-        return str(value)
-    if isinstance(value, int):
-        return fmt_int(value)
-    if isinstance(value, float):
-        if value.is_integer():
-            return fmt_int(value)
-        return f"{value:,.{decimals}f}"
-    return str(value)
-
-
-def numeric_sort_value(value: Any) -> float:
-    if isinstance(value, bool):
-        return 0.0
-    if isinstance(value, (int, float)):
-        number = float(value)
-        return number if math.isfinite(number) else 0.0
-    if isinstance(value, str):
-        try:
-            number = float(value.strip())
-        except ValueError:
-            return 0.0
-        return number if math.isfinite(number) else 0.0
-    return 0.0
-
-
-def fmt_percent(value: float | None) -> str:
-    if value is None:
-        return "—"
-    return f"{value:.1f}%"
-
-
-def print_kv(label: str, value: Any, width: int = 28) -> None:
-    print(f"{label + ':':<{width}} {value}")
-
-
 def print_json(data: Any) -> None:
     print(json.dumps(data, indent=2, ensure_ascii=False))
 
 
-def fmt_local_timestamp(value: Any) -> str:
-    if value is None or value == "":
-        return "—"
-    if isinstance(value, (int, float)) or (isinstance(value, str) and value.isdigit()):
-        number = float(value)
-        if number > 10_000_000_000:
-            number /= 1000
-        try:
-            return (
-                datetime.fromtimestamp(number)
-                .astimezone()
-                .strftime("%Y-%m-%d %H:%M:%S %Z %z")
-            )
-        except (OSError, OverflowError, ValueError):
-            return str(value)
-    if isinstance(value, str):
-        try:
-            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            return dt.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z %z")
-        except ValueError:
-            return value
-    return str(value)
-
-
 def parse_dt(value: str | None) -> datetime | None:
-    if not value:
+    if not isinstance(value, str) or not value:
         return None
     try:
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -228,126 +124,6 @@ def fmt_dt(value: str | None) -> tuple[str, str, str, float | None]:
     return local_text, utc_text, remaining, days_remaining
 
 
-def fmt_duration_seconds(value: Any) -> str:
-    try:
-        seconds = int(float(value))
-    except (TypeError, ValueError):
-        return "—"
-    if seconds < 0:
-        return "expired"
-    days, rem = divmod(seconds, 86400)
-    hours, rem = divmod(rem, 3600)
-    minutes, seconds = divmod(rem, 60)
-    parts: list[str] = []
-    if days:
-        parts.append(f"{days} day{'s' if days != 1 else ''}")
-    if hours:
-        parts.append(f"{hours} hr{'s' if hours != 1 else ''}")
-    if minutes and len(parts) < 2:
-        parts.append(f"{minutes} min{'s' if minutes != 1 else ''}")
-    if not parts:
-        parts.append(f"{seconds} sec{'s' if seconds != 1 else ''}")
-    return ", ".join(parts[:2])
-
-
-def fmt_epoch_local(value: Any) -> str:
-    return fmt_local_timestamp(value)
-
-
-def display_width(value: str) -> int:
-    width = 0
-    for char in strip_ansi(value):
-        category = unicodedata.category(char)
-        if category in {"Mn", "Me", "Cf"}:
-            continue
-        width += 2 if unicodedata.east_asian_width(char) in {"F", "W"} else 1
-    return width
-
-
-def strip_ansi(value: str) -> str:
-    return re.sub(r"\x1b\[[0-9;]*m", "", value)
-
-
-def pad_display(value: str, width: int) -> str:
-    return value + " " * max(0, width - display_width(value))
-
-
-def truncate_display(value: str, width: int) -> str:
-    if display_width(value) <= width:
-        return value
-    if width <= 1:
-        return "…"[:width]
-    out = ""
-    used = 0
-    for char in value:
-        if unicodedata.category(char) in {"Mn", "Me", "Cf"}:
-            out += char
-            continue
-        char_width = 2 if unicodedata.east_asian_width(char) in {"F", "W"} else 1
-        if used + char_width > width - 1:
-            break
-        out += char
-        used += char_width
-    return out + "…"
-
-
-def terminal_width() -> int:
-    return shutil.get_terminal_size((140, 24)).columns
-
-
-def make_table(
-    headers: list[str], rows: list[list[str]], max_width: int | None = None
-) -> str:
-    max_width = max_width or min(max(80, terminal_width()), 180)
-    clean_rows = [[str(cell) for cell in row] for row in rows]
-    widths = [display_width(h) for h in headers]
-    for row in clean_rows:
-        for i, cell in enumerate(row):
-            widths[i] = max(widths[i], display_width(cell))
-
-    min_widths = [
-        min(max(display_width(headers[i]), 8), widths[i]) for i in range(len(widths))
-    ]
-
-    def total_table_width() -> int:
-        return sum(widths) + (3 * len(widths)) + 1
-
-    while widths and total_table_width() > max_width:
-        candidates = [i for i, w in enumerate(widths) if w > min_widths[i]]
-        if not candidates:
-            break
-        i = max(candidates, key=lambda idx: widths[idx])
-        widths[i] -= 1
-
-    def line(left: str, sep: str, right: str, fill: str = "─") -> str:
-        return left + sep.join(fill * (w + 2) for w in widths) + right
-
-    def row(cells: list[str]) -> str:
-        truncated = [truncate_display(cells[i], widths[i]) for i in range(len(widths))]
-        return (
-            "│ "
-            + " │ ".join(
-                pad_display(truncated[i], widths[i]) for i in range(len(widths))
-            )
-            + " │"
-        )
-
-    out = [line("┌", "┬", "┐"), row(headers), line("├", "┼", "┤")]
-    out.extend(row(r) for r in clean_rows)
-    out.append(line("└", "┴", "┘"))
-    return "\n".join(out)
-
-
-def print_counter_table(title: str, headers: list[str], rows: list[list[str]]) -> None:
-    print(colour(title, "bold"))
-    print("-" * len(title))
-    if rows:
-        print(make_table(headers, rows))
-    else:
-        print("No data found.")
-    print()
-
-
 def short_path(path_value: str | None, max_chars: int = 48) -> str:
     if not path_value:
         return "—"
@@ -361,22 +137,6 @@ def short_path(path_value: str | None, max_chars: int = 48) -> str:
     if len(text) > max_chars:
         text = text[: max_chars - 1] + "…"
     return text
-
-
-def section(title: str) -> None:
-    print(colour(title, "bold"))
-    print("=" * display_width(title))
-
-
-def explain(text: str) -> None:
-    width = min(max(72, terminal_width() - 4), 110)
-    for paragraph in text.split("\n"):
-        paragraph = paragraph.strip()
-        if paragraph:
-            print(textwrap.fill(paragraph, width=width))
-        else:
-            print()
-    print()
 
 
 def load_auth() -> tuple[str, str]:
@@ -423,32 +183,27 @@ def fetch_json(
             "User-Agent": USER_AGENT,
         },
     )
+    return _request_json(req, timeout, "Timed out whilst fetching data.")
+
+
+def _request_json(req: urllib.request.Request, timeout: int, timeout_message: str) -> dict[str, Any]:
+    """Keep unstructured upstream response bodies out of diagnostics and exports."""
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ssl_context()) as response:
             raw = response.read().decode("utf-8", "replace")
             status = response.status
     except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", "replace")[:1000]
-        return {
-            "ok": False,
-            "status": exc.code,
-            "reason": exc.reason,
-            "body_excerpt": redact(body),
-        }
+        exc.close()
+        return {"ok": False, "status": exc.code, "reason": responses.get(exc.code, f"HTTP {exc.code}")}
     except urllib.error.URLError as exc:
         return {"ok": False, "error": f"Network error: {exc}"}
     except TimeoutError:
-        return {"ok": False, "error": "Timed out whilst fetching data."}
+        return {"ok": False, "error": timeout_message}
 
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
-        return {
-            "ok": False,
-            "status": status,
-            "error": f"Response was not valid JSON: {exc}",
-            "body_excerpt": redact(raw[:1000]),
-        }
+        return {"ok": False, "status": status, "error": f"Response was not valid JSON: {exc}"}
     return {"ok": True, "status": status, "data": data}
 
 
@@ -475,48 +230,7 @@ def fetch_admin_json(
             "User-Agent": USER_AGENT,
         },
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout, context=ssl_context()) as response:
-            raw = response.read().decode("utf-8", "replace")
-            status = response.status
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", "replace")[:1000]
-        return {
-            "ok": False,
-            "status": exc.code,
-            "reason": exc.reason,
-            "body_excerpt": redact_admin(body),
-        }
-    except urllib.error.URLError as exc:
-        return {"ok": False, "error": f"Network error: {exc}"}
-    except TimeoutError:
-        return {"ok": False, "error": "Timed out whilst fetching Admin API data."}
-
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        return {
-            "ok": False,
-            "status": status,
-            "error": f"Response was not valid JSON: {exc}",
-            "body_excerpt": redact_admin(raw[:1000]),
-        }
-    return {"ok": True, "status": status, "data": data}
-
-
-def redact(value: Any, key: str | None = None) -> Any:
-    if key and SENSITIVE_KEY_RE.search(key):
-        return "[REDACTED]"
-    if isinstance(value, dict):
-        return {k: redact(v, str(k)) for k, v in value.items()}
-    if isinstance(value, list):
-        return [redact(v, key) for v in value]
-    if isinstance(value, str):
-        text = EMAIL_RE.sub("[REDACTED_EMAIL]", value)
-        if len(text) > 300:
-            return text[:297] + "…"
-        return text
-    return value
+    return _request_json(req, timeout, "Timed out whilst fetching Admin API data.")
 
 
 def shorten_identifier(value: str, visible: int = 6) -> str:
@@ -526,17 +240,20 @@ def shorten_identifier(value: str, visible: int = 6) -> str:
 
 
 def redact_admin(value: Any, key: str | None = None) -> Any:
-    key_text = str(key or "")
-    if key_text in ADMIN_IDENTIFIER_KEYS:
+    return redact(value, key, admin=True)
+
+
+def redact(value: Any, key: str | None = None, *, admin: bool = False) -> Any:
+    if admin and key in ADMIN_IDENTIFIER_KEYS:
         if value in (None, ""):
             return value
         return shorten_identifier(str(value))
     if key and SENSITIVE_KEY_RE.search(key):
         return "[REDACTED]"
     if isinstance(value, dict):
-        return {k: redact_admin(v, str(k)) for k, v in value.items()}
+        return {k: redact(v, str(k), admin=admin) for k, v in value.items()}
     if isinstance(value, list):
-        return [redact_admin(v, key) for v in value]
+        return [redact(v, key, admin=admin) for v in value]
     if isinstance(value, str):
         text = EMAIL_RE.sub("[REDACTED_EMAIL]", value)
         if len(text) > 300:
@@ -593,107 +310,6 @@ def normalise_credit_for_json(credit: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def reset_warnings(reset_data: dict[str, Any], warn_days: int) -> list[str]:
-    warnings: list[str] = []
-    if not reset_data.get("ok", True):
-        warnings.append("Could not fetch reset credits.")
-        return warnings
-    for i, credit in enumerate(reset_data.get("credits", []), start=1):
-        status = str(credit.get("status") or "unknown")
-        days = credit.get("days_remaining")
-        if status == "available" and isinstance(days, (int, float)):
-            if days < 0:
-                warnings.append(f"Reset #{i} has expired.")
-            elif days <= warn_days:
-                warnings.append(
-                    f"Reset #{i} expires soon: {credit.get('time_remaining')} ({credit.get('expires_at_local')})."
-                )
-    return warnings
-
-
-def print_resets(reset_data: dict[str, Any], warn_days: int = 7) -> None:
-    section("Codex Rate-Limit Reset Credits")
-    explain(
-        "Reset credits are spare one-use allowances for Codex rate limits. This report shows how many are available and when each one expires in your local timezone."
-    )
-    if not reset_data.get("ok", True):
-        print_counter_table(
-            "Reset credit overview",
-            ["Metric", "Value"],
-            [
-                ["Retrieved", reset_data.get("retrieved_at_local", local_now_text())],
-                ["Status", colour("error", "red")],
-            ],
-        )
-        print(json.dumps(reset_data.get("error"), indent=2, ensure_ascii=False))
-        return
-    overview_rows = [
-        ["Retrieved", reset_data.get("retrieved_at_local", local_now_text())],
-        ["Available resets", reset_data.get("available_count", "—")],
-        ["Credits returned", reset_data.get("credits_returned", "—")],
-        ["Total earned count", reset_data.get("total_earned_count", "—")],
-        ["Expiry warning window", f"{warn_days} day{'s' if warn_days != 1 else ''}"],
-    ]
-    print_counter_table("Reset credit overview", ["Metric", "Value"], overview_rows)
-
-    warnings = reset_warnings(reset_data, warn_days)
-    if warnings:
-        print(colour("Warnings", "yellow"))
-        for item in warnings:
-            print(f"  ⚠️  {item}")
-        print()
-
-    credits = reset_data.get("credits", [])
-    if not credits:
-        print("No reset credits were found in the server response.")
-        return
-
-    rows: list[list[str]] = []
-    for index, credit in enumerate(credits, start=1):
-        status = str(credit.get("status", "unknown"))
-        status_text = status
-        if status == "available":
-            status_text = colour(status_text, "green")
-        rows.append(
-            [
-                str(index),
-                status_text,
-                str(credit.get("expires_at_local") or "—"),
-                str(credit.get("time_remaining") or "—"),
-                str(credit.get("granted_at_local") or "—"),
-            ]
-        )
-    print_counter_table(
-        "Reset credits",
-        ["#", "Status", "Expires locally", "Time remaining", "Granted locally"],
-        rows,
-    )
-    print(colour("Technical details", "bold"))
-    print("-" * 17)
-    explain(
-        "These details explain where the values came from. They are shown for transparency and are not needed for normal reading of the report."
-    )
-    print_counter_table(
-        "Reset endpoint details",
-        ["Metric", "Value"],
-        [
-            ["Endpoint", "/backend-api/wham/rate-limit-reset-credits"],
-            ["Method", "GET"],
-            ["Auth file", f"{AUTH_PATH} (token is not printed)"],
-            ["Endpoint status", "undocumented; may change"],
-        ],
-    )
-
-
-def cmd_resets(args: argparse.Namespace) -> None:
-    set_colour_mode(getattr(args, "colour", None))
-    data = collect_resets()
-    if args.json:
-        print_json(data)
-    else:
-        print_resets(data, warn_days=args.warn_days)
-
-
 def sqlite_threads_summary(codex_home: Path, top_n: int) -> dict[str, Any]:
     summaries: list[dict[str, Any]] = []
     for db_path in codex_thread_databases(codex_home):
@@ -703,55 +319,31 @@ def sqlite_threads_summary(codex_home: Path, top_n: int) -> dict[str, Any]:
         try:
             con = connect_sqlite_readonly(db_path)
             cur = con.cursor()
-            tables = {
-                row[0]
-                for row in cur.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                )
-            }
-            if "threads" not in tables:
+            # The summary and top models must describe the same database snapshot.
+            cur.execute("BEGIN")
+            cols = {row[1] for row in cur.execute("PRAGMA table_info(threads)")}
+            if not cols:
                 continue
-            cols = [row[1] for row in cur.execute("PRAGMA table_info(threads)")]
             has_tokens = "tokens_used" in cols
-            has_model = "model" in cols
-            has_created = "created_at" in cols
-            has_updated = "updated_at" in cols
+            tokens = "COALESCE(tokens_used, 0)" if has_tokens else "0"
+            first = "MIN(created_at)" if "created_at" in cols else "NULL"
+            latest = "MAX(updated_at)" if "updated_at" in cols else "NULL"
+            rows, total, maximum, created, updated = cur.execute(
+                f"SELECT COUNT(*), SUM({tokens}), MAX({tokens}), {first}, {latest} FROM threads"
+            ).fetchone()
             basic: dict[str, Any] = {
                 "database": str(db_path),
-                "rows": 0,
-                "tokens_used_sum": 0,
-                "tokens_used_max": 0,
-                "created_at_min": None,
-                "updated_at_max": None,
+                "rows": rows,
+                "tokens_used_sum": int(total or 0),
+                "tokens_used_max": int(maximum or 0),
+                "created_at_min": created,
+                "updated_at_max": updated,
                 "by_model": [],
             }
-            if has_tokens:
-                row = cur.execute(
-                    "SELECT COUNT(*), SUM(COALESCE(tokens_used, 0)), MAX(COALESCE(tokens_used, 0)) FROM threads"
-                ).fetchone()
-                basic["rows"] = int(row[0] or 0)
-                basic["tokens_used_sum"] = int(row[1] or 0)
-                basic["tokens_used_max"] = int(row[2] or 0)
-            else:
-                basic["rows"] = int(
-                    cur.execute("SELECT COUNT(*) FROM threads").fetchone()[0] or 0
-                )
-            if has_created:
-                basic["created_at_min"] = cur.execute(
-                    "SELECT MIN(created_at) FROM threads"
-                ).fetchone()[0]
-            if has_updated:
-                basic["updated_at_max"] = cur.execute(
-                    "SELECT MAX(updated_at) FROM threads"
-                ).fetchone()[0]
-                if basic["updated_at_max"] not in (None, ""):
-                    basic["updated_at_max_local"] = fmt_local_timestamp(
-                        basic["updated_at_max"]
-                    )
-                    basic["updated_at_unix_ms"] = unix_milliseconds(
-                        basic["updated_at_max"]
-                    )
-            if has_model and has_tokens:
+            if updated not in (None, ""):
+                basic["updated_at_max_local"] = fmt_local_timestamp(updated)
+                basic["updated_at_unix_ms"] = unix_milliseconds(updated)
+            if "model" in cols and has_tokens:
                 for model, rows, tokens in cur.execute(
                     """
                     SELECT COALESCE(NULLIF(model, ''), '(blank)') AS model_name,
@@ -759,7 +351,7 @@ def sqlite_threads_summary(codex_home: Path, top_n: int) -> dict[str, Any]:
                            SUM(COALESCE(tokens_used, 0)) AS tokens
                     FROM threads
                     GROUP BY COALESCE(NULLIF(model, ''), '(blank)')
-                    ORDER BY tokens DESC
+                    ORDER BY tokens DESC, model_name
                     LIMIT ?
                     """,
                     (top_n,),
@@ -779,61 +371,46 @@ def sqlite_threads_summary(codex_home: Path, top_n: int) -> dict[str, Any]:
         finally:
             if con is not None:
                 con.close()
-    selected = next(
-        (
-            s
-            for s in summaries
-            if s.get("database", "").endswith("state_5.sqlite")
-            and "/sqlite/" not in s.get("database", "")
-        ),
-        None,
-    )
-    if selected is None and summaries:
-        selected = summaries[0]
-    return {"selected": selected, "all": summaries}
-
-
-def session_date_from_path(path: Path) -> str | None:
-    parts = path.parts
-    try:
-        idx = parts.index("sessions")
-        year, month, day = parts[idx + 1], parts[idx + 2], parts[idx + 3]
-        if len(year) == 4 and len(month) == 2 and len(day) == 2:
-            return f"{year}-{month}-{day}"
-    except (ValueError, IndexError):
-        return None
-    return None
+    # codex_thread_databases already returns candidates in preference order.
+    return {"selected": summaries[0] if summaries else None, "all": summaries}
 
 
 _SESSION_CACHE: dict[str, tuple[tuple[int, int, int, int], dict[str, Any]]] = {}
 _SESSION_CACHE_LOCK = threading.Lock()
 
 
-def cached_session_file(file_path: Path) -> dict[str, Any]:
+def _session_with_mtime(file_path: Path) -> tuple[dict[str, Any], float | None]:
     with _SESSION_CACHE_LOCK:
         try:
             stat = file_path.stat()
             signature = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino)
         except OSError:
-            return scan_session_file(file_path)
+            _SESSION_CACHE.pop(str(file_path), None)
+            return scan_session_file(file_path), None
         key = str(file_path)
         cached = _SESSION_CACHE.get(key)
         if cached and cached[0] == signature:
-            return cached[1]
+            return cached[1], stat.st_mtime_ns / 1e9
         result = scan_session_file(file_path)
-        if not result["read_failed"]:
+        if result["read_failed"]:
+            _SESSION_CACHE.pop(key, None)
+        else:
             _SESSION_CACHE[key] = signature, result
-        return result
+        return result, stat.st_mtime_ns / 1e9
+
+
+def cached_session_file(file_path: Path) -> dict[str, Any]:
+    return _session_with_mtime(file_path)[0]
 
 
 def scan_sessions_metadata(codex_home: Path, top_n: int = 10) -> dict[str, Any]:
-    session_dir = codex_home.resolve() / "sessions"
     codex_home = codex_home.resolve()
+    session_dir = codex_home / "sessions"
     files = sorted(session_dir.rglob("*.jsonl")) if session_dir.exists() else []
     live = {str(path) for path in files}
     with _SESSION_CACHE_LOCK:
         for key in list(_SESSION_CACHE):
-            if Path(key).is_relative_to(session_dir) and key not in live:
+            if key not in live and Path(key).is_relative_to(session_dir):
                 del _SESSION_CACHE[key]
     daily_sessions: Counter[str] = Counter()
     daily_usage: dict[str, Counter[str]] = defaultdict(Counter)
@@ -841,23 +418,19 @@ def scan_sessions_metadata(codex_home: Path, top_n: int = 10) -> dict[str, Any]:
     model_usage: dict[str, Counter[str]] = defaultdict(Counter)
     provider_sessions: Counter[str] = Counter()
     context_windows: Counter[str] = Counter()
-    final_totals: list[dict[str, Any]] = []
     final_sum: Counter[str] = Counter()
     parse_errors = 0
     lines_seen = 0
     files_with_usage = 0
-    mtime_values: list[datetime] = []
-
+    earliest = latest = None
     selected = {}
     for file_path in files:
-        try:
-            mtime_values.append(
-                datetime.fromtimestamp(file_path.stat().st_mtime).astimezone()
-            )
-        except OSError:
-            pass
-
-        scanned = cached_session_file(file_path)
+        scanned, mtime = _session_with_mtime(file_path)
+        if mtime is not None:
+            if earliest is None or mtime < earliest:
+                earliest = mtime
+            if latest is None or mtime > latest:
+                latest = mtime
         lines_seen += scanned["lines_seen"]
         parse_errors += scanned["parse_errors"]
         if scanned["read_failed"]:
@@ -870,12 +443,13 @@ def scan_sessions_metadata(codex_home: Path, top_n: int = 10) -> dict[str, Any]:
         if identity not in selected or rank > selected[identity][0]:
             selected[identity] = rank, file_path, scanned
 
+    root_depth = len(session_dir.parts)
     for _, file_path, scanned in selected.values():
-        date_key = session_date_from_path(file_path) or "unknown"
+        date_key = session_date(file_path.parts[root_depth:])
         daily_sessions[date_key] += 1
         final_usage = scanned["final_usage"]
         model, provider = scanned["model"], scanned["provider"]
-        context_window, project = scanned["context_window"], scanned["project"]
+        context_window = scanned["context_window"]
 
         if model:
             model_sessions[model] += 1
@@ -889,19 +463,22 @@ def scan_sessions_metadata(codex_home: Path, top_n: int = 10) -> dict[str, Any]:
                 daily_usage[date_key][key] += value
                 if model:
                     model_usage[model][key] += value
-            final_totals.append(
-                {
-                    "session_file": str(file_path.relative_to(codex_home)),
-                    "date": date_key,
-                    "model": model or "—",
-                    "project": short_path(project),
-                    "usage": final_usage,
-                }
-            )
 
-    final_totals.sort(
-        key=lambda item: item["usage"].get("total_tokens", 0), reverse=True
-    )
+    # Only build display paths and project labels for rows that will be returned.
+    top_sessions = []
+    for _, path, scanned in heapq.nlargest(
+        top_n, (item for item in selected.values() if item[2]["final_usage"]),
+        key=lambda item: item[2]["final_usage"].get("total_tokens", 0),
+    ):
+        relative = path.relative_to(codex_home)
+        top_sessions.append({
+            "session_file": str(relative),
+            "date": session_date(relative.parts[1:]),
+            "model": scanned["model"] or "—",
+            "project": short_path(scanned["project"]),
+            "usage": scanned["final_usage"],
+        })
+
     daily_usage_rows = []
     for day in sorted(daily_sessions):
         row = {"date": day, "sessions": daily_sessions[day]}
@@ -915,12 +492,8 @@ def scan_sessions_metadata(codex_home: Path, top_n: int = 10) -> dict[str, Any]:
         "jsonl_lines_scanned": lines_seen,
         "parse_or_read_errors": parse_errors,
         "files_with_final_token_totals": files_with_usage,
-        "file_mtime_start_local": min(mtime_values).strftime("%Y-%m-%d %H:%M:%S %Z %z")
-        if mtime_values
-        else None,
-        "file_mtime_end_local": max(mtime_values).strftime("%Y-%m-%d %H:%M:%S %Z %z")
-        if mtime_values
-        else None,
+        "file_mtime_start_local": fmt_local_timestamp(earliest) if earliest is not None else None,
+        "file_mtime_end_local": fmt_local_timestamp(latest) if latest is not None else None,
         "final_token_totals_sum": dict(final_sum),
         "models_by_session": model_sessions.most_common(top_n),
         "model_token_totals": {
@@ -929,7 +502,7 @@ def scan_sessions_metadata(codex_home: Path, top_n: int = 10) -> dict[str, Any]:
         "providers_by_session": provider_sessions.most_common(20),
         "context_windows_by_session": context_windows.most_common(20),
         "daily_usage": daily_usage_rows,
-        "top_sessions_by_total_tokens": final_totals[:top_n],
+        "top_sessions_by_total_tokens": top_sessions,
     }
 
 
@@ -946,259 +519,6 @@ def collect_local_usage(codex_home: Path, top_n: int) -> dict[str, Any]:
     }
 
 
-def local_hints(
-    local_data: dict[str, Any], high_session_threshold: int = 500_000_000
-) -> list[str]:
-    hints: list[str] = []
-    sessions = local_data.get("sessions", {})
-    totals = (
-        sessions.get("final_token_totals_sum", {}) if isinstance(sessions, dict) else {}
-    )
-    total_tokens = int(totals.get("total_tokens") or 0)
-    input_tokens = int(totals.get("input_tokens") or 0)
-    cached = int(totals.get("cached_input_tokens") or 0)
-    if input_tokens:
-        cached_ratio = cached / input_tokens * 100
-        if cached_ratio >= 80:
-            hints.append(
-                f"Cached input is high: {cached_ratio:.1f}% of input tokens were cached locally."
-            )
-    top_sessions = (
-        sessions.get("top_sessions_by_total_tokens", [])
-        if isinstance(sessions, dict)
-        else []
-    )
-    high_sessions = [
-        s
-        for s in top_sessions
-        if s.get("usage", {}).get("total_tokens", 0) >= high_session_threshold
-    ]
-    if high_sessions:
-        hints.append(
-            f"{len(high_sessions)} top session(s) are above {fmt_int(high_session_threshold)} total tokens."
-        )
-    selected = (
-        local_data.get("sqlite_threads", {}).get("selected")
-        if isinstance(local_data.get("sqlite_threads"), dict)
-        else None
-    )
-    if selected and isinstance(selected.get("by_model"), list) and total_tokens:
-        top = selected["by_model"][0] if selected["by_model"] else None
-        if top:
-            share = (
-                int(top.get("tokens_used") or 0)
-                / max(1, int(selected.get("tokens_used_sum") or 1))
-                * 100
-            )
-            if share >= 90:
-                hints.append(
-                    f"Model {top.get('model')} dominates local usage at {share:.1f}% of SQLite tokens_used."
-                )
-    errors = (
-        int(sessions.get("parse_or_read_errors") or 0)
-        if isinstance(sessions, dict)
-        else 0
-    )
-    if errors:
-        hints.append(f"{errors} local session parse/read error(s) were encountered.")
-    return hints
-
-
-def print_local_usage(data: dict[str, Any], top: int, days: int) -> None:
-    selected = data["sqlite_threads"].get("selected")
-    sessions = data["sessions"]
-    section("Codex Local Usage Summary")
-    explain(
-        "This section reads Codex data already stored on this machine. It is useful for spotting usage patterns and unusually large sessions; it is not a billing statement."
-    )
-    print_counter_table(
-        "Local report overview",
-        ["Metric", "Value"],
-        [
-            ["Retrieved", data["retrieved_at_local"]],
-            ["Codex home", data["codex_home"]],
-            ["Network calls made", data["network_calls_made"]],
-            ["Privacy", "metadata only; no prompts or transcripts printed"],
-        ],
-    )
-
-    hints = local_hints(data)
-    if hints:
-        print(colour("Highlights", "cyan"))
-        for item in hints:
-            print(f"  • {item}")
-        print()
-
-    print(colour("SQLite thread counters", "bold"))
-    print("-" * 22)
-    explain(
-        "Codex keeps a small local SQLite database of conversation threads. A thread is roughly a saved Codex conversation. The token counter here is Codex's local running total for those threads."
-    )
-    if selected and not selected.get("error"):
-        sqlite_rows = [
-            ["Database", selected.get("database") or "—"],
-            ["Threads", fmt_int(selected.get("rows"))],
-            ["Tokens used, total", fmt_int(selected.get("tokens_used_sum"))],
-            ["Tokens used, max thread", fmt_int(selected.get("tokens_used_max"))],
-            [
-                "Oldest thread timestamp",
-                fmt_local_timestamp(selected.get("created_at_min")),
-            ],
-            [
-                "Newest thread timestamp",
-                fmt_local_timestamp(selected.get("updated_at_max")),
-            ],
-        ]
-        print_counter_table(
-            "SQLite thread counter details", ["Metric", "Value"], sqlite_rows
-        )
-    elif selected and selected.get("error"):
-        print_counter_table(
-            "SQLite thread counter details",
-            ["Metric", "Value"],
-            [
-                ["Database", selected.get("database") or "—"],
-                ["Error", selected.get("error")],
-            ],
-        )
-    else:
-        print_counter_table("SQLite thread counter details", ["Metric", "Value"], [])
-
-    by_model_rows = []
-    if selected and isinstance(selected.get("by_model"), list):
-        total_sqlite = max(1, int(selected.get("tokens_used_sum") or 0))
-        for item in selected["by_model"][:top]:
-            tokens = int(item.get("tokens_used") or 0)
-            threads = int(item.get("threads") or 0)
-            by_model_rows.append(
-                [
-                    str(item.get("model", "—")),
-                    fmt_int(threads),
-                    fmt_int(tokens),
-                    fmt_int(tokens // max(1, threads)),
-                    fmt_percent(tokens / total_sqlite * 100),
-                ]
-            )
-    explain(
-        "This table groups the local thread counters by model so you can see which model accounts for most recorded usage on this machine."
-    )
-    print_counter_table(
-        "Tokens by model, from SQLite",
-        ["Model", "Threads", "Tokens", "Avg/thread", "Share"],
-        by_model_rows,
-    )
-
-    print(colour("Session JSONL metadata", "bold"))
-    print("-" * 22)
-    explain(
-        "Codex also writes session files in JSONL format, one JSON record per line. This script scans metadata and token counters from those files, not prompt or transcript text."
-    )
-    session_meta_rows = [
-        ["Session files", fmt_int(sessions.get("session_files"))],
-        [
-            "Files with token totals",
-            fmt_int(sessions.get("files_with_final_token_totals")),
-        ],
-        ["JSONL lines scanned", fmt_int(sessions.get("jsonl_lines_scanned"))],
-        ["Parse/read errors", fmt_int(sessions.get("parse_or_read_errors"))],
-        [
-            "File mtime range",
-            f"{sessions.get('file_mtime_start_local') or '—'} → {sessions.get('file_mtime_end_local') or '—'}",
-        ],
-    ]
-    print_counter_table(
-        "Session JSONL metadata details", ["Metric", "Value"], session_meta_rows
-    )
-
-    totals = sessions.get("final_token_totals_sum", {})
-    token_rows = [
-        [field.replace("_", " ").title(), fmt_int(totals.get(field))]
-        for field in USAGE_FIELDS
-    ]
-    explain(
-        "These totals use the last token counter seen in each session file. That avoids obvious double-counting, but the result is still an operational estimate rather than official billing data."
-    )
-    print_counter_table(
-        "Approximate token totals, from final session counters",
-        ["Field", "Total"],
-        token_rows,
-    )
-
-    daily = sessions.get("daily_usage", [])
-    recent_daily = daily[-days:] if days > 0 else daily
-    daily_rows = [
-        [
-            str(row.get("date")),
-            fmt_int(row.get("sessions")),
-            fmt_int(row.get("total_tokens")),
-            fmt_int(row.get("output_tokens")),
-        ]
-        for row in recent_daily
-    ]
-    explain(
-        "Daily totals show when local Codex activity happened. They are grouped by the session file dates available on this machine."
-    )
-    print_counter_table(
-        f"Daily local token totals, last {len(recent_daily)} days",
-        ["Date", "Sessions", "Total tokens", "Output tokens"],
-        daily_rows,
-    )
-
-    model_token_totals = sessions.get("model_token_totals", {})
-    model_rows = []
-    total_session_tokens = max(1, int(totals.get("total_tokens") or 0))
-    for model, count in sessions.get("models_by_session", [])[:top]:
-        model_total = int(model_token_totals.get(model, {}).get("total_tokens", 0))
-        model_rows.append(
-            [
-                str(model or "—"),
-                fmt_int(count),
-                fmt_int(model_total),
-                fmt_percent(model_total / total_session_tokens * 100),
-            ]
-        )
-    explain(
-        "This table comes from the session files rather than the SQLite thread database. It is a second local view of which models appear in your Codex history."
-    )
-    print_counter_table(
-        "Models seen in session metadata",
-        ["Model", "Sessions", "Final tokens", "Share"],
-        model_rows,
-    )
-
-    top_rows = []
-    for item in sessions.get("top_sessions_by_total_tokens", [])[:top]:
-        usage = item.get("usage", {})
-        top_rows.append(
-            [
-                str(item.get("date", "—")),
-                str(item.get("model", "—")),
-                fmt_int(usage.get("total_tokens")),
-                fmt_int(usage.get("output_tokens")),
-                str(item.get("project", "—")),
-                str(item.get("session_file", "—")),
-            ]
-        )
-    explain(
-        "Top sessions are the largest local sessions by total token counter. Use this to find projects or conversations that dominate local usage."
-    )
-    print_counter_table(
-        "Top sessions by total tokens",
-        ["Date", "Model", "Total", "Output", "Project", "Session file"],
-        top_rows,
-    )
-
-    print("Notes")
-    print("-----")
-    print("• This mode is local-only and made no network calls.")
-    print(
-        "• SQLite 'tokens_used' is Codex's local counter; it may not equal billable server-side usage."
-    )
-    print(
-        "• Session token totals are taken from the final total_token_usage seen per session file to avoid obvious double-counting."
-    )
-
-
 def cmd_host_usage(args: argparse.Namespace) -> None:
     try:
         hosts = host_list(args.host)
@@ -1207,17 +527,7 @@ def cmd_host_usage(args: argparse.Namespace) -> None:
     print_json(HostUsage(cache_directory()).collect(CODEX_HOME, hosts, args.days, cached_session_file))
 
 
-def cmd_local_usage(args: argparse.Namespace) -> None:
-    set_colour_mode(getattr(args, "colour", None))
-    data = collect_local_usage(CODEX_HOME, top_n=args.top)
-    if args.json:
-        limit_local_usage_days(data, args.days)
-        print_json(data)
-    else:
-        print_local_usage(data, top=args.top, days=args.days)
-
-
-def collect_online_usage() -> dict[str, Any]:
+def collect_online_usage(*, endpoints: tuple[str, ...] | None = None) -> dict[str, Any]:
     access_token, account_id = load_auth()
     retrieved_at = datetime.now().astimezone()
     out: dict[str, Any] = {
@@ -1227,7 +537,8 @@ def collect_online_usage() -> dict[str, Any]:
         "endpoints": {},
         "privacy_note": "Responses are redacted before display/export. Only read-only GET endpoints are used.",
     }
-    for name, path in ONLINE_ENDPOINTS.items():
+    for name in (ONLINE_ENDPOINTS if endpoints is None else endpoints):
+        path = ONLINE_ENDPOINTS[name]
         response = fetch_json(path, access_token, account_id)
         out["network_calls_made"] += 1
         if response.get("ok"):
@@ -1246,753 +557,12 @@ def collect_online_usage() -> dict[str, Any]:
     return out
 
 
-def flatten_interesting(
-    obj: Any,
-    prefix: str = "",
-    rows: list[tuple[str, str]] | None = None,
-    limit: int = 80,
-) -> list[tuple[str, str]]:
-    rows = rows if rows is not None else []
-    if len(rows) >= limit:
-        return rows
-    if isinstance(obj, dict):
-        for key, value in obj.items():
-            path = f"{prefix}.{key}" if prefix else str(key)
-            if isinstance(value, (dict, list)):
-                flatten_interesting(value, path, rows, limit)
-            elif INTERESTING_ONLINE_KEY_RE.search(path):
-                rows.append((path, scalar_preview(value)))
-                if len(rows) >= limit:
-                    break
-    elif isinstance(obj, list):
-        if prefix and INTERESTING_ONLINE_KEY_RE.search(prefix):
-            rows.append((prefix, f"list[{len(obj)}]"))
-        for i, value in enumerate(obj[:10]):
-            if isinstance(value, (dict, list)):
-                flatten_interesting(value, f"{prefix}[{i}]", rows, limit)
-    return rows
-
-
-def scalar_preview(value: Any) -> str:
-    if isinstance(value, (dict, list)):
-        return f"{type(value).__name__}[{len(value)}]"
-    text = str(value)
-    return truncate_display(text, 80)
-
-
-def online_hints(data: dict[str, Any]) -> list[str]:
-    hints: list[str] = []
-    for name, item in data.get("endpoints", {}).items():
-        if not item.get("ok"):
-            hints.append(f"{name} failed or is unavailable: {item.get('error')}")
-    return hints
-
-
-def get_nested(obj: Any, *keys: str) -> Any:
-    cur = obj
-    for key in keys:
-        if not isinstance(cur, dict):
-            return None
-        cur = cur.get(key)
-    return cur
-
-
-def interpret_limit_window(prefix: str, window: Any) -> list[list[str]]:
-    if not isinstance(window, dict):
-        return []
-    rows: list[list[str]] = []
-    used = window.get("used_percent")
-    reset_after = window.get("reset_after_seconds")
-    reset_at = window.get("reset_at")
-    if used is not None:
-        rows.append([f"{prefix} used", f"{used}%"])
-    if reset_after is not None:
-        rows.append([f"{prefix} resets in", fmt_duration_seconds(reset_after)])
-    if reset_at is not None:
-        rows.append([f"{prefix} resets at", fmt_epoch_local(reset_at)])
-    return rows
-
-
-def interpreted_online_summary(data: dict[str, Any]) -> list[list[str]]:
-    endpoints = data.get("endpoints", {}) if isinstance(data, dict) else {}
-    usage_item = (
-        endpoints.get("rate_limit_status", {}) if isinstance(endpoints, dict) else {}
-    )
-    usage = (
-        usage_item.get("data")
-        if isinstance(usage_item, dict) and usage_item.get("ok")
-        else None
-    )
-    profile_item = endpoints.get("profile", {}) if isinstance(endpoints, dict) else {}
-    profile = (
-        profile_item.get("data")
-        if isinstance(profile_item, dict) and profile_item.get("ok")
-        else None
-    )
-    daily_item = (
-        endpoints.get("daily_token_usage_breakdown", {})
-        if isinstance(endpoints, dict)
-        else {}
-    )
-    daily = (
-        daily_item.get("data")
-        if isinstance(daily_item, dict) and daily_item.get("ok")
-        else None
-    )
-
-    rows: list[list[str]] = []
-    if isinstance(usage, dict):
-        rows.append(["Plan", scalar_preview(usage.get("plan_type") or "—")])
-        rate_limit = usage.get("rate_limit")
-        if isinstance(rate_limit, dict):
-            rows.append(["Primary limit allowed", str(rate_limit.get("allowed", "—"))])
-            rows.append(
-                ["Primary limit reached", str(rate_limit.get("limit_reached", "—"))]
-            )
-            rows.extend(
-                interpret_limit_window(
-                    "Primary window", rate_limit.get("primary_window")
-                )
-            )
-            rows.extend(
-                interpret_limit_window(
-                    "Weekly window", rate_limit.get("secondary_window")
-                )
-            )
-        credits = usage.get("credits")
-        if isinstance(credits, dict):
-            rows.append(
-                [
-                    "Credits balance",
-                    fmt_int(credits.get("balance"))
-                    if isinstance(credits.get("balance"), (int, float))
-                    else scalar_preview(credits.get("balance")),
-                ]
-            )
-            rows.append(["Has credits", str(credits.get("has_credits", "—"))])
-            rows.append(["Unlimited credits", str(credits.get("unlimited", "—"))])
-        add = usage.get("additional_rate_limits")
-        if isinstance(add, list) and add:
-            for index, item in enumerate(add, start=1):
-                if not isinstance(item, dict):
-                    continue
-                name = (
-                    item.get("limit_name")
-                    or item.get("metered_feature")
-                    or f"Additional limit {index}"
-                )
-                limit = item.get("rate_limit")
-                if isinstance(limit, dict):
-                    rows.append(
-                        [f"{name} reached", str(limit.get("limit_reached", "—"))]
-                    )
-                    rows.extend(
-                        interpret_limit_window(
-                            f"{name} primary", limit.get("primary_window")
-                        )
-                    )
-                    rows.extend(
-                        interpret_limit_window(
-                            f"{name} weekly", limit.get("secondary_window")
-                        )
-                    )
-    if isinstance(profile, dict):
-        stats = profile.get("stats") if isinstance(profile.get("stats"), dict) else {}
-        rows.append(["Lifetime tokens", fmt_int(stats.get("lifetime_tokens"))])
-        rows.append(["Peak daily tokens", fmt_int(stats.get("peak_daily_tokens"))])
-        effort = stats.get("most_used_reasoning_effort")
-        effort_pct = stats.get("most_used_reasoning_effort_percentage")
-        if effort is not None:
-            rows.append(
-                [
-                    "Most used reasoning effort",
-                    f"{effort} ({fmt_percent(float(effort_pct)) if isinstance(effort_pct, (int, float)) else '—'})",
-                ]
-            )
-    if isinstance(daily, dict):
-        points = daily.get("data")
-        if isinstance(points, list) and points:
-            latest = points[-1] if isinstance(points[-1], dict) else None
-            if latest:
-                date = (
-                    latest.get("date")
-                    or latest.get("start_date")
-                    or latest.get("bucket_start_date")
-                    or "latest bucket"
-                )
-                total = (
-                    latest.get("credits")
-                    or latest.get("total")
-                    or latest.get("total_credits")
-                )
-                if total is not None:
-                    rows.append([f"Daily breakdown {date}", scalar_preview(total)])
-    return rows
-
-
-def print_interpreted_online_summary(data: dict[str, Any]) -> None:
-    rows = interpreted_online_summary(data)
-    if not rows:
-        return
-    explain(
-        "This is the plain-English view of the online usage response: plan, current rate-limit pressure, reset times, credit status, and lifetime usage where available."
-    )
-    print_counter_table("Interpreted online summary", ["Metric", "Value"], rows)
-
-
-ONLINE_ENDPOINT_LABELS = {
-    "rate_limit_status": "Rate limit status",
-    "daily_token_usage_breakdown": "Daily online usage breakdown",
-    "credit_usage_events": "Credit usage events",
-    "profile": "Profile statistics",
-}
-
-
-def endpoint_label(name: str) -> str:
-    return ONLINE_ENDPOINT_LABELS.get(name, name.replace("_", " ").title())
-
-
-def endpoint_explanation(name: str) -> str:
-    explanations = {
-        "rate_limit_status": "This section shows whether Codex says you are currently allowed to use the service, how much of each visible rate-limit window is used, and when those windows reset.",
-        "daily_token_usage_breakdown": "This section summarises the recent online daily usage breakdown returned by Codex. The endpoint reports its own unit, so the table labels use that unit rather than assuming credits or tokens.",
-        "credit_usage_events": "This section lists credit-related events when the backend returns any. If the table is empty, the endpoint did not report credit events for this account at the time of the check.",
-        "profile": "This section shows account-level usage statistics returned by the profile endpoint, such as lifetime tokens, streaks, and recent daily token buckets.",
-    }
-    return explanations.get(
-        name,
-        "This section shows the readable usage-related fields returned by this endpoint.",
-    )
-
-
-def endpoint_overview_rows(
-    name: str, item: dict[str, Any], data_obj: Any
-) -> list[list[str]]:
-    rows = [
-        ["Endpoint", item.get("path") or "—"],
-        ["HTTP status", str(item.get("status", "—"))],
-        ["Shape", type(data_obj).__name__],
-    ]
-    if isinstance(data_obj, dict):
-        rows.append(["Top-level keys", ", ".join(list(data_obj.keys())[:12]) or "—"])
-        if isinstance(data_obj.get("data"), list):
-            rows.append(["Rows returned", fmt_int(len(data_obj.get("data") or []))])
-    elif isinstance(data_obj, list):
-        rows.append(["Rows returned", fmt_int(len(data_obj))])
-    return rows
-
-
-def bool_text(value: Any) -> str:
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    return scalar_preview(value)
-
-
-def window_row(label: str, window: Any) -> list[str]:
-    if not isinstance(window, dict):
-        return [label, "—", "—", "—"]
-    return [
-        label,
-        f"{window.get('used_percent')}%"
-        if window.get("used_percent") is not None
-        else "—",
-        fmt_duration_seconds(window.get("reset_after_seconds")),
-        fmt_epoch_local(window.get("reset_at")),
-    ]
-
-
-def print_rate_limit_status_tables(
-    item: dict[str, Any], data_obj: dict[str, Any], top: int
-) -> None:
-    rate_limit = (
-        data_obj.get("rate_limit")
-        if isinstance(data_obj.get("rate_limit"), dict)
-        else {}
-    )
-    credits = (
-        data_obj.get("credits") if isinstance(data_obj.get("credits"), dict) else {}
-    )
-    status_rows = [
-        ["Plan", scalar_preview(data_obj.get("plan_type") or "—")],
-        ["Allowed right now", bool_text(rate_limit.get("allowed"))],
-        ["Limit reached", bool_text(rate_limit.get("limit_reached"))],
-        [
-            "Rate-limit reached type",
-            scalar_preview(data_obj.get("rate_limit_reached_type") or "—"),
-        ],
-        ["Credit balance", scalar_preview(credits.get("balance") if credits else "—")],
-        ["Has credits", bool_text(credits.get("has_credits") if credits else None)],
-        ["Unlimited credits", bool_text(credits.get("unlimited") if credits else None)],
-        [
-            "Overage limit reached",
-            bool_text(credits.get("overage_limit_reached") if credits else None),
-        ],
-    ]
-    print_counter_table("Rate limit status details", ["Metric", "Value"], status_rows)
-
-    window_rows = [
-        window_row("Primary window", rate_limit.get("primary_window")),
-        window_row("Weekly window", rate_limit.get("secondary_window")),
-    ]
-    print_counter_table(
-        "Rate-limit windows", ["Window", "Used", "Resets in", "Resets at"], window_rows
-    )
-
-    additional = data_obj.get("additional_rate_limits")
-    add_rows: list[list[str]] = []
-    if isinstance(additional, list):
-        for index, entry in enumerate(additional[:top], start=1):
-            if not isinstance(entry, dict):
-                continue
-            limit = (
-                entry.get("rate_limit")
-                if isinstance(entry.get("rate_limit"), dict)
-                else {}
-            )
-            primary = (
-                limit.get("primary_window")
-                if isinstance(limit.get("primary_window"), dict)
-                else {}
-            )
-            weekly = (
-                limit.get("secondary_window")
-                if isinstance(limit.get("secondary_window"), dict)
-                else {}
-            )
-            add_rows.append(
-                [
-                    str(
-                        entry.get("limit_name")
-                        or entry.get("metered_feature")
-                        or f"Additional limit {index}"
-                    ),
-                    bool_text(limit.get("limit_reached")),
-                    f"{primary.get('used_percent')}%"
-                    if primary.get("used_percent") is not None
-                    else "—",
-                    fmt_duration_seconds(primary.get("reset_after_seconds")),
-                    f"{weekly.get('used_percent')}%"
-                    if weekly.get("used_percent") is not None
-                    else "—",
-                    fmt_duration_seconds(weekly.get("reset_after_seconds")),
-                ]
-            )
-    print_counter_table(
-        "Additional rate limits",
-        [
-            "Name",
-            "Reached",
-            "Primary used",
-            "Primary resets in",
-            "Weekly used",
-            "Weekly resets in",
-        ],
-        add_rows,
-    )
-
-
-def top_name_value(values: Any) -> tuple[str, Any]:
-    if not isinstance(values, dict) or not values:
-        return "—", None
-    name, value = max(
-        values.items(),
-        key=lambda item: (
-            float(item[1] or 0) if isinstance(item[1], (int, float)) else -1
-        ),
-    )
-    return str(name), value
-
-
-def model_credit_total(models: Any) -> float | None:
-    if not isinstance(models, list):
-        return None
-    total = 0.0
-    found = False
-    for model in models:
-        if isinstance(model, dict) and isinstance(model.get("credits"), (int, float)):
-            total += float(model["credits"])
-            found = True
-    return total if found else None
-
-
-def print_daily_breakdown_tables(
-    item: dict[str, Any], data_obj: dict[str, Any], top: int
-) -> None:
-    points = data_obj.get("data") if isinstance(data_obj.get("data"), list) else []
-    units = scalar_preview(data_obj.get("units") or "usage units")
-    group_by = scalar_preview(data_obj.get("group_by") or "date")
-    unit_label = units if units != "—" else "value"
-    print_counter_table(
-        "Daily breakdown metadata",
-        ["Metric", "Value"],
-        [
-            ["Units", units],
-            ["Grouped by", group_by],
-            ["Days returned", fmt_int(len(points))],
-        ],
-    )
-
-    recent = points[-top:] if top > 0 else points
-    rows: list[list[str]] = []
-    latest_surfaces: dict[str, Any] | None = None
-    latest_models: list[Any] | None = None
-    for point in recent:
-        if not isinstance(point, dict):
-            continue
-        surfaces = (
-            point.get("product_surface_usage_values")
-            if isinstance(point.get("product_surface_usage_values"), dict)
-            else {}
-        )
-        models = point.get("models") if isinstance(point.get("models"), list) else []
-        surface_name, surface_value = top_name_value(surfaces)
-        top_model = "—"
-        top_model_credits = None
-        if models:
-            model = max(
-                [m for m in models if isinstance(m, dict)],
-                key=lambda m: numeric_sort_value(m.get("credits")),
-                default=None,
-            )
-            if model:
-                top_model = str(model.get("model") or "—")
-                top_model_credits = model.get("credits")
-        total = model_credit_total(models)
-        rows.append(
-            [
-                str(point.get("date") or point.get("start_date") or "—"),
-                fmt_number(total),
-                f"{surface_name} ({fmt_number(surface_value)})"
-                if surface_value is not None
-                else surface_name,
-                f"{top_model} ({fmt_number(top_model_credits)})"
-                if top_model_credits is not None
-                else top_model,
-            ]
-        )
-        latest_surfaces = surfaces
-        latest_models = models
-    print_counter_table(
-        f"Daily online usage, latest {len(rows)} days",
-        ["Date", f"Total {unit_label}", "Top surface", "Top model"],
-        rows,
-    )
-
-    if latest_surfaces:
-        surface_rows = [
-            [name, fmt_number(value)]
-            for name, value in sorted(
-                latest_surfaces.items(),
-                key=lambda item: (
-                    float(item[1] or 0) if isinstance(item[1], (int, float)) else 0
-                ),
-                reverse=True,
-            )[:top]
-        ]
-        print_counter_table(
-            "Latest day by product surface",
-            ["Surface", unit_label.title()],
-            surface_rows,
-        )
-    if latest_models:
-        model_rows = []
-        for model in sorted(
-            [m for m in latest_models if isinstance(m, dict)],
-            key=lambda m: numeric_sort_value(m.get("credits")),
-            reverse=True,
-        )[:top]:
-            model_rows.append(
-                [
-                    str(model.get("model") or "—"),
-                    str(model.get("speed") or "—"),
-                    fmt_number(model.get("credits")),
-                ]
-            )
-        print_counter_table(
-            "Latest day by model", ["Model", "Speed", unit_label.title()], model_rows
-        )
-
-
-def print_credit_events_tables(
-    item: dict[str, Any], data_obj: dict[str, Any], top: int
-) -> None:
-    events = data_obj.get("data") if isinstance(data_obj.get("data"), list) else []
-    rows: list[list[str]] = []
-    for event in events[:top]:
-        if not isinstance(event, dict):
-            continue
-        date = (
-            event.get("created_at")
-            or event.get("timestamp")
-            or event.get("date")
-            or event.get("start_date")
-            or "—"
-        )
-        rows.append(
-            [
-                fmt_local_timestamp(date) if date != "—" else "—",
-                scalar_preview(
-                    event.get("type")
-                    or event.get("event_type")
-                    or event.get("reason")
-                    or "—"
-                ),
-                fmt_number(
-                    event.get("credits") or event.get("amount") or event.get("delta")
-                ),
-                scalar_preview(
-                    event.get("description")
-                    or event.get("title")
-                    or event.get("message")
-                    or "—"
-                ),
-            ]
-        )
-    print_counter_table(
-        "Credit usage events", ["Date", "Event", "Credits", "Description"], rows
-    )
-
-
-def print_profile_tables(
-    item: dict[str, Any], data_obj: dict[str, Any], top: int
-) -> None:
-    stats = data_obj.get("stats") if isinstance(data_obj.get("stats"), dict) else {}
-    profile = (
-        data_obj.get("profile") if isinstance(data_obj.get("profile"), dict) else {}
-    )
-    rows = [
-        ["Lifetime tokens", fmt_int(stats.get("lifetime_tokens"))],
-        ["Peak daily tokens", fmt_int(stats.get("peak_daily_tokens"))],
-        ["Current streak", f"{fmt_int(stats.get('current_streak_days'))} days"],
-        ["Longest streak", f"{fmt_int(stats.get('longest_streak_days'))} days"],
-        ["Total threads", fmt_int(stats.get("total_threads"))],
-        [
-            "Fast mode usage",
-            fmt_percent(float(stats.get("fast_mode_usage_percentage")))
-            if isinstance(stats.get("fast_mode_usage_percentage"), (int, float))
-            else "—",
-        ],
-        [
-            "Most used reasoning effort",
-            scalar_preview(stats.get("most_used_reasoning_effort") or "—"),
-        ],
-        [
-            "Reasoning effort share",
-            fmt_percent(float(stats.get("most_used_reasoning_effort_percentage")))
-            if isinstance(
-                stats.get("most_used_reasoning_effort_percentage"), (int, float)
-            )
-            else "—",
-        ],
-        ["Profile fields present", ", ".join(list(profile.keys())[:8]) or "—"],
-    ]
-    print_counter_table("Profile statistics", ["Metric", "Value"], rows)
-
-    daily = (
-        stats.get("daily_usage_buckets")
-        if isinstance(stats.get("daily_usage_buckets"), list)
-        else []
-    )
-    daily_rows = [
-        [str(point.get("start_date") or "—"), fmt_int(point.get("tokens"))]
-        for point in daily[-top:]
-        if isinstance(point, dict)
-    ]
-    print_counter_table(
-        f"Profile daily tokens, latest {len(daily_rows)} days",
-        ["Date", "Tokens"],
-        daily_rows,
-    )
-
-
-def print_generic_endpoint_table(
-    name: str, item: dict[str, Any], data_obj: Any, top: int
-) -> None:
-    rows = [[path, value] for path, value in flatten_interesting(data_obj, limit=top)]
-    print_counter_table(f"{endpoint_label(name)} fields", ["Field", "Value"], rows)
-
-
-def print_online_endpoint(name: str, item: dict[str, Any], top: int) -> None:
-    title = endpoint_label(name)
-    print(colour(title, "bold"))
-    print("-" * min(display_width(title), 80))
-    explain(endpoint_explanation(name))
-    if not item.get("ok"):
-        print_counter_table(
-            "Endpoint status",
-            ["Metric", "Value"],
-            [
-                ["Status", "error"],
-                ["Error", json.dumps(item.get("error"), ensure_ascii=False)],
-            ],
-        )
-        return
-    data_obj = item.get("data")
-    if name == "rate_limit_status" and isinstance(data_obj, dict):
-        print_rate_limit_status_tables(item, data_obj, top)
-    elif name == "daily_token_usage_breakdown" and isinstance(data_obj, dict):
-        print_daily_breakdown_tables(item, data_obj, top)
-    elif name == "credit_usage_events" and isinstance(data_obj, dict):
-        print_credit_events_tables(item, data_obj, top)
-    elif name == "profile" and isinstance(data_obj, dict):
-        print_profile_tables(item, data_obj, top)
-    else:
-        print_generic_endpoint_table(name, item, data_obj, top)
-
-
-def print_technical_endpoint_details(name: str, item: dict[str, Any], top: int) -> None:
-    title = f"{endpoint_label(name)} technical details"
-    print(colour(title, "bold"))
-    print("-" * min(display_width(title), 80))
-    if not item.get("ok"):
-        print_counter_table(
-            "Endpoint metadata",
-            ["Metric", "Value"],
-            [
-                ["Endpoint", item.get("path") or "—"],
-                ["Status", "error"],
-                ["Error", json.dumps(item.get("error"), ensure_ascii=False)],
-            ],
-        )
-        return
-    data_obj = item.get("data")
-    print_counter_table(
-        "Endpoint metadata",
-        ["Metric", "Value"],
-        endpoint_overview_rows(name, item, data_obj),
-    )
-    rows = [[path, value] for path, value in flatten_interesting(data_obj, limit=top)]
-    print_counter_table("Filtered raw fields", ["Field", "Value"], rows)
-
-
-def print_online_technical_details(data: dict[str, Any], top: int) -> None:
-    print(colour("Technical details", "bold"))
-    print("-" * 17)
-    explain(
-        "These details are kept at the bottom for transparency. They show endpoint paths, response shapes, and a small filtered sample of raw usage-like fields; they are not the primary user-facing report."
-    )
-    for name, item in data.get("endpoints", {}).items():
-        print_technical_endpoint_details(name, item, top)
-        print()
-
-
 def collect_quick_summary() -> dict[str, Any]:
     return {
         "retrieved_at_local": local_now_text(),
         "reset_credits": collect_resets(),
-        "online_usage": collect_online_usage(),
+        "online_usage": collect_online_usage(endpoints=("rate_limit_status", "profile")),
     }
-
-
-def quick_summary_lines(summary: dict[str, Any]) -> list[str]:
-    lines: list[str] = []
-    resets = summary.get("reset_credits", {}) if isinstance(summary, dict) else {}
-    online = summary.get("online_usage", {}) if isinstance(summary, dict) else {}
-    if isinstance(resets, dict) and resets.get("ok", True):
-        lines.append(f"Available resets: {resets.get('available_count', '—')}")
-        credits = resets.get("credits", [])
-        available = (
-            [
-                c
-                for c in credits
-                if isinstance(c, dict) and c.get("status") == "available"
-            ]
-            if isinstance(credits, list)
-            else []
-        )
-        if available:
-            next_expiry = min(
-                available,
-                key=lambda c: (
-                    c.get("days_remaining")
-                    if isinstance(c.get("days_remaining"), (int, float))
-                    else 10**9
-                ),
-            )
-            lines.append(f"Next reset expiry: {next_expiry.get('time_remaining', '—')}")
-    endpoints = online.get("endpoints", {}) if isinstance(online, dict) else {}
-    usage_item = (
-        endpoints.get("rate_limit_status", {}) if isinstance(endpoints, dict) else {}
-    )
-    usage = (
-        usage_item.get("data")
-        if isinstance(usage_item, dict) and usage_item.get("ok")
-        else None
-    )
-    if isinstance(usage, dict):
-        lines.append(f"Plan: {usage.get('plan_type', '—')}")
-        primary = get_nested(usage, "rate_limit", "primary_window", "used_percent")
-        weekly = get_nested(usage, "rate_limit", "secondary_window", "used_percent")
-        primary_reset = get_nested(
-            usage, "rate_limit", "primary_window", "reset_after_seconds"
-        )
-        if primary is not None:
-            lines.append(f"Primary limit used: {primary}%")
-        if weekly is not None:
-            lines.append(f"Weekly limit used: {weekly}%")
-        if primary_reset is not None:
-            lines.append(f"Primary resets in: {fmt_duration_seconds(primary_reset)}")
-    profile_item = endpoints.get("profile", {}) if isinstance(endpoints, dict) else {}
-    profile = (
-        profile_item.get("data")
-        if isinstance(profile_item, dict) and profile_item.get("ok")
-        else None
-    )
-    lifetime = (
-        get_nested(profile, "stats", "lifetime_tokens")
-        if isinstance(profile, dict)
-        else None
-    )
-    if lifetime is not None:
-        lines.append(f"Lifetime tokens: {fmt_int(lifetime)}")
-    return lines or ["Quick summary unavailable; choose a report for details."]
-
-
-
-
-def print_online_usage(data: dict[str, Any], top: int = 30) -> None:
-    section("Codex Online Usage / Profile")
-    explain(
-        "This section asks Codex's read-only backend endpoints what they currently know about your plan, rate-limit windows, credits, and profile statistics. It uses your existing Codex login, not an API key."
-    )
-    print_counter_table(
-        "Online report overview",
-        ["Metric", "Value"],
-        [
-            ["Retrieved", data.get("retrieved_at_local")],
-            ["Network calls made", data.get("network_calls_made")],
-            ["Methods", "GET only"],
-            ["Privacy", "responses redacted before display/export"],
-        ],
-    )
-
-    hints = online_hints(data)
-    if hints:
-        print(colour("Endpoint notes", "yellow"))
-        for item in hints:
-            print(f"  ⚠️  {item}")
-        print()
-
-    print_interpreted_online_summary(data)
-
-    explain(
-        "The endpoint sections below use readable labels first. Technical endpoint paths and filtered raw fields are collected later under Technical details."
-    )
-
-    for name, item in data.get("endpoints", {}).items():
-        print_online_endpoint(name, item, top)
-        print()
-    print_online_technical_details(data, top)
-    print("Note: These endpoints are undocumented and may change.")
-
-
-def cmd_online_usage(args: argparse.Namespace) -> None:
-    set_colour_mode(getattr(args, "colour", None))
-    data = collect_online_usage()
-    if args.json:
-        print_json(data)
-    else:
-        print_online_usage(data, top=args.top)
 
 
 def admin_bucket_limit(bucket_width: str, days: int) -> int:
@@ -2048,7 +618,6 @@ def admin_cost_params(
 def fetch_admin_pages(
     path: str, params: dict[str, Any], admin_key: str
 ) -> dict[str, Any]:
-    pages: list[dict[str, Any]] = []
     data_rows: list[Any] = []
     next_page: str | None = None
     network_calls = 0
@@ -2078,7 +647,6 @@ def fetch_admin_pages(
                 },
                 "network_calls_made": network_calls,
             }
-        pages.append(redact_admin(page_data))
         rows = page_data.get("data")
         if isinstance(rows, list):
             data_rows.extend(rows)
@@ -2091,7 +659,7 @@ def fetch_admin_pages(
         "path": path,
         "status": response.get("status"),
         "network_calls_made": network_calls,
-        "pages_returned": len(pages),
+        "pages_returned": network_calls,
         "max_pages": ADMIN_MAX_PAGES,
         "has_more": bool(next_page),
         "next_page_redacted": bool(next_page),
@@ -2176,15 +744,6 @@ def normalise_admin_buckets(
                 )
             rows.append(base)
     return rows
-
-
-def admin_group_label(row: dict[str, Any], fields: list[str]) -> str:
-    parts = []
-    for field in fields:
-        value = row.get(field)
-        if value not in (None, ""):
-            parts.append(f"{field}={value}")
-    return ", ".join(parts) if parts else "(all)"
 
 
 def collect_api_usage(args: argparse.Namespace) -> dict[str, Any]:
@@ -2273,170 +832,6 @@ def collect_api_usage(args: argparse.Namespace) -> dict[str, Any]:
     return out
 
 
-def admin_usage_totals(rows: list[dict[str, Any]]) -> dict[str, int]:
-    totals = Counter()
-    for row in rows:
-        for key in [
-            "input_tokens",
-            "output_tokens",
-            "input_cached_tokens",
-            "total_tokens",
-            "num_model_requests",
-        ]:
-            totals[key] += int(row.get(key) or 0)
-    return dict(totals)
-
-
-def print_api_usage(data: dict[str, Any], top: int) -> None:
-    section("OpenAI API Usage And Costs")
-    explain(
-        "This optional report calls the OpenAI Admin API for organisation-level API usage and costs. It is separate from ChatGPT, Codex subscription, reset-credit, and local Codex usage reports."
-    )
-    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-    costs = data.get("costs") if isinstance(data.get("costs"), dict) else {}
-    overview_rows = [
-        ["Retrieved", data.get("retrieved_at_local")],
-        ["Days", fmt_int(data.get("days"))],
-        ["Bucket width", data.get("bucket_width")],
-        ["Group by", ", ".join(data.get("group_by") or []) or "(none)"],
-        ["Network calls made", fmt_int(data.get("network_calls_made"))],
-        ["Usage status", "ok" if usage.get("ok") else "error"],
-        [
-            "Costs status",
-            "skipped"
-            if costs.get("skipped")
-            else ("ok" if costs.get("ok") else "error"),
-        ],
-        ["Privacy", "Admin key hidden; account identifiers shortened"],
-    ]
-    print_counter_table("Admin API report overview", ["Metric", "Value"], overview_rows)
-
-    if data.get("notes"):
-        print(colour("Notes", "yellow"))
-        for note in data["notes"]:
-            print(f"  • {note}")
-        print()
-
-    if not admin_api_key():
-        print_counter_table(
-            "Admin API key",
-            ["Setting", "Value"],
-            [
-                ["Required environment variable", ADMIN_KEY_ENV],
-                ["Status", data.get("error") or "missing"],
-            ],
-        )
-        return
-
-    if usage.get("ok"):
-        usage_rows = usage.get("rows") if isinstance(usage.get("rows"), list) else []
-        totals = admin_usage_totals(usage_rows)
-        print_counter_table(
-            "Completions usage totals",
-            ["Metric", "Value"],
-            [
-                ["Input tokens", fmt_int(totals.get("input_tokens"))],
-                ["Cached input tokens", fmt_int(totals.get("input_cached_tokens"))],
-                ["Output tokens", fmt_int(totals.get("output_tokens"))],
-                ["Total input + output tokens", fmt_int(totals.get("total_tokens"))],
-                ["Model requests", fmt_int(totals.get("num_model_requests"))],
-                ["Rows", fmt_int(len(usage_rows))],
-                ["Pages", fmt_int(usage.get("pages_returned"))],
-            ],
-        )
-        group_fields = [
-            field
-            for field in data.get("group_by", [])
-            if field in ADMIN_USAGE_GROUP_FIELDS
-        ]
-        rows = []
-        for row in sorted(
-            usage_rows,
-            key=lambda item: int(item.get("total_tokens") or 0),
-            reverse=True,
-        )[:top]:
-            rows.append(
-                [
-                    row.get("start_time_local") or "—",
-                    admin_group_label(row, group_fields),
-                    fmt_int(row.get("input_tokens")),
-                    fmt_int(row.get("output_tokens")),
-                    fmt_int(row.get("total_tokens")),
-                    fmt_int(row.get("num_model_requests")),
-                ]
-            )
-        print_counter_table(
-            f"Top completions usage rows, latest query ({len(rows)} shown)",
-            ["Bucket start", "Group", "Input", "Output", "Total", "Requests"],
-            rows,
-        )
-    else:
-        print_counter_table(
-            "Completions usage status",
-            ["Metric", "Value"],
-            [["Error", json.dumps(usage.get("error"), ensure_ascii=False)]],
-        )
-
-    if costs.get("skipped"):
-        print_counter_table(
-            "Costs status", ["Metric", "Value"], [["Skipped", costs.get("reason")]]
-        )
-    elif costs.get("ok"):
-        cost_rows = costs.get("rows") if isinstance(costs.get("rows"), list) else []
-        total_by_currency: Counter[str] = Counter()
-        for row in cost_rows:
-            currency = str(row.get("currency") or "unknown")
-            total_by_currency[currency] += float(row.get("amount") or 0.0)
-        print_counter_table(
-            "Cost totals",
-            ["Currency", "Amount"],
-            [
-                [currency.upper(), fmt_number(amount, decimals=4)]
-                for currency, amount in total_by_currency.items()
-            ],
-        )
-        group_fields = [
-            field
-            for field in data.get("group_by", [])
-            if field in ADMIN_COST_GROUP_FIELDS
-        ]
-        rows = []
-        for row in sorted(
-            cost_rows,
-            key=lambda item: numeric_sort_value(item.get("amount")),
-            reverse=True,
-        )[:top]:
-            rows.append(
-                [
-                    row.get("start_time_local") or "—",
-                    admin_group_label(row, group_fields),
-                    fmt_number(row.get("amount"), decimals=4),
-                    str(row.get("currency") or "—").upper(),
-                    str(row.get("line_item") or "—"),
-                ]
-            )
-        print_counter_table(
-            f"Top cost rows, latest query ({len(rows)} shown)",
-            ["Bucket start", "Group", "Amount", "Currency", "Line item"],
-            rows,
-        )
-    else:
-        print_counter_table(
-            "Costs status",
-            ["Metric", "Value"],
-            [["Error", json.dumps(costs.get("error"), ensure_ascii=False)]],
-        )
-
-
-def cmd_api_usage(args: argparse.Namespace) -> None:
-    set_colour_mode(getattr(args, "colour", None))
-    data = collect_api_usage(args)
-    if args.json:
-        print_json(data)
-    else:
-        print_api_usage(data, top=args.top)
-
-
 def collect_all(top_n: int) -> dict[str, Any]:
     return {
         "retrieved_at_local": local_now_text(),
@@ -2444,49 +839,6 @@ def collect_all(top_n: int) -> dict[str, Any]:
         "local_usage": collect_local_usage(CODEX_HOME, top_n=top_n),
         "online_usage": collect_online_usage(),
     }
-
-
-def print_all(data: dict[str, Any], top: int, days: int, warn_days: int) -> None:
-    print_resets(data["reset_credits"], warn_days=warn_days)
-    print("\n" + "=" * min(terminal_width(), 100) + "\n")
-    print_local_usage(data["local_usage"], top=top, days=days)
-    print("\n" + "=" * min(terminal_width(), 100) + "\n")
-    print_online_usage(data["online_usage"], top=top)
-
-
-def cmd_all(args: argparse.Namespace) -> None:
-    set_colour_mode(getattr(args, "colour", None))
-    data = collect_all(args.top)
-    if args.json:
-        limit_local_usage_days(data.get("local_usage"), args.days)
-        print_json(data)
-    else:
-        print_all(data, top=args.top, days=args.days, warn_days=args.warn_days)
-
-
-def render_text(
-    func: Callable[[argparse.Namespace], None], args: argparse.Namespace
-) -> str:
-    previous = COLOR_ENABLED
-    try:
-        set_colour_mode("never")
-        buffer = io.StringIO()
-        with contextlib.redirect_stdout(buffer):
-            func(args)
-        return buffer.getvalue()
-    finally:
-        globals()["COLOR_ENABLED"] = previous
-
-
-def limit_local_usage_days(local_data: Any, days: int) -> None:
-    if not isinstance(local_data, dict) or days < 1:
-        return
-    sessions = local_data.get("sessions")
-    if not isinstance(sessions, dict):
-        return
-    daily_usage = sessions.get("daily_usage")
-    if isinstance(daily_usage, list):
-        sessions["daily_usage"] = daily_usage[-days:]
 
 
 def export_json(
@@ -2502,8 +854,7 @@ def export_json(
         return collect_resets()
     if report == "local-usage":
         data = collect_local_usage(CODEX_HOME, top_n=top)
-        limit_local_usage_days(data, days)
-        return data
+        return with_history_days(data, "sessions", days)
     if report == "online-usage":
         return collect_online_usage()
     if report == "api-usage":
@@ -2516,8 +867,10 @@ def export_json(
             no_costs=no_costs,
         )
         return collect_api_usage(args)
+    if report != "all":
+        die(f"Unknown report: {report}")
     data = collect_all(top)
-    limit_local_usage_days(data.get("local_usage"), days)
+    data["local_usage"] = with_history_days(data["local_usage"], "sessions", days)
     return data
 
 
@@ -2536,6 +889,8 @@ def rows_for_csv(report: str, data: Any, top: int = 200) -> list[dict[str, Any]]
         for row in selected.get("by_model", [])[:top]:
             rows.append({"section": "sqlite_model_usage", **row})
     if report in {"online-usage", "all"}:
+        from codex_terminal import flatten_interesting
+
         online = data if report == "online-usage" else data.get("online_usage", {})
         for name, item in online.get("endpoints", {}).items():
             rows.append(
@@ -2606,44 +961,35 @@ def export_report(
     no_costs: bool = False,
     output_dir: Path | None = None,
 ) -> Path:
+    if fmt not in EXPORT_FORMATS:
+        die(f"Unsupported export format: {fmt}")
     path = export_path(report, fmt, output_dir)
-    if fmt == "json":
-        data = export_json(report, top, days, bucket_width, limit, group_by, no_costs)
-        with path.open("x", encoding="utf-8") as handle:
-            handle.write(json.dumps(data, indent=2, ensure_ascii=False))
-            handle.write("\n")
-    elif fmt == "csv":
-        data = export_json(report, top, days, bucket_width, limit, group_by, no_costs)
+    data = export_json(report, top, days, bucket_width, limit, group_by, no_costs)
+    if fmt == "csv":
         write_csv(path, rows_for_csv(report, data, top=top))
-    elif fmt == "txt":
-        args = argparse.Namespace(
-            json=False,
-            top=top,
-            days=days,
-            warn_days=warn_days,
-            colour="never",
-            bucket_width=bucket_width,
-            limit=limit,
-            group_by=group_by or [],
-            no_costs=no_costs,
-        )
-        funcs = {
-            "all": cmd_all,
-            "resets": cmd_resets,
-            "local-usage": cmd_local_usage,
-            "online-usage": cmd_online_usage,
-            "api-usage": cmd_api_usage,
-        }
-        text = render_text(funcs[report], args)
+    else:
+        if fmt == "json":
+            text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+        else:
+            from codex_terminal import render_text
+            text = render_text(report, data, top, warn_days, AUTH_PATH)
         with path.open("x", encoding="utf-8") as handle:
             handle.write(text)
-    else:
-        die(f"Unsupported export format: {fmt}")
     return path
 
 
+def cmd_report(args: argparse.Namespace) -> None:
+    data = export_json(args.command, args.top, args.days, args.bucket_width,
+                       args.limit, args.group_by, args.no_costs)
+    if args.json:
+        print_json(data)
+    else:
+        from codex_terminal import print_report, set_colour_mode
+        set_colour_mode(args.colour)
+        print_report(args.command, data, args.top, args.warn_days, AUTH_PATH)
+
+
 def cmd_export(args: argparse.Namespace) -> None:
-    set_colour_mode(getattr(args, "colour", None))
     path = export_report(
         args.report,
         args.format,
@@ -2659,106 +1005,33 @@ def cmd_export(args: argparse.Namespace) -> None:
     print(f"Exported {args.report} report to: {path}")
 
 
-def menu_clear() -> None:
-    if sys.stdout.isatty():
-        os.system("clear")
-
-
-def menu_box_width(title: str, lines: list[str]) -> int:
-    return max([display_width(title), *(display_width(line) for line in lines), 28]) + 4
-
-
-def centre_display(value: str, width: int) -> str:
-    value_width = display_width(value)
-    left = max(0, (width - value_width) // 2)
-    right = max(0, width - value_width - left)
-    return " " * left + value + " " * right
-
-
-def menu_box(title: str, lines: list[str], width: int | None = None) -> None:
-    width = width or menu_box_width(title, lines)
-    print("┌" + "─" * width + "┐")
-    print("│" + centre_display(title, width) + "│")
-    print("├" + "─" * width + "┤")
-    for line in lines:
-        print("│  " + pad_display(line, width - 2) + "│")
-    print("└" + "─" * width + "┘")
-
-
-def menu_read_choice(prompt: str = "Choose an option: ") -> str:
-    try:
-        return input(prompt).strip().lower()
-    except EOFError:
-        return "q"
-
-
-def after_report(action: Callable[[], None]) -> str:
-    if not sys.stdin.isatty():
-        return "menu"
-    while True:
-        choice = menu_read_choice("\n[r] Refresh  [m] Menu  [q] Quit: ")
-        if choice in {"r", "refresh"}:
-            menu_clear()
-            action()
-            continue
-        if choice in {"m", "menu", ""}:
-            return "menu"
-        if choice in {"q", "quit", "exit"}:
-            return "quit"
-        print("Please choose r, m, or q.")
-
-
-def menu_show_settings_help(top: int, days: int, warn_days: int) -> None:
-    menu_clear()
-    section("Display Settings")
-    print("These settings only affect how much information the menu shows during this")
-    print(
-        "run. They do not change Codex, your account, your Codex home directory,"
-        " or any server setting."
-    )
-    print()
-    print_kv("Current top", top)
-    print("  top controls ranked-table length. Examples:")
-    print("    • Top sessions by total tokens")
-    print("    • Tokens by model")
-    print("    • Technical details fields for online endpoints")
-    print(
-        "  Use a small number such as 5 for compact output, or 20+ for deeper review."
-    )
-    print("  In online reports this also limits Technical details field samples.")
-    print()
-    print_kv("Current days", days)
-    print("  days controls how many recent calendar days appear in local daily-usage")
-    print("  tables. It does not delete or ignore older data; it only limits display.")
-    print()
-    print_kv("Current warn_days", warn_days)
-    print(
-        "  warn_days controls reset-credit expiry warnings. If a reset expires within"
-    )
-    print("  this many days, the reset report shows a warning. Use 0 to disable these")
-    print(
-        "  soon-expiry warnings. Expired credits still show their status if returned."
-    )
-    print()
-    print("Press Enter at a prompt to keep the current value.")
+MENU_REPORTS = {
+    "all": ("1", "a", "all"),
+    "resets": ("2", "r", "resets", "reset"),
+    "local-usage": ("3", "l", "local", "local-usage", "usage"),
+    "online-usage": ("4", "o", "online", "online-usage"),
+    "api-usage": ("5", "api", "api-usage", "admin"),
+}
+EXPORT_FORMATS = ("txt", "json", "csv")
 
 
 def cmd_menu(args: argparse.Namespace) -> None:
-    set_colour_mode(getattr(args, "colour", None))
+    from codex_terminal import (after_report, menu_box, menu_box_width, menu_clear,
+                                menu_read_choice, menu_show_settings_help, print_kv,
+                                print_report, quick_summary_lines, set_colour_mode)
+
+    set_colour_mode(args.colour)
     top = args.top
     days = args.days
     warn_days = args.warn_days
-    quick_summary: dict[str, Any] | None = None
-    quick_summary_error: str | None = None
+    quick_lines: list[str] | None = None
     while True:
         menu_clear()
-        if quick_summary is None and quick_summary_error is None:
+        if quick_lines is None:
             try:
-                quick_summary = collect_quick_summary()
+                quick_lines = quick_summary_lines(collect_quick_summary())
             except Exception as exc:
-                quick_summary_error = (
-                    f"Quick summary unavailable: {type(exc).__name__}: {exc}"
-                )
+                quick_lines = [f"Quick summary unavailable: {type(exc).__name__}: {exc}"]
         menu_lines = [
             "1) Show everything (resets + local + online)",
             "2) Show reset credits only",
@@ -2770,11 +1043,6 @@ def cmd_menu(args: argparse.Namespace) -> None:
             "8) Refresh quick summary",
             "q) Quit",
         ]
-        quick_lines = (
-            quick_summary_lines(quick_summary)
-            if quick_summary is not None
-            else [quick_summary_error or "Quick summary unavailable"]
-        )
         box_width = max(
             menu_box_width("Quick Summary", quick_lines),
             menu_box_width("Codex Usage", menu_lines),
@@ -2783,65 +1051,14 @@ def cmd_menu(args: argparse.Namespace) -> None:
         print()
         menu_box("Codex Usage", menu_lines, width=box_width)
         choice = menu_read_choice()
-        if choice in {"1", "a", "all"}:
-
+        report = next((name for name, aliases in MENU_REPORTS.items() if choice in aliases), None)
+        if report:
             def action() -> None:
-                cmd_all(
-                    argparse.Namespace(
-                        json=False, top=top, days=days, warn_days=warn_days, colour=None
-                    )
-                )
-
-            menu_clear()
-            action()
-            if after_report(action) == "quit":
-                return
-        elif choice in {"2", "r", "resets", "reset"}:
-
-            def action() -> None:
-                cmd_resets(
-                    argparse.Namespace(json=False, warn_days=warn_days, colour=None)
-                )
-
-            menu_clear()
-            action()
-            if after_report(action) == "quit":
-                return
-        elif choice in {"3", "l", "local", "local-usage", "usage"}:
-
-            def action() -> None:
-                cmd_local_usage(
-                    argparse.Namespace(json=False, top=top, days=days, colour=None)
-                )
-
-            menu_clear()
-            action()
-            if after_report(action) == "quit":
-                return
-        elif choice in {"4", "o", "online", "online-usage"}:
-
-            def action() -> None:
-                cmd_online_usage(argparse.Namespace(json=False, top=top, colour=None))
-
-            menu_clear()
-            action()
-            if after_report(action) == "quit":
-                return
-        elif choice in {"5", "api", "api-usage", "admin"}:
-
-            def action() -> None:
-                cmd_api_usage(
-                    argparse.Namespace(
-                        json=False,
-                        top=top,
-                        days=days,
-                        bucket_width="1d",
-                        limit=None,
-                        group_by=[],
-                        no_costs=False,
-                        colour=None,
-                    )
-                )
+                try:
+                    data = export_json(report, top, days)
+                    print_report(report, data, top, warn_days, AUTH_PATH)
+                except CollectionError as exc:
+                    print(f"Error: {exc}", file=sys.stderr)
 
             menu_clear()
             action()
@@ -2855,21 +1072,16 @@ def cmd_menu(args: argparse.Namespace) -> None:
                 or "all"
             )
             fmt = menu_read_choice("Format [txt/json/csv] (default txt): ") or "txt"
-            if report not in {
-                "all",
-                "resets",
-                "local-usage",
-                "online-usage",
-                "api-usage",
-            } or fmt not in {"txt", "json", "csv"}:
+            if report not in MENU_REPORTS or fmt not in EXPORT_FORMATS:
                 print("Invalid report or format.")
-                quick_summary = None
-                quick_summary_error = None
                 continue
-            path = export_report(report, fmt, top, days, warn_days)
-            print(f"Exported to: {path}")
-            quick_summary = None
-            quick_summary_error = None
+            try:
+                path = export_report(report, fmt, top, days, warn_days)
+                print(f"Exported to: {path}")
+            except (CollectionError, OSError) as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                continue
+            quick_lines = None
             continue
         elif choice in {"7", "s", "settings"}:
             menu_show_settings_help(top, days, warn_days)
@@ -2881,12 +1093,11 @@ def cmd_menu(args: argparse.Namespace) -> None:
                 "New reset-expiry warning window in days (0 disables; blank keeps current): "
             )
             try:
-                if new_top:
-                    top = max(1, int(new_top))
-                if new_days:
-                    days = max(1, int(new_days))
-                if new_warn:
-                    warn_days = max(0, int(new_warn))
+                top, days, warn_days = (
+                    max(1, int(new_top or top)),
+                    max(1, int(new_days or days)),
+                    max(0, int(new_warn or warn_days)),
+                )
                 print()
                 print("Updated display settings for this menu session:")
                 print_kv("top rows", top)
@@ -2901,8 +1112,7 @@ def cmd_menu(args: argparse.Namespace) -> None:
                 print("Please enter whole numbers, e.g. 10, 30, or 7.")
                 after_report(lambda: menu_show_settings_help(top, days, warn_days))
         elif choice in {"8", "refresh-summary", "summary"}:
-            quick_summary = None
-            quick_summary_error = None
+            quick_lines = None
             continue
         elif choice in {"q", "quit", "exit"}:
             print("Bye.")
@@ -2950,26 +1160,21 @@ def add_common(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def add_api_usage_options(
-    parser: argparse.ArgumentParser, include_json: bool, include_top_days: bool
-) -> None:
-    if include_json:
-        parser.add_argument(
-            "--json", action="store_true", help="Print machine-readable JSON."
-        )
-    if include_top_days:
-        parser.add_argument(
-            "--top",
-            type=positive_int,
-            default=10,
-            help="Number of top rows to show or export. Must be at least 1. Default: 10.",
-        )
-        parser.add_argument(
-            "--days",
-            type=positive_int,
-            default=30,
-            help="Number of recent days to request. Must be at least 1. Default: 30.",
-        )
+def add_display_options(parser: argparse.ArgumentParser, *, warn: bool = False, api: bool = False) -> None:
+    parser.add_argument("--top", type=positive_int, default=10, help="Number of top rows. Default: 10.")
+    parser.add_argument("--days", type=positive_int, default=30,
+                        help="Number of recent days to request. Default: 30." if api
+                        else "Number of recent daily rows. Default: 30.")
+    if warn:
+        add_warning_option(parser)
+
+
+def add_warning_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--warn-days", type=non_negative_int, default=7,
+                        help="Reset expiry warning window in days. Use 0 to disable. Default: 7.")
+
+
+def add_api_usage_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--bucket-width",
         choices=["1d", "1h", "1m"],
@@ -3014,121 +1219,40 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command")
 
-    all_reports = subparsers.add_parser(
-        "all",
-        help="Show everything: reset credits, local usage, and online usage/profile.",
-    )
-    add_common(all_reports)
-    all_reports.add_argument(
-        "--json", action="store_true", help="Print machine-readable JSON."
-    )
-    all_reports.add_argument(
-        "--top",
-        type=positive_int,
-        default=10,
-        help="Number of top rows to show. Must be at least 1. Default: 10.",
-    )
-    all_reports.add_argument(
-        "--days",
-        type=positive_int,
-        default=30,
-        help="Number of recent daily rows to show. Must be at least 1. Default: 30.",
-    )
-    all_reports.add_argument(
-        "--warn-days",
-        type=non_negative_int,
-        default=7,
-        help="Warn when reset credits expire within this many days. Use 0 to disable soon-expiry warnings. Default: 7.",
-    )
-    all_reports.set_defaults(func=cmd_all)
+    def report_parser(name: str, help_text: str) -> argparse.ArgumentParser:
+        command = subparsers.add_parser(name, help=help_text)
+        add_common(command)
+        command.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
+        command.set_defaults(func=cmd_report, top=10, days=30, warn_days=7, bucket_width="1d",
+                             limit=None, group_by=None, no_costs=False)
+        return command
+
+    all_reports = report_parser("all", "Show reset credits, local usage and online usage/profile.")
+    add_display_options(all_reports, warn=True)
 
     menu = subparsers.add_parser("menu", help="Open the interactive TUI-style menu.")
     add_common(menu)
-    menu.add_argument(
-        "--top",
-        type=positive_int,
-        default=10,
-        help="Number of top rows to show. Must be at least 1. Default: 10.",
-    )
-    menu.add_argument(
-        "--days",
-        type=positive_int,
-        default=30,
-        help="Number of recent daily rows to show. Must be at least 1. Default: 30.",
-    )
-    menu.add_argument(
-        "--warn-days",
-        type=non_negative_int,
-        default=7,
-        help="Warn when reset credits expire within this many days. Use 0 to disable soon-expiry warnings. Default: 7.",
-    )
+    add_display_options(menu, warn=True)
     menu.set_defaults(func=cmd_menu)
 
-    resets = subparsers.add_parser(
-        "resets", help="Show online Codex reset credits only."
-    )
-    add_common(resets)
-    resets.add_argument(
-        "--json", action="store_true", help="Print machine-readable JSON."
-    )
-    resets.add_argument(
-        "--warn-days",
-        type=non_negative_int,
-        default=7,
-        help="Warn when reset credits expire within this many days. Use 0 to disable soon-expiry warnings. Default: 7.",
-    )
-    resets.set_defaults(func=cmd_resets)
+    resets = report_parser("resets", "Show online Codex reset credits only.")
+    add_warning_option(resets)
 
-    local_usage = subparsers.add_parser(
-        "local-usage",
-        help="Show local-only Codex usage metadata. Makes no network calls.",
-    )
-    add_common(local_usage)
-    local_usage.add_argument(
-        "--json", action="store_true", help="Print machine-readable JSON."
-    )
-    local_usage.add_argument(
-        "--top",
-        type=positive_int,
-        default=10,
-        help="Number of top rows to show. Must be at least 1. Default: 10.",
-    )
-    local_usage.add_argument(
-        "--days",
-        type=positive_int,
-        default=30,
-        help="Number of recent daily rows to show. Must be at least 1. Default: 30.",
-    )
-    local_usage.set_defaults(func=cmd_local_usage)
+    local_usage = report_parser("local-usage", "Show local-only Codex usage metadata. Makes no network calls.")
+    add_display_options(local_usage)
 
     host_usage = subparsers.add_parser("host-usage", help="Print deduplicated local and SSH session usage as JSON.")
     host_usage.add_argument("--host", action="append", required=True, help="SSH alias or user@host. Repeat for more hosts.")
     host_usage.add_argument("--days", type=positive_int, default=30, help="Number of daily history rows.")
     host_usage.set_defaults(func=cmd_host_usage)
 
-    online_usage = subparsers.add_parser(
-        "online-usage",
-        help="Show read-only online usage/profile data from undocumented GET endpoints.",
-    )
-    add_common(online_usage)
-    online_usage.add_argument(
-        "--json", action="store_true", help="Print machine-readable JSON."
-    )
-    online_usage.add_argument(
-        "--top",
-        type=positive_int,
-        default=30,
-        help="Number of Technical details fields to show per endpoint. Must be at least 1. Default: 30.",
-    )
-    online_usage.set_defaults(func=cmd_online_usage)
+    online_usage = report_parser("online-usage", "Show read-only online usage/profile data from undocumented GET endpoints.")
+    online_usage.add_argument("--top", type=positive_int, default=30,
+                              help="Number of technical fields per endpoint. Default: 30.")
 
-    api_usage = subparsers.add_parser(
-        "api-usage",
-        help="Show optional OpenAI API organisation usage and costs with OPENAI_ADMIN_KEY.",
-    )
-    add_common(api_usage)
-    add_api_usage_options(api_usage, include_json=True, include_top_days=True)
-    api_usage.set_defaults(func=cmd_api_usage)
+    api_usage = report_parser("api-usage", "Show optional OpenAI API organisation usage and costs with OPENAI_ADMIN_KEY.")
+    add_display_options(api_usage, api=True)
+    add_api_usage_options(api_usage)
 
     export = subparsers.add_parser(
         "export", help="Export a report as TXT, JSON, or CSV."
@@ -3136,35 +1260,18 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(export)
     export.add_argument(
         "--report",
-        choices=["all", "resets", "local-usage", "online-usage", "api-usage"],
+        choices=tuple(MENU_REPORTS),
         default="all",
         help="Report to export. Default: all.",
     )
     export.add_argument(
         "--format",
-        choices=["txt", "json", "csv"],
+        choices=EXPORT_FORMATS,
         default="txt",
         help="Export format. Default: txt.",
     )
-    export.add_argument(
-        "--top",
-        type=positive_int,
-        default=10,
-        help="Number of top rows to include. Must be at least 1. Default: 10.",
-    )
-    export.add_argument(
-        "--days",
-        type=positive_int,
-        default=30,
-        help="Number of recent daily rows to include. Must be at least 1. Default: 30.",
-    )
-    export.add_argument(
-        "--warn-days",
-        type=non_negative_int,
-        default=7,
-        help="Warn when reset credits expire within this many days. Use 0 to disable soon-expiry warnings. Default: 7.",
-    )
-    add_api_usage_options(export, include_json=False, include_top_days=False)
+    add_display_options(export, warn=True)
+    add_api_usage_options(export)
     export.add_argument("--output-dir", type=Path, help="Export directory (default: ~/Downloads/codex-usage; CODEX_USAGE_EXPORT_DIR overrides it).")
     export.set_defaults(func=cmd_export)
 

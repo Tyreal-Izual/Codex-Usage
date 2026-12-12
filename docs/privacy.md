@@ -7,7 +7,9 @@
   displayed/exported, and transcripts are not modified. Exports may contain local paths.
 - Adding an SSH host enables read-only session collection for the enabled Codex and Claude sources using your existing OpenSSH configuration. The remote worker runs from the command line, returns session UUIDs, model names, dates, counters and file change signatures, and requires no remote installation. Claude sends hashed request identities and usage metadata; conversation text, project paths and credentials stay on the host. Private per-host cache files under `CODEX_USAGE_CACHE_DIR/ssh-usage` and `CODEX_USAGE_CACHE_DIR/claude-ssh-usage` retain the last successful snapshot for offline use. The host report in JSON exports includes configured host names.
 - Codex online queries reuse the local signed-in account for read-only requests.
-  Subscription endpoints are unofficial and may change; Admin API access is optional.
+  Subscription endpoints are unofficial and may change. Admin API access is optional.
+  Both Codex transports omit raw HTTP error bodies and invalid JSON response excerpts
+  from diagnostics and exports. HTTP status codes and parse errors remain available.
 - Claude capture writes sanitized limit snapshots and its own configuration/support
   files. The optional refresher runs the normal CLI and `/usage` without a prompt;
   client startup may run configured hooks or network requests.

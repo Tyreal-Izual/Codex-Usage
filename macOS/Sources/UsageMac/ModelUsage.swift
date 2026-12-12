@@ -43,10 +43,16 @@ struct ModelUsage: View {
     var showDetails: (() -> Void)?
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            Panel(title: title, subtitle: subtitle, facts: updateFacts(now: timeline.date), fillHeight: fillHeight) {
-                cardContent
+        Panel(fillHeight: fillHeight) {
+            if let updatedAt, updatedAt.isFinite, updatedAt > 0 {
+                TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                    PanelHeader(title: title, subtitle: subtitle, facts: updateFacts(now: timeline.date)).equatable()
+                }
+            } else {
+                PanelHeader(title: title, subtitle: subtitle, facts: []).equatable()
             }
+        } content: {
+            cardContent
         }
     }
 

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -29,14 +30,49 @@ def measure(collect):
     return value, {'seconds': round(elapsed, 4), 'retained_bytes': retained, 'peak_bytes': peak}
 
 
+def baseline_module(filename, baseline_ref):
+    baseline = types.ModuleType('usage_memory_baseline')
+    baseline.__file__ = str(ROOT / filename)
+    sys.modules[baseline.__name__] = baseline
+    source = subprocess.check_output(['git', 'show', f'{baseline_ref}:{filename}'], cwd=ROOT, text=True)
+    exec(compile(source, baseline.__file__, 'exec'), baseline.__dict__)
+    return baseline
+
+
+def compare_codex(files, baseline_ref):
+    """Compare warm metadata scans on the same unchanged synthetic transcripts."""
+    import codex_usage
+    before = baseline_module('codex_usage.py', baseline_ref)
+    with tempfile.TemporaryDirectory() as directory:
+        home = Path(directory)
+        for index in range(files):
+            path = home / f'sessions/2026/12/{1 + index % 28:02d}/test-{index:06d}.jsonl'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            row = {'payload': {'cwd': '/synthetic/projects/example', 'model': f'm{index % 5}',
+                               'info': {'total_token_usage': {'total_tokens': index % 299}}}}
+            path.write_text(json.dumps(row), encoding='utf-8')
+        modules = {'before': before, 'after': codex_usage}
+        expected = before.scan_sessions_metadata(home, 20)
+        timings = {name: [] for name in modules}
+        for _ in range(8):
+            for name, module in modules.items():
+                start = time.perf_counter()
+                result = module.scan_sessions_metadata(home, 20)
+                timings[name].append(time.perf_counter() - start)
+                if result != expected:
+                    raise AssertionError(f'Codex scan output changed for {name}')
+        metrics = {}
+        for name, module in modules.items():
+            _, sample = measure(lambda: module.scan_sessions_metadata(home, 20))
+            metrics[name] = {'median_ms': round(statistics.median(timings[name][1:]) * 1000, 1),
+                             'peak_bytes': sample['peak_bytes']}
+        return {'files': files, 'baseline_ref': baseline_ref, 'identical_output': True, **metrics}
+
+
 def compare(records, baseline_ref):
     import claude_usage
     from usage_sources import SourceCache
-    baseline = types.ModuleType('usage_memory_baseline')
-    baseline.__file__ = str(ROOT / 'claude_usage.py')
-    sys.modules[baseline.__name__] = baseline
-    source = subprocess.check_output(['git', 'show', f'{baseline_ref}:claude_usage.py'], cwd=ROOT, text=True)
-    exec(compile(source, baseline.__file__, 'exec'), baseline.__dict__)
+    baseline = baseline_module('claude_usage.py', baseline_ref)
     with tempfile.TemporaryDirectory() as directory:
         home = Path(directory)
         project = home / 'projects'
@@ -127,6 +163,7 @@ def positive_int(value):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--baseline-ref', default='HEAD')
+    parser.add_argument('--codex-files', type=positive_int, help='Measure repeated Codex scans on this many synthetic files')
     parser.add_argument('--records', type=positive_int, default=12000)
     parser.add_argument('--ui-bundle', type=Path)
     parser.add_argument('--ui-baseline-ref', help='Compile the UI from this Git ref for a controlled comparison')
@@ -137,5 +174,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.ui_bundle:
         build_ui(args.ui_bundle, args.cycles, args.ui_baseline_ref, args.changing_values, args.delay_ms, args.value_every)
+    elif args.codex_files:
+        print(json.dumps(compare_codex(args.codex_files, args.baseline_ref), indent=2))
     else:
         print(json.dumps(compare(args.records, args.baseline_ref), indent=2))

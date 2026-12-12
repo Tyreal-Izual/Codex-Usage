@@ -20,6 +20,65 @@ class CollectionError(RuntimeError):
         self.exit_code = exit_code
 
 
+def with_history_days(data: dict[str, Any], section: str, days: int) -> dict[str, Any]:
+    """Slice only daily rows, leaving cached snapshots and historical totals intact."""
+    usage = data.get(section)
+    rows = usage.get("daily_usage") if isinstance(usage, dict) else None
+    if days < 1 or not isinstance(rows, list) or len(rows) <= days:
+        return data
+    return {**data, section: {**usage, "daily_usage": rows[-days:]}}
+
+
+def local_now_text() -> str:
+    return datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z %z")
+
+
+def fmt_local_timestamp(value: Any) -> str:
+    if value is None or value == "":
+        return "—"
+    if isinstance(value, (int, float)) or (isinstance(value, str) and value.isdigit()):
+        number = float(value)
+        if number > 10_000_000_000:
+            number /= 1000
+        try:
+            return (
+                datetime.fromtimestamp(number)
+                .astimezone()
+                .strftime("%Y-%m-%d %H:%M:%S %Z %z")
+            )
+        except (OSError, OverflowError, ValueError):
+            return str(value)
+    if isinstance(value, str):
+        try:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return dt.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z %z")
+        except ValueError:
+            return value
+    return str(value)
+
+
+def fmt_duration_seconds(value: Any) -> str:
+    try:
+        seconds = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return "—"
+    if seconds < 0:
+        return "expired"
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, seconds = divmod(rem, 60)
+    parts: list[str] = []
+    if days:
+        parts.append(f"{days} day{'s' if days != 1 else ''}")
+    if hours:
+        parts.append(f"{hours} hr{'s' if hours != 1 else ''}")
+    if minutes and len(parts) < 2:
+        parts.append(f"{minutes} min{'s' if minutes != 1 else ''}")
+    if not parts:
+        parts.append(f"{seconds} sec{'s' if seconds != 1 else ''}")
+    return ", ".join(parts[:2])
+
+
 def unix_milliseconds(value: Any) -> int | None:
     if isinstance(value, (int, float)) or (isinstance(value, str) and value.isdigit()):
         try:
