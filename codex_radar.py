@@ -2,14 +2,15 @@
 """Codex Radar collector, four-hour cache worker, and standalone dashboard widget.
 
 Only public benchmark metadata is requested. No account or transcript data is
-sent. The degradation radar integration follows https://codexradar.com/ (2026-11-04).
-Run this file directly to update the cache once; the web server owns the worker.
+sent. The degradation radar integration follows https://codexradar.com/.
+The app and web server each manage their own cache worker.
 """
 
 from __future__ import annotations
 
 import argparse
 import copy
+import http.client
 import json
 import math
 import re
@@ -18,7 +19,7 @@ from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 from urllib.request import Request, urlopen
@@ -27,40 +28,28 @@ from dashboard_assets import asset_text
 from usage_common import atomic_write_json, cache_directory, ssl_context
 
 SOURCE_URL = "https://codexradar.com/"
-METRICS_URL = SOURCE_URL + "api/intelligence-efficiency-metrics"
-VISUAL_URL = SOURCE_URL + "api/visual-spatial-reasoning"
-COVERAGE_URL = SOURCE_URL + "api/intelligence-efficiency-coverage"
-CACHE_VERSION = 8
+CACHE_VERSION = 9
 REFRESH_SECONDS = 4 * 60 * 60
 RETRY_SECONDS = 15 * 60
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 DEFAULT_CACHE_PATH = cache_directory() / "codex_radar_snapshot.json"
 LEGACY_CACHE_PATH = Path(__file__).resolve().with_name("codex_radar_snapshot.json")
-MODEL_NAMES = {
-    "gpt-6-astra": "GPT-6 Astra",
-    "gpt-6.1-sol": "GPT-6.1 Sol",
-    "gpt-6-sol": "GPT-6 Sol",
-    "gpt-6-luna": "GPT-6 Luna",
-    "gpt-5.6-sol": "GPT-5.6 Sol",
-    "gpt-5.6-terra": "GPT-5.6 Terra",
-    "gpt-5.6-luna": "GPT-5.6 Luna",
-    "gpt-5.5": "GPT-5.5",
-}
-NEW_GPT6 = frozenset({"gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"})
-MIN_SAMPLES = 30
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
-MODEL_GROUPS = {
-    "gpt6": ("gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna"),
-    "gpt5": ("gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"),
-}
-MODEL_EFFORTS = {model: EFFORTS[:-1] if model in {"gpt-6.1-sol", "gpt-6-luna"} else EFFORTS
-                 for model in MODEL_NAMES}
-BENCH_VERSION = "radar-bench-v2-150"
-BINDING_URL = SOURCE_URL + "data/radar-bench-binding.json"
-BENCH_URL = SOURCE_URL + "api/radar-bench-score"
-BENCH_EFFORTS = {m: EFFORTS[:-1] if "luna" in m else EFFORTS for m in
-                 ("gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-6-luna", "gpt-5.6-luna")}
-COST_WEIGHT = math.log(2.5) / math.log(1.35)
+
+
+DEGRADATION_KIND = "codex-four-task-degradation-150"
+DEGRADATION_EFFORTS = (*EFFORTS, "persistent")
+ASTRA_63 = "gpt-6.3-astra"
+LIVE_RESULTS_PATH = "/api/iq-progress/results"
+MAX_LIVE_BYTES = 16 * 1024
+# Codex Radar's iq-live-results-contract schema 1: raw maximum and weighted points.
+LIVE_GRADES = {"combined": (100, 60), "pompeii": (1, 45), "pelican": (100, 22.5), "candy": (1, 22.5)}
+# Version 7 snapshots predate the published configuration count.
+V7_MODELS = ("gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-terra", "gpt-6-sol",
+             "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna")
+MODEL_ID = re.compile(r"gpt-[0-9]+(?:\.[0-9]+)*(?:-[a-z0-9]+)*", re.ASCII)
+REQUEST_TIMEOUT = 20
+REQUEST_RETRY_DELAYS = (1, 3)
 
 
 def finite_number(value: Any) -> float | None:
@@ -84,325 +73,6 @@ def source_time(value: Any) -> datetime:
     if parsed.tzinfo is None:
         raise ValueError("Radar source timestamp must include its timezone")
     return parsed.astimezone(timezone.utc)
-
-
-def fetch_json(url: str) -> dict[str, Any]:
-    request = Request(url, headers={
-        "User-Agent": "Codex-Usage-Dashboard/1.0",
-        "Accept": "application/json",
-    })
-    with urlopen(request, timeout=20, context=ssl_context()) as response:
-        cache_status = response.headers.get("X-Codex-Cache", "")
-        if ((url in (METRICS_URL, VISUAL_URL, COVERAGE_URL) and not cache_status)
-                or cache_status.startswith("STALE") or cache_status == "ERROR"):
-            raise ValueError("Radar upstream is not serving a current snapshot")
-        if url == COVERAGE_URL:
-            age = float(response.headers.get("X-Codex-Cache-Age", "nan"))
-            fetched = float(response.headers.get("X-Codex-Fetched-At", "nan"))
-            if not math.isfinite(age) or not 0 <= age < 300 or not math.isfinite(fetched) or fetched <= 0:
-                raise ValueError("Radar task coverage cache age is unknown or expired")
-        raw = response.read(MAX_RESPONSE_BYTES + 1)
-    if len(raw) > MAX_RESPONSE_BYTES:
-        raise ValueError("Radar response exceeds the size limit")
-    value = json.loads(raw)
-    if not isinstance(value, dict):
-        raise ValueError("Radar response must be a JSON object")
-    return value
-
-
-def component_points(payload: dict[str, Any], *, software: bool) -> dict[tuple[str, str], dict[str, Any]]:
-    if software:
-        if (payload.get("schema"), payload.get("mode")) not in {
-            (3, "equal_latest_3"), (2, "weighted_latest_3"),
-        }:
-            raise ValueError("Unsupported Radar software schema")
-        weight_field = "total" if payload["schema"] == 3 else "weighted_total"
-    else:
-        if payload.get("schema") != 1 or payload.get("type") != "visual_spatial_reasoning_summary":
-            raise ValueError("Unsupported Radar visual schema")
-        weight_field = "valid_tasks"
-    rows = payload.get("points")
-    if not isinstance(rows, list):
-        raise ValueError("Radar points must be a list")
-    out = {}
-    for row in rows:
-        if not isinstance(row, dict):
-            raise ValueError("Invalid Radar point")
-        model, effort = row.get("model"), row.get("effort")
-        if not isinstance(model, str) or not isinstance(effort, str):
-            raise ValueError("Invalid Radar model or effort")
-        if model not in MODEL_NAMES or effort not in MODEL_EFFORTS[model]:
-            continue
-        fields = {key: finite_number(row.get(key)) for key in
-                  ("iq", "average_price_usd", "average_minutes", weight_field)}
-        if any(row.get(key) is not None and fields[key] is None for key in fields):
-            raise ValueError("Non-finite Radar metric")
-        if fields["iq"] is None or fields[weight_field] is None:
-            continue
-        if not 0 <= fields["iq"] <= 150 or any(
-            fields[key] is not None and fields[key] < 0 for key in fields if key != "iq"
-        ):
-            raise ValueError("Radar metric outside its valid range")
-        if fields[weight_field] == 0:
-            continue
-        key = (model, effort)
-        if key in out:
-            raise ValueError("Duplicate Radar model/effort")
-        out[key] = {**fields, "weight": fields[weight_field],
-                    "benchmark_tasks": finite_number(row.get("benchmark_tasks")),
-                    "price_aggregation": row.get("price_aggregation") if row.get("price_aggregation") in ("median", "mean") else "unknown"}
-
-    return out
-
-
-def normalize_costs(points: list[dict[str, Any]]) -> None:
-    """Normalize independently within GPT-6 and GPT-5, as the upstream tabs do."""
-    for models in MODEL_GROUPS.values():
-        group = [p for p in points if p["model"] in models]
-        logs = {}
-        for index, point in enumerate(group):
-            price, minutes = point["average_price_usd"], point["average_minutes"]
-            point["combined_cost_index"] = None
-            if price is not None and minutes is not None and price > 0 and minutes > 0:
-                logs[index] = math.log(price) + COST_WEIGHT * (math.log(minutes) - math.log(10))
-        if logs:
-            largest = max(logs.values())
-            for index, cost in logs.items():
-                group[index]["combined_cost_index"] = math.exp(cost - largest) * 100
-
-
-def coverage_points(payload: dict[str, Any]) -> dict[tuple[str, str], tuple[int, int]]:
-    if (payload.get("schema") != 1 or payload.get("benchmark_id") != "deep-swe"
-            or payload.get("coverage_mode") != "distinct-task-selected-n-v1"):
-        raise ValueError("Unsupported Radar task coverage schema")
-    total = payload.get("total_tasks")
-    if type(total) is not int or total <= 0 or not isinstance(payload.get("points"), list):
-        raise ValueError("Invalid Radar task coverage")
-    source_time(payload.get("latest_graded_at"))
-    result = {}
-    for row in payload["points"]:
-        if not isinstance(row, dict):
-            raise ValueError("Invalid Radar task coverage row")
-        model, effort, covered = row.get("model"), row.get("effort"), row.get("covered_tasks")
-        if not isinstance(model, str) or not isinstance(effort, str):
-            raise ValueError("Invalid coverage identity")
-        if model not in MODEL_NAMES or effort not in MODEL_EFFORTS[model]:
-            continue
-        key = (model, effort)
-        if type(covered) is not int or not 0 <= covered <= total or key in result:
-            raise ValueError("Invalid or duplicate task coverage")
-        result[key] = (covered, total)
-    return result
-
-
-def combine_snapshots(software: dict[str, Any], visual: dict[str, Any],
-                      coverage: dict[tuple[str, str], tuple[int, int]] | None = None) -> dict[str, Any]:
-    """Mirror the current source's composite eligibility and generation tabs.
-
-    GPT-6.1 Sol and GPT-6 Sol/Luna need 30 software samples; visual contributes only with 30 of
-    its own. Astra and GPT-5 retain the two-component rule. Missing components
-    are omitted, never treated as zero. Price input may be a median despite the
-    upstream field's legacy average_price_usd name.
-    """
-    software_at = source_time(software.get("source_updated_at"))
-    visual_at = source_time(visual.get("source_updated_at"))
-    left = component_points(software, software=True)
-    right = component_points(visual, software=False)
-    coverage = coverage or {}
-    views = {name: {"points": []} for name in ("comprehensive", "software", "visual")}
-    samples = []
-    for model in MODEL_NAMES:
-        for effort in EFFORTS:
-            key = (model, effort)
-            a, b = left.get(key), right.get(key)
-            if a is None and b is None:
-                continue
-            software_n, visual_n = (a["weight"] if a else 0), (b["weight"] if b else 0)
-            covered, total = coverage.get(key, (None, None))
-            samples.append({"model": model, "effort": effort, "software_samples": software_n,
-                            "visual_samples": visual_n, "software_covered_tasks": covered,
-                            "software_benchmark_tasks": total,
-                            "visual_benchmark_tasks": b.get("benchmark_tasks") if b else None})
-            meta = samples[-1]
-            for mode, component in (("software", a), ("visual", b)):
-                if component is None or (model in NEW_GPT6 and component["weight"] < MIN_SAMPLES):
-                    continue
-                views[mode]["points"].append({**meta, "iq": component["iq"],
-                    "average_price_usd": component["average_price_usd"], "average_minutes": component["average_minutes"],
-                    "price_aggregation": component["price_aggregation"], "score_basis": mode})
-            if a is None or (model in NEW_GPT6 and software_n < MIN_SAMPLES):
-                continue
-            use_visual = b is not None and (model not in NEW_GPT6 or visual_n >= MIN_SAMPLES)
-            if not use_visual and model not in NEW_GPT6:
-                continue
-            chosen = [a, b] if use_visual else [a]
-            def weighted(field):
-                measured = [c for c in chosen if c[field] is not None]
-                if model not in NEW_GPT6 and len(measured) != len(chosen):
-                    return None
-                weight = sum(c["weight"] for c in measured)
-                if not math.isfinite(weight):
-                    raise ValueError("Radar sample weights exceed the numeric range")
-                return sum(c[field] * (c["weight"] / weight) for c in measured) if weight else None
-            views["comprehensive"]["points"].append({**meta,
-                **{field: weighted(field) for field in ("iq", "average_price_usd", "average_minutes")},
-                "software_iq": a["iq"], "visual_iq": b["iq"] if use_visual else None,
-                "visual_included": use_visual, "score_basis": "comprehensive" if use_visual else "software",
-                "price_aggregation": "weighted"})
-    if not samples:
-        raise ValueError("No Radar configurations have usable benchmark scores")
-    for mode, view in views.items():
-        normalize_costs(view["points"])
-        view["source_updated_at"] = (software_at if mode == "software" else visual_at if mode == "visual"
-                                     else min(software_at, visual_at)).isoformat()
-    return {"source_url": SOURCE_URL, "source_updated_at": min(software_at, visual_at).isoformat(),
-            "software_updated_at": software_at.isoformat(), "visual_updated_at": visual_at.isoformat(),
-            "points": views["comprehensive"]["points"], "views": views, "samples": samples}
-
-
-def bench_binding(value: dict[str, Any]) -> dict[str, Any]:
-    """Accept only the public, verified 64-task / 150-point catalog."""
-    if (value.get("enabled") is not True or value.get("production_read_verified") is not True
-            or value.get("interface_confirmed") is not True
-            or value.get("score_version") != BENCH_VERSION or value.get("score_max") != 150
-            or value.get("total_tasks") != 64):
-        raise ValueError("Unsupported RadarBench binding")
-    for field in ("benchmark", "catalog_version", "task_set_sha256"):
-        if not isinstance(value.get(field), str) or not value[field]:
-            raise ValueError("Missing RadarBench catalog identity")
-    digest = value["task_set_sha256"]
-    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
-        raise ValueError("Invalid RadarBench task digest")
-    sources = value.get("source_counts")
-    if (not isinstance(sources, dict) or set(sources) != {"deepswe", "pompeii", "tb4", "science"}
-            or any(type(n) is not int or n < 0 for n in sources.values()) or sum(sources.values()) != 64):
-        raise ValueError("Invalid RadarBench source counts")
-    selections = value.get("model_efforts")
-    if not isinstance(selections, list) or not 0 < len(selections) <= 48:
-        raise ValueError("Invalid RadarBench selections")
-    expected = {(m, e) for m, efforts in BENCH_EFFORTS.items() for e in efforts}
-    keys = [(s.get("model"), s.get("effort")) for s in selections if isinstance(s, dict)]
-    if len(keys) != len(selections) or len(set(keys)) != len(keys) or set(keys) != expected:
-        raise ValueError("RadarBench model catalog changed")
-    return {k: copy.deepcopy(value[k]) for k in ("enabled", "production_read_verified", "interface_confirmed",
-        "score_version", "score_max", "total_tasks", "benchmark", "catalog_version", "task_set_sha256",
-        "source_counts", "model_efforts")}
-
-
-def bench_grade(value: dict[str, Any]) -> None:
-    covered = value.get("coverage")
-    score = finite_number(value.get("score"))
-    if type(covered) is not int or not 0 <= covered <= 64 or value.get("required_tasks") != 64:
-        raise ValueError("Invalid RadarBench coverage")
-    status = "missing_current_result" if covered == 0 else "complete" if covered == 64 else "provisional"
-    if value.get("score_status") != status or (value.get("score") is not None if covered == 0
-                                              else score is None or not 0 <= score <= 150):
-        raise ValueError("Invalid RadarBench score")
-
-
-def bench_statistics(value: dict[str, Any]) -> dict[str, Any]:
-    """Use means of evidenced samples; bad ancillary metrics never erase a score."""
-    empty = {"average_price_usd": None, "average_minutes": None, "price_samples": None,
-             "duration_samples": None, "statistics_samples": None,
-             "statistics_state": "not_provided"}
-    if value.get("statistics_state") != "available":
-        if value.get("statistics_state") == "invalid_source_statistics":
-            empty["statistics_state"] = "invalid_source_statistics"
-        return empty
-    try:
-        stats = value["statistics"]
-        total = stats["sample_count"]
-        if type(total) is not int or not 0 <= total <= 2**53 - 1 or stats["cost_basis"] != (
-                "official_standard_api_equivalent; no estimates or claimed cash charges"):
-            raise ValueError("Invalid statistics basis")
-        result = {**empty, "statistics_samples": total, "statistics_state": "available"}
-        for field, output, samples, divisor in (("api_equivalent_usd", "average_price_usd", "price_samples", 1),
-                                                ("elapsed_ms", "average_minutes", "duration_samples", 60000)):
-            metric = stats["metrics"][field]
-            known, missing = metric["known_samples"], metric["missing_samples"]
-            amount = finite_number(metric["known_total"])
-            if (type(known) is not int or type(missing) is not int or min(known, missing) < 0
-                    or known + missing != total or (known > 0 and (amount is None or amount < 0))
-                    or (known == 0 and metric["known_total"] is not None)):
-                raise ValueError("Invalid evidence counts")
-            if total > 0 and missing == 0:
-                mean = finite_number(metric["mean"])
-                if metric["total"] != amount or mean is None or mean < 0 or metric["missing_reason"] is not None:
-                    raise ValueError("Invalid complete statistics")
-            elif (metric["total"] is not None or metric["mean"] is not None
-                  or metric["missing_reason"] != ("no_samples" if total == 0 else "source_evidence_incomplete")):
-                raise ValueError("Invalid partial statistics")
-            result[output] = amount / known / divisor if known else None
-            result[samples] = known
-        return result
-    except (KeyError, TypeError, ValueError):
-        return {**empty, "statistics_state": "invalid_source_statistics"}
-
-
-def bench_point(value: dict[str, Any], binding: dict[str, Any], selection: dict[str, str]) -> dict[str, Any]:
-    if (value.get("schema") not in {"radar-bench-public-summary-v5-150-daily-graded-count",
-                                    "radar-bench-public-summary-v6-150-details"}
-            or value.get("scoring_policy_version") != "radar-bench-v2-last3-per-task-equal-weight-150"
-            or any(value.get(k) != binding[k] for k in ("benchmark", "catalog_version", "task_set_sha256",
-                                                       "score_version", "score_max", "source_counts"))
-            or any(value.get(k) != selection[k] for k in ("model", "effort"))):
-        raise ValueError("RadarBench summary differs from requested catalog or selection")
-    bench_grade(value)
-    runs = value.get("graded_runs_count")
-    if runs is not None and (type(runs) is not int or not value["coverage"] <= runs <= value["coverage"] * 3):
-        raise ValueError("Invalid RadarBench grading count")
-    history = []
-    if value.get("history_state") == "available":
-        source = value.get("history")
-        if (not isinstance(source, dict) or source.get("schema") != "radar-bench-public-history-v1-150-daily"
-                or source.get("score_version") != BENCH_VERSION or source.get("score_max") != 150
-                or source.get("time_zone") != "UTC" or source.get("bucket") != "day"
-                or any(source.get(k) != selection[k] for k in ("model", "effort"))
-                or not isinstance(source.get("points"), list) or len(source["points"]) > 10000):
-            raise ValueError("Invalid RadarBench daily history")
-        previous = None
-        for row in source["points"]:
-            bench_grade(row)
-            at = source_time(row.get("at"))
-            if (at.hour or at.minute or at.second or at.microsecond or row["coverage"] == 0
-                    or (previous is not None and at <= previous)):
-                raise ValueError("Invalid RadarBench daily bucket")
-            history.append({"at": at.isoformat(), **{k: row[k] for k in ("score", "coverage", "required_tasks", "score_status")}})
-            previous = at
-        if (history and any(history[-1][k] != value[k] for k in ("score", "coverage", "score_status"))
-                or not history and value["coverage"] != 0
-                or source.get("updated_bucket") is not None and (
-                    not history or source_time(source["updated_bucket"]) != previous)):
-            raise ValueError("RadarBench history does not match current score")
-    elif value.get("history_state") != "not_provided" or value.get("history") is not None:
-        raise ValueError("Unknown RadarBench history state")
-    return {**selection, "iq": value["score"], "coverage": value["coverage"], "benchmark_tasks": 64,
-            "score_status": value["score_status"], "graded_runs_count": runs,
-            "history": history, **bench_statistics(value)}
-
-
-def bench_snapshot(binding: dict[str, Any], summaries: list[dict[str, Any]]) -> dict[str, Any]:
-    binding = bench_binding(binding)
-    if len(summaries) != len(binding["model_efforts"]):
-        raise ValueError("Incomplete RadarBench refresh")
-    summaries = copy.deepcopy(summaries)
-    points = [bench_point(value, binding, selection) for value, selection in zip(summaries, binding["model_efforts"])]
-    for summary, point in zip(summaries, points):
-        if point["statistics_state"] == "invalid_source_statistics":
-            summary.update(statistics=None, statistics_state="invalid_source_statistics")
-    dates = [row["at"] for p in points for row in p["history"]]
-    return {"benchmark_kind": BENCH_VERSION, "binding": binding, "summaries": summaries,
-            "source_updated_at": max(dates) if dates else None, "source_url": SOURCE_URL,
-            "points": points}
-
-
-DEGRADATION_KIND = "codex-four-task-degradation-150"
-# Version 7 snapshots predate the published configuration count.
-V7_MODELS = ("gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-terra", "gpt-6-sol",
-             "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna")
-MODEL_ID = re.compile(r"gpt-[0-9]+(?:\.[0-9]+)*(?:-[a-z0-9]+)*", re.ASCII)
-REQUEST_TIMEOUT = 20
-REQUEST_RETRY_DELAYS = (1, 3)
 
 
 class DegradationPage(HTMLParser):
@@ -499,7 +169,7 @@ def degradation_snapshot(html: str) -> dict[str, Any]:
     for row in parser.rows:
         parts = row["key"].split(":")
         key = tuple(parts)
-        if (len(parts) != 2 or not MODEL_ID.fullmatch(parts[0]) or parts[1] not in EFFORTS
+        if (len(parts) != 2 or not MODEL_ID.fullmatch(parts[0]) or parts[1] not in DEGRADATION_EFFORTS
                 or key in scores or row["strong_count"] != 1):
             raise ValueError("Invalid or duplicate degradation configuration")
         value = "".join(row["texts"]).strip()
@@ -520,7 +190,7 @@ def degradation_snapshot(html: str) -> dict[str, Any]:
 
 def validate_degradation_snapshot(value: Any) -> bool:
     try:
-        if (set(value) != {"benchmark_kind", "source_url", "source_started_at", "source_updated_at", "configuration_count", "points"}
+        if (set(value) - {"preview"} != {"benchmark_kind", "source_url", "source_started_at", "source_updated_at", "configuration_count", "points"}
                 or value["benchmark_kind"] != DEGRADATION_KIND
                 or value["source_url"] != SOURCE_URL + "#stationmaster-round"
                 or source_time(value["source_updated_at"]) < source_time(value["source_started_at"])):
@@ -528,11 +198,21 @@ def validate_degradation_snapshot(value: Any) -> bool:
         points, count = value["points"], value["configuration_count"]
         if not isinstance(points, list) or type(count) is not int or not 0 < count == len(points) <= 9999:
             return False
+        preview_points = []
+        if "preview" in value:
+            preview = value["preview"]
+            preview_points = preview["points"]
+            if (set(preview) != {"points", "observed_at"} or not isinstance(preview_points, list)
+                    or not 0 < len(preview_points) <= len(DEGRADATION_EFFORTS)
+                    or any(p["model"] != ASTRA_63 for p in preview_points)
+                    or any(p["model"] == ASTRA_63 for p in points)
+                    or source_time(preview["observed_at"]) < source_time(value["source_updated_at"])):
+                return False
         seen = set()
-        for point in points:
+        for point in points + preview_points:
             key = point["model"], point["effort"]
             if (set(point) != {"model", "effort", "score"} or not MODEL_ID.fullmatch(key[0])
-                    or key[1] not in EFFORTS or key in seen):
+                    or key[1] not in DEGRADATION_EFFORTS or key in seen):
                 return False
             seen.add(key)
             if point["score"] is not None:
@@ -545,13 +225,73 @@ def validate_degradation_snapshot(value: Any) -> bool:
         return False
 
 
-def fetch_degradation(url: str) -> dict[str, Any]:
-    request = Request(url, headers={"User-Agent": "Codex-Usage-Dashboard/1.0", "Accept": "text/html"})
+def astra_preview(payload: dict[str, Any], published: dict[str, Any]) -> dict[str, Any] | None:
+    """Read only the newer, provisional Astra row. The published board remains authoritative."""
+    if not isinstance(payload, dict) or type(payload.get("schema")) is not int or payload["schema"] != 1:
+        return None
+    round_id = payload.get("round_id")
+    if not isinstance(round_id, str):
+        return None
+    match = re.fullmatch(r"codex-four-repeat-oauth-([0-9]{8})", round_id)
+    if not match:
+        return None
+    round_day = datetime.strptime(match[1], "%Y%m%d").date()
+    beijing = timezone(timedelta(hours=8))
+    published_day = source_time(published["source_started_at"]).astimezone(beijing).date()
+    observed = source_time(payload.get("observed_at"))
+    if (round_day <= published_day or observed.astimezone(beijing).date() < round_day
+            or observed < source_time(published["source_updated_at"]) or observed.timestamp() > time.time() + 15):
+        return None
+    rows, total = payload.get("rows"), payload.get("total")
+    if (not isinstance(rows, list) or type(total) is not int or not 4 <= total <= 512
+            or total % 4 or len(rows) > total // 4):
+        return None
+    scores = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("model") != ASTRA_63:
+            continue
+        effort, grades = row.get("effort"), row.get("grades")
+        if (effort not in DEGRADATION_EFFORTS or effort in scores
+                or not isinstance(grades, dict) or not grades or grades.keys() - LIVE_GRADES.keys()):
+            return None
+        for task, grade in grades.items():
+            maximum, _ = LIVE_GRADES[task]
+            if finite_number(grade) is None or not 0 <= grade <= maximum or (task == "candy" and grade not in (0, 1)):
+                return None
+        scores[effort] = None
+        if len(grades) == len(LIVE_GRADES):
+            scores[effort] = sum(weight * grades[task] / maximum
+                                 for task, (maximum, weight) in LIVE_GRADES.items())
+    if not scores:
+        return None
+    return {"observed_at": observed.isoformat(),
+            "points": [{"model": ASTRA_63, "effort": effort, "score": scores[effort]}
+                       for effort in reversed(DEGRADATION_EFFORTS) if effort in scores]}
+
+
+def fetch_bytes(url: str, accept: str, limit: int) -> bytes:
+    request = Request(url, headers={"User-Agent": "Codex-Usage-Dashboard/1.0", "Accept": accept})
     with urlopen(request, timeout=REQUEST_TIMEOUT, context=ssl_context()) as response:
-        raw = response.read(MAX_RESPONSE_BYTES + 1)
-    if len(raw) > MAX_RESPONSE_BYTES:
-        raise ValueError("Radar page exceeds the size limit")
-    return degradation_snapshot(raw.decode("utf-8"))
+        raw = response.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("Radar response exceeds the size limit")
+    return raw
+
+
+def fetch_degradation(url: str) -> dict[str, Any]:
+    html = fetch_bytes(url, "text/html", MAX_RESPONSE_BYTES).decode("utf-8")
+    published = degradation_snapshot(html)
+    if (f'data-iq-results-url="{LIVE_RESULTS_PATH}"' in html
+            and not any(p["model"] == ASTRA_63 for p in published["points"])):
+        try:
+            raw = fetch_bytes(SOURCE_URL.rstrip("/") + LIVE_RESULTS_PATH, "application/json", MAX_LIVE_BYTES)
+            preview = astra_preview(json.loads(raw), published)
+            if preview is not None:
+                published["preview"] = preview
+        except (OSError, ValueError, TypeError, OverflowError, http.client.HTTPException, RecursionError):
+            # A failed optional feed must never block a valid published round.
+            pass
+    return published
 
 
 def transient_request_error(error: Exception) -> bool:
@@ -560,71 +300,6 @@ def transient_request_error(error: Exception) -> bool:
     if isinstance(error, URLError):
         return not isinstance(error.reason, ssl.SSLError) and isinstance(error.reason, (OSError, TimeoutError))
     return isinstance(error, (TimeoutError, ConnectionError)) and not isinstance(error, ssl.SSLError)
-
-
-def validate_snapshot(snapshot: Any, *, legacy: bool = False) -> bool:
-    try:
-        if snapshot.get("benchmark_kind") == BENCH_VERSION:
-            json.dumps(snapshot, allow_nan=False)
-            return snapshot == bench_snapshot(snapshot["binding"], snapshot["summaries"])
-        source_time(snapshot["source_updated_at"])
-        views = {"comprehensive": {"points": snapshot["points"]}} if legacy else snapshot["views"]
-        if not isinstance(views, dict) or (not legacy and set(views) != {"comprehensive", "software", "visual"}):
-            return False
-        count = 0
-        for view in views.values():
-            points = view["points"]
-            if not isinstance(points, list) or len(points) > len(MODEL_NAMES) * len(EFFORTS):
-                return False
-            count += len(points)
-            seen = set()
-            for point in points:
-                key = (point["model"], point["effort"])
-                if key[0] not in MODEL_NAMES or key[1] not in MODEL_EFFORTS[key[0]] or key in seen:
-                    return False
-                seen.add(key)
-                iq = finite_number(point.get("iq"))
-                if iq is None or not 0 <= iq <= 150:
-                    return False
-                for field in ("average_price_usd", "average_minutes", "combined_cost_index"):
-                    # Null is a supported missing measurement; an absent field
-                    # is a malformed cache and cannot be normalized safely.
-                    if field not in point:
-                        return False
-                    value = point.get(field)
-                    if value is not None:
-                        number = finite_number(value)
-                        if number is None or number < 0 or (field == "combined_cost_index" and number > 100.000001):
-                            return False
-        if legacy:
-            return count > 0
-        if snapshot["points"] != views["comprehensive"]["points"]:
-            return False
-        samples = snapshot["samples"]
-        if not isinstance(samples, list) or not 0 < len(samples) <= len(MODEL_NAMES) * len(EFFORTS):
-            return False
-        identities = set()
-        for row in samples:
-            key = (row["model"], row["effort"])
-            if key[0] not in MODEL_NAMES or key[1] not in MODEL_EFFORTS[key[0]] or key in identities:
-                return False
-            identities.add(key)
-            for field in ("software_samples", "visual_samples"):
-                value = finite_number(row.get(field))
-                if value is None or value < 0:
-                    return False
-        for view in views.values():
-            source_time(view["source_updated_at"])
-            if any((point["model"], point["effort"]) not in identities for point in view["points"]):
-                return False
-        json.dumps(snapshot, allow_nan=False)
-        return True
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return False
-
-
-def atomic_write(path: Path, state: dict[str, Any]) -> None:
-    atomic_write_json(path, state)
 
 
 class RadarService:
@@ -655,7 +330,7 @@ class RadarService:
             # correctly rejects them. Reject corrupt metadata here as well, so
             # retaining a failed attempt cannot crash the background worker.
             json.dumps(state, allow_nan=False)
-            if isinstance(state, dict) and state.get("schema_version") in (1, 2, 3, 4, 5, 6, 7, CACHE_VERSION):
+            if isinstance(state, dict) and state.get("schema_version") in range(1, CACHE_VERSION + 1):
                 snapshot = state.get("snapshot")
                 if snapshot is not None and (not isinstance(snapshot, dict)
                                              or snapshot.get("benchmark_kind") != DEGRADATION_KIND):
@@ -677,7 +352,7 @@ class RadarService:
                         self._state.pop("fetched_at_epoch", None)
         except (OSError, ValueError):
             pass
-        if self._state.get("schema_version") in (1, 2, 3, 4, 5, 6, 7):
+        if self._state.get("schema_version") in range(1, CACHE_VERSION):
             self._state["failures"] = 0
             self._state["next_attempt_at_epoch"] = now
             self._state["last_error"] = "Updating the Radar snapshot to the current model catalog and benchmark rules."
@@ -726,6 +401,14 @@ class RadarService:
                 prior_data = previous.get("snapshot")
                 if prior_data and source_time(data["source_updated_at"]) < source_time(prior_data["source_updated_at"]):
                     raise ValueError("Radar page is older than the last successful snapshot")
+                # A transient failure of the extra feed must not erase a newer preview.
+                if (prior_data and "preview" in prior_data
+                        and prior_data["source_updated_at"] == data["source_updated_at"]
+                        and not any(p["model"] == ASTRA_63 for p in data["points"])):
+                    prior_preview = prior_data["preview"]
+                    if ("preview" not in data or source_time(data["preview"]["observed_at"])
+                            < source_time(prior_preview["observed_at"])):
+                        data = {**data, "preview": prior_preview}
                 finished = self._clock()
                 state = {"snapshot": data, "fetched_at_epoch": finished,
                          "failures": 0, "next_attempt_at_epoch": finished + REFRESH_SECONDS}
@@ -739,7 +422,7 @@ class RadarService:
             state.update(schema_version=CACHE_VERSION, last_attempt_at_epoch=now)
             state.pop("cache_warning", None)
             try:
-                atomic_write(self.cache_path, state)
+                atomic_write_json(self.cache_path, state)
             except OSError:
                 state["cache_warning"] = "Could not save the Radar cache to disk."
             with self._lock:

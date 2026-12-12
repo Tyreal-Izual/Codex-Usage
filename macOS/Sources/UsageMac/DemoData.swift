@@ -57,8 +57,9 @@ enum DemoData {
                          "granted_at": .number(now - 30 * 86_400), "expires_at": .number(now - 86_400)])
             ])
         ])
-        let points = ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra"].flatMap { model in
-            ["low", "medium", "high", "xhigh", "max", "ultra"].enumerated().map { index, effort in
+        let points = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol"].flatMap { model in
+            let efforts = ["low", "medium", "high", "xhigh", "max", "ultra"] + (model == "gpt-6.3-astra" ? ["persistent"] : [])
+            return efforts.enumerated().map { index, effort in
                 JSONValue.object(["model": .string(model), "effort": .string(effort), "score": .number(90 + Double(index) * 6.4)])
             }
         }

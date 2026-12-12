@@ -20,6 +20,7 @@ enum DashboardTheme {
 
     static func radarColor(_ model: String) -> Color {
         switch model {
+        case "gpt-6.3-astra": return color(0x2dd4bf)
         case "gpt-6.2-astra": return color(0xfb7185)
         case "gpt-6.2-sol": return color(0x4ade80)
         case "gpt-6-astra": return color(0xf97316)

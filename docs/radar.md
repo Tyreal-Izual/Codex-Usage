@@ -13,9 +13,12 @@ It is enabled by default and can be paused in Settings.
 - Cards use two decimals and a fixed **score / 150** bar, with gaps at 50 and 100.
   A colored top edge becomes a full outline on hover. Zero is `0.00`; an unscored
   configuration is `—`. Old IQ/RadarBench snapshots are not valid fallback data.
-- The native grid has six equal columns: ultra → max → xhigh → high → medium → low.
-  Luna has no ultra cell. Unsupported cells stay empty; narrow windows scroll all
-  rows horizontally together. Cost, duration and history charts are omitted.
+- Until the published board includes GPT-6.3 Astra, the app can show a newer round from the
+  [live feed](https://codexradar.com/api/iq-progress/results). This row is marked **Provisional**
+  with its observation time. The [site’s scoring rules](https://codexradar.com/assets/iq-live-results-contract.mjs)
+  require all four grades for a total. Missing grades display as `—`. The published row supersedes the preview.
+- When present, `persistent` appears before ultra → max → xhigh → high → medium → low.
+  Earlier boards keep six columns. Unsupported cells stay empty and narrow windows scroll all rows together.
 - Local sync time and the source test period are separate. The latter is converted
   from Beijing time to the Mac's timezone; syncing does not imply a new test round.
 
@@ -23,10 +26,11 @@ It is enabled by default and can be paused in Settings.
 
 The worker requests the homepage every four hours while the app and source are
 running. Ordinary App refresh only reads the snapshot. Each fetch has a 20-second
-socket timeout and a 4 MiB limit. Transient errors (including HTTP 502/503/504) get
+socket timeout. The homepage is capped at 4 MiB and the provisional feed at 16 KiB. Transient errors (including HTTP 502/503/504) get
 at most two extra attempts after 1 and 3 seconds; certificate/parse errors do not.
 
-Failed cycles retain the last valid snapshot and retry after 15, 30, 60, 120, then
+If the live feed fails while the published round stays the same, the last preview keeps its original timestamp.
+Failed homepage cycles retain the last valid snapshot and retry after 15, 30, 60, 120, then
 240 minutes. Invalid, incomplete or older panels cannot replace the cache. Pause/quit
 interrupts retry waits; sleep/offline time may delay work. Source HTML changes may
 require an adapter update.

@@ -3,12 +3,18 @@ import SwiftUI
 struct RadarView: View {
     let snapshot: JSONValue
     let language: Language
-    private var points: [JSONValue] { snapshot["data"]["points"].items }
-    private var models: [String] { points.reduce(into: []) { if !$0.contains($1["model"].text) { $0.append($1["model"].text) } } }
-    private let efforts = ["ultra", "max", "xhigh", "high", "medium", "low"]
-    private let columns = Array(repeating: GridItem(.flexible(minimum: 105), spacing: 10), count: 6)
     var body: some View {
-        Panel(title: language.text("Degradation radar", "降智雷达"), subtitle: language.text("Published total scores · out of 150 · sync every 4 hours", "官网总分 · 满分 150 · 每 4 小时同步")) {
+        let preview = snapshot["data"]["preview"]
+        let points = preview["points"].items + snapshot["data"]["points"].items
+        let families = Dictionary(grouping: points) { $0["model"].text }
+        let models = points.reduce(into: [String]()) { names, point in
+            let name = point["model"].text
+            if !names.contains(name) { names.append(name) }
+        }
+        let hasPersistent = points.contains { $0["effort"].text == "persistent" }
+        let efforts = (hasPersistent ? ["persistent"] : []) + ["ultra", "max", "xhigh", "high", "medium", "low"]
+        let columns = Array(repeating: GridItem(.flexible(minimum: 105), spacing: 10), count: efforts.count)
+        Panel(title: language.text("Degradation radar", "降智雷达"), subtitle: language.text("Scores out of 150 · sync every 4 hours", "满分 150 · 每 4 小时同步")) {
             if snapshot["stale"].flag == true {
                 Notice(text: language.text("Showing the last successful snapshot. A retry is scheduled.", "正在显示上次成功的快照，稍后会自动重试。"))
             }
@@ -24,9 +30,15 @@ struct RadarView: View {
                 ScrollView(.horizontal) {
                     VStack(alignment: .leading, spacing: 16) {
                         ForEach(models, id: \.self) { model in
-                            let family = points.filter { $0["model"].text == model }
+                            let family = families[model] ?? []
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(model).font(.subheadline.weight(.bold))
+                                HStack(spacing: 10) {
+                                    Text(model).font(.subheadline.weight(.bold))
+                                    if preview["points"].items.first?["model"].text == model {
+                                        Text(language.text("Provisional · ", "预评 · ") + localDate(preview["observed_at"], language: language))
+                                            .font(.caption).foregroundStyle(DashboardTheme.muted)
+                                    }
+                                }
                                 LazyVGrid(columns: columns, spacing: 10) {
                                     ForEach(efforts, id: \.self) { effort in
                                         if let point = family.first(where: { $0["effort"].text == effort }) {
@@ -39,7 +51,7 @@ struct RadarView: View {
                             }
                         }
                     }
-                    .containerRelativeFrame(.horizontal) { width, _ in max(width, 680) }
+                    .containerRelativeFrame(.horizontal) { width, _ in max(width, CGFloat(efforts.count * 115 - 10)) }
                     .padding(.bottom, 4)
                 }
             }
@@ -47,7 +59,7 @@ struct RadarView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(language.text("Synced: ", "同步于：") + localDate(snapshot["fetched_at"], language: language))
-                    Text(language.text("Test period: ", "测试时段：") + localDate(snapshot["data"]["source_started_at"], language: language) + " – " + localDate(snapshot["data"]["source_updated_at"], language: language))
+                    Text(language.text("Published round: ", "正式榜测试时段：") + localDate(snapshot["data"]["source_started_at"], language: language) + " – " + localDate(snapshot["data"]["source_updated_at"], language: language))
                     Text(language.text("Next check: ", "下次检查：") + localDate(snapshot["next_attempt_at"], language: language))
                 }.font(.caption).foregroundStyle(DashboardTheme.muted)
                 Spacer()
