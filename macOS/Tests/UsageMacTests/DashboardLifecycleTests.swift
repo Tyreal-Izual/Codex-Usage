@@ -292,14 +292,23 @@ final class DashboardLifecycleTests: XCTestCase {
     func testBusyCollectorCanBeReconnectedWithoutWaitingForTimeout() async throws {
         let fixture = ModelFixture()
         defer { fixture.close() }
-        fixture.client.heldReports = ["local-usage"]
         await fixture.model.start()
-        let pending = await eventually { fixture.client.held.count == 1 }
-        XCTAssertTrue(pending)
+        let loaded = await eventually { fixture.model.canRefresh }
+        XCTAssertTrue(loaded)
+
+        // Check the initial state in the same main-actor turn as refresh.
+        // Waiting for the fake client can take longer than the reconnect delay.
+        fixture.client.heldReports = ["local-usage"]
+        fixture.model.refresh(reports: [.local])
+        XCTAssertTrue(fixture.model.pending.contains(.local))
         XCTAssertFalse(fixture.model.canRefresh)
         XCTAssertFalse(fixture.model.offersReconnect)
+
+        let pending = await eventually { fixture.client.held.count == 1 }
+        XCTAssertTrue(pending)
         let slow = await eventually { fixture.model.offersReconnect }
         XCTAssertTrue(slow)
+        XCTAssertFalse(fixture.model.canRefresh)
         fixture.client.heldReports = []
         await fixture.model.reconnect()
         let ready = await eventually { fixture.model.canRefresh }
