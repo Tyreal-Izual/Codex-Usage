@@ -28,7 +28,7 @@ from dashboard_assets import asset_text
 from usage_common import atomic_write_json, cache_directory, ssl_context
 
 SOURCE_URL = "https://codexradar.com/"
-CACHE_VERSION = 9
+CACHE_VERSION = 10
 REFRESH_SECONDS = 4 * 60 * 60
 RETRY_SECONDS = 15 * 60
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -38,6 +38,8 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
 
 
 DEGRADATION_KIND = "codex-four-task-degradation-150"
+FIVE_TASK_KIND = "codex-five-task-degradation-150"
+SUPPORTED_KINDS = (DEGRADATION_KIND, FIVE_TASK_KIND)
 DEGRADATION_EFFORTS = (*EFFORTS, "persistent")
 ASTRA_63 = "gpt-6.3-astra"
 LIVE_RESULTS_PATH = "/api/iq-progress/results"
@@ -85,7 +87,7 @@ class DegradationPage(HTMLParser):
         self.rows = []
         self.period = []
         self.meta = []
-        self.caption = []
+        self.captions = []
         self.roots = self.panels = 0
 
     def handle_starttag(self, tag, attrs):
@@ -95,7 +97,11 @@ class DegradationPage(HTMLParser):
         if tag == "section" and attributes.get("id") == "stationmaster-round" and "data-intelligence-ui" in attributes:
             self.roots += 1
             frame["root"] = True
-        if frame.get("root"):
+        # The total panel includes historical scores under a disclosure.
+        # Ignore that whole subtree, including its headings and timestamps.
+        if frame.get("panel") and tag == "details":
+            frame["history"] = True
+        if frame.get("root") and not frame.get("history"):
             classes = attributes.get("class", "").split()
             if "cir-test-time" in classes:
                 frame["text"] = self.period
@@ -111,7 +117,8 @@ class DegradationPage(HTMLParser):
                 frame["panel"] = False
             if frame.get("panel"):
                 if tag == "caption":
-                    frame["text"] = self.caption
+                    frame["text"] = []
+                    self.captions.append(frame["text"])
                 if tag == "button" and "data-cir-setting" in attributes:
                     if frame.get("row") is not None:
                         raise ValueError("Nested Radar score button")
@@ -146,19 +153,29 @@ def degradation_snapshot(html: str) -> dict[str, Any]:
     parser.close()
     if parser.stack or parser.roots != 1 or parser.panels != 1:
         raise ValueError("Missing, duplicate or truncated degradation score panel")
-    heading = re.compile(r"\s*4\s*个分项\s*·\s*([0-9]{1,4})\s*档\s*·\s*总分\s*150\s*")
-    headings = [m for block in parser.meta if (m := heading.fullmatch("".join(block)))]
-    if len(headings) != 1:
+    headings = {
+        DEGRADATION_KIND: r"4\s*个分项\s*·\s*([0-9]{1,4})\s*档\s*·\s*总分\s*150",
+        FIVE_TASK_KIND: (r"五题正式榜\s*·\s*([0-9]{1,4})\s*档\s*·\s*"
+                         r"已判\s*([0-9]+)\s*/\s*([0-9]+)\s*·\s*满分\s*150"),
+    }
+    matches = [(kind, match) for block in parser.meta for kind, pattern in headings.items()
+               if (match := re.fullmatch(pattern, "".join(block).strip()))]
+    if len(matches) != 1:
         raise ValueError("Degradation task set or score scale changed")
-    if not re.search(r"总分\s*/\s*150", "".join(parser.caption)):
+    kind, heading = matches[0]
+    count = int(heading[1])
+    if kind == FIVE_TASK_KIND and (int(heading[2]), int(heading[3])) != (count * 5, count * 5):
+        raise ValueError("Incomplete five-task grading")
+    caption = r"五题总分" if kind == FIVE_TASK_KIND else r"总分"
+    if len(parser.captions) != 1 or not re.match(caption + r"\s*/\s*150(?![\d.])", "".join(parser.captions[0]).strip()):
         raise ValueError("Degradation total-score scale is missing")
-    count = int(headings[0][1])
     if not count or len(parser.rows) != count:
         raise ValueError("Incomplete degradation model catalog")
     period = " ".join("".join(parser.period).split())
     day = r"(\d{4}-\d{2}-\d{2})"
     clock = r"(\d{2}:\d{2}(?::\d{2})?)"
-    match = re.fullmatch(rf"本轮测试[：:]\s*{day}\s+{clock}\s*[–—-]\s*(?:{day}\s+)?{clock}\s*[（(]北京时间[）)]", period)
+    prefix = r"五题作答区间\s*·" if kind == FIVE_TASK_KIND else r"本轮测试[：:]"
+    match = re.fullmatch(rf"{prefix}\s*{day}\s+{clock}\s*[–—-]\s*(?:{day}\s+)?{clock}\s*[（(]北京时间[）)]", period)
     if not match:
         raise ValueError("Degradation test period is missing or unsupported")
     start = source_time(f"{match[1]}T{match[2]}+08:00")
@@ -182,7 +199,7 @@ def degradation_snapshot(html: str) -> dict[str, Any]:
             if not math.isfinite(score) or not 0 <= score <= 150:
                 raise ValueError("Degradation score outside 0–150")
         scores[key] = score
-    return {"benchmark_kind": DEGRADATION_KIND, "source_url": SOURCE_URL + "#stationmaster-round",
+    return {"benchmark_kind": kind, "source_url": SOURCE_URL + "#stationmaster-round",
             "source_started_at": start.isoformat(), "source_updated_at": end.isoformat(),
             "configuration_count": count,
             "points": [{"model": m, "effort": e, "score": score} for (m, e), score in scores.items()]}
@@ -191,7 +208,7 @@ def degradation_snapshot(html: str) -> dict[str, Any]:
 def validate_degradation_snapshot(value: Any) -> bool:
     try:
         if (set(value) - {"preview"} != {"benchmark_kind", "source_url", "source_started_at", "source_updated_at", "configuration_count", "points"}
-                or value["benchmark_kind"] != DEGRADATION_KIND
+                or value["benchmark_kind"] not in SUPPORTED_KINDS
                 or value["source_url"] != SOURCE_URL + "#stationmaster-round"
                 or source_time(value["source_updated_at"]) < source_time(value["source_started_at"])):
             return False
@@ -202,7 +219,8 @@ def validate_degradation_snapshot(value: Any) -> bool:
         if "preview" in value:
             preview = value["preview"]
             preview_points = preview["points"]
-            if (set(preview) != {"points", "observed_at"} or not isinstance(preview_points, list)
+            if (value["benchmark_kind"] != DEGRADATION_KIND or set(preview) != {"points", "observed_at"}
+                    or not isinstance(preview_points, list)
                     or not 0 < len(preview_points) <= len(DEGRADATION_EFFORTS)
                     or any(p["model"] != ASTRA_63 for p in preview_points)
                     or any(p["model"] == ASTRA_63 for p in points)
@@ -281,7 +299,8 @@ def fetch_bytes(url: str, accept: str, limit: int) -> bytes:
 def fetch_degradation(url: str) -> dict[str, Any]:
     html = fetch_bytes(url, "text/html", MAX_RESPONSE_BYTES).decode("utf-8")
     published = degradation_snapshot(html)
-    if (f'data-iq-results-url="{LIVE_RESULTS_PATH}"' in html
+    if (published["benchmark_kind"] == DEGRADATION_KIND
+            and f'data-iq-results-url="{LIVE_RESULTS_PATH}"' in html
             and not any(p["model"] == ASTRA_63 for p in published["points"])):
         try:
             raw = fetch_bytes(SOURCE_URL.rstrip("/") + LIVE_RESULTS_PATH, "application/json", MAX_LIVE_BYTES)
@@ -333,7 +352,7 @@ class RadarService:
             if isinstance(state, dict) and state.get("schema_version") in range(1, CACHE_VERSION + 1):
                 snapshot = state.get("snapshot")
                 if snapshot is not None and (not isinstance(snapshot, dict)
-                                             or snapshot.get("benchmark_kind") != DEGRADATION_KIND):
+                                             or snapshot.get("benchmark_kind") not in SUPPORTED_KINDS):
                     # Earlier IQ and RadarBench results cannot be relabelled as degradation scores.
                     for field in ("snapshot", "fetched_at_epoch", "legacy_snapshot"):
                         state.pop(field, None)
@@ -402,7 +421,7 @@ class RadarService:
                 if prior_data and source_time(data["source_updated_at"]) < source_time(prior_data["source_updated_at"]):
                     raise ValueError("Radar page is older than the last successful snapshot")
                 # A transient failure of the extra feed must not erase a newer preview.
-                if (prior_data and "preview" in prior_data
+                if (prior_data and "preview" in prior_data and data["benchmark_kind"] == DEGRADATION_KIND
                         and prior_data["source_updated_at"] == data["source_updated_at"]
                         and not any(p["model"] == ASTRA_63 for p in data["points"])):
                     prior_preview = prior_data["preview"]

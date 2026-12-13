@@ -30,6 +30,23 @@ def degradation_html(score=107.3, *, expanded=False):
             '<script>var ignored = 123;</script></section></body></html>')
 
 
+def five_task_html():
+    return (
+        '<section id="stationmaster-round" data-intelligence-ui>'
+        '<p class="cir-meta">五题正式榜 · 2 档 · 已判 10/10 · 满分 150</p>'
+        '<p class="cir-test-time">五题作答区间 · 2026-12-13 10:35:11–2026-12-13 12:39:50（北京时间）</p>'
+        '<div data-iq-results-url="/api/iq-progress/results"></div>'
+        '<p class="cir-meta">分项与总分</p><div data-cir-panel="total">'
+        '<table><caption>五题总分 /150 · 费用（刀）</caption><tr><td>'
+        '<button data-cir-setting="gpt-6.3-astra:persistent"><strong>138.93</strong></button>'
+        '<button data-cir-setting="gpt-6.2-sol:ultra"><strong>100.00</strong></button>'
+        '</td></tr></table><details class="cir-method"><summary>查看历史四题榜</summary>'
+        '<table><caption>总分 /150</caption><tr><td>'
+        '<button data-cir-setting="gpt-6.2-sol:ultra"><strong>143.33</strong></button>'
+        '</td></tr></table></details></div></section>'
+    )
+
+
 def degradation_fixture():
     return radar.degradation_snapshot(degradation_html())
 
@@ -84,6 +101,27 @@ class DegradationTest(unittest.TestCase):
             final = service.snapshot()["data"]
             self.assertEqual(final["points"][-1]["score"], 0)
             self.assertNotIn("preview", final)
+
+    def test_five_task_board_excludes_historical_scores_and_four_task_feed(self):
+        snapshot = radar.degradation_snapshot(five_task_html())
+        self.assertTrue(radar.validate_degradation_snapshot(snapshot))
+        self.assertEqual(snapshot['benchmark_kind'], radar.FIVE_TASK_KIND)
+        self.assertEqual(snapshot['source_started_at'], '2026-12-13T02:35:11+00:00')
+        self.assertEqual(snapshot['source_updated_at'], '2026-12-13T04:39:50+00:00')
+        self.assertEqual([p['score'] for p in snapshot['points']], [138.93, 100])
+        html = five_task_html().replace("gpt-6.3-astra", "gpt-6.2-astra")
+        with patch.object(radar, 'fetch_bytes', return_value=html.encode()) as fetch:
+            result = radar.fetch_degradation(radar.SOURCE_URL)
+        fetch.assert_called_once()
+        self.assertNotIn("preview", result)
+
+    def test_five_task_board_requires_matching_scale_count_period_and_grading(self):
+        for old, new in (("10/10", "9/10"), ("10/10", "8/8"), ("2 档", "3 档"),
+                         ("满分 150", "满分 200"), ("五题总分 /150", "总分 /150"),
+                         ("五题作答区间 ·", "本轮测试："), ("五题正式榜", "六题正式榜"),
+                         ("gpt-6.2-sol:ultra", "gpt-6.3-astra:persistent")):
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                radar.degradation_snapshot(five_task_html().replace(old, new))
 
     def test_missing_and_zero_remain_distinct(self):
         for text, expected in (('—', None), ('0', 0), ('150.00', 150)):
@@ -309,6 +347,20 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(restarted.refresh_if_due())
         self.assertFalse(restarted.snapshot()['stale'])
 
+    def test_v9_backoff_is_cleared_and_new_board_survives_restart(self):
+        self.path.write_text(json.dumps({"schema_version": 9, "snapshot": degradation_fixture(),
+            "fetched_at_epoch": self.now - 36000, "next_attempt_at_epoch": self.now + 3600,
+            "failures": 5, "last_error": "old format"}))
+        board = radar.degradation_snapshot(five_task_html())
+        service = radar.RadarService(self.path, clock=lambda: self.now, fetcher=lambda _: board)
+        self.assertTrue(service.snapshot()["stale"])
+        self.assertTrue(service.refresh_if_due())
+        restarted = radar.RadarService(self.path, clock=lambda: self.now, fetcher=self.fetch)
+        self.assertFalse(restarted.refresh_if_due())
+        self.assertEqual(restarted.snapshot()["data"], board)
+        self.assertIsNone(restarted.snapshot()["last_error"])
+        self.assertFalse(restarted.snapshot()["stale"])
+
     def test_older_test_round_never_replaces_latest_snapshot(self):
         self.service.refresh_if_due()
         before = self.service.snapshot()['data']
@@ -487,13 +539,17 @@ class RadarRendererTest(unittest.TestCase):
         current = degradation_fixture()
         cases = [None, {'data': None, 'last_error': 'offline'},
                  {'data': old, 'last_error': 'upgrade pending'},
-                 {'data': current, 'stale': True, 'last_error': 'offline'}]
+                 {'data': current, 'stale': True, 'last_error': 'offline'},
+                 {'data': radar.degradation_snapshot(five_task_html())}]
         output = self.render_script('const cases='+json.dumps(cases)+';'+"""
           const document={activeElement:null};
           root={clientWidth:390,contains:()=>false,querySelector:()=>({addEventListener:()=>{}})};
           process.stdout.write(JSON.stringify(cases.map(p=>{payload=p; renderBench(); return root.innerHTML;})));
         """)
-        loading, failed, legacy, retained = json.loads(output)
+        loading, failed, legacy, retained, five = json.loads(output)
+        self.assertEqual(five.count('data-radar-card='), 2)
+        self.assertIn('138.93', five)
+        self.assertNotIn('143.33', five)
         self.assertIn('Fetching the first benchmark snapshot', loading)
         self.assertIn('Benchmark data is temporarily unavailable', failed)
         for html in (loading, failed, legacy):

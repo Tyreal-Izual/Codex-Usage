@@ -8,12 +8,13 @@ It is enabled by default and can be paused in Settings.
 
 ## Data and display
 
-- The adapter targets the four-task assessment (Qin Shi Huang, Pompeii, Pelican,
-  Candy). It reads published totals and checks the number of model/effort pairs against the page heading.
+- The five-task board adds 奶龙. The adapter reads published totals, verifies
+  the configuration and grading counts, and skips the historical four-task
+  table inside the disclosure. The cache distinguishes the two benchmarks.
 - Cards use two decimals and a fixed **score / 150** bar, with gaps at 50 and 100.
   A colored top edge becomes a full outline on hover. Zero is `0.00`; an unscored
   configuration is `—`. Old IQ/RadarBench snapshots are not valid fallback data.
-- Until the published board includes GPT-6.3 Astra, the app can show a newer round from the
+- Only on a standalone four-task board missing GPT-6.3 Astra can the app show a newer round from the
   [live feed](https://codexradar.com/api/iq-progress/results). This row is marked **Provisional**
   with its observation time. The [site’s scoring rules](https://codexradar.com/assets/iq-live-results-contract.mjs)
   require all four grades for a total. Missing grades display as `—`. The published row supersedes the preview.

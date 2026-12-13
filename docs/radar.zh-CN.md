@@ -7,9 +7,9 @@ Radar 读取[官网首页](https://codexradar.com/#stationmaster-round)的降智
 
 ## 数据与展示
 
-- 适配四分项评测（秦始皇、庞贝、鹈鹕、糖果），按官网标题公布的档数校验总分表的完整性。
+- 五题正式榜新增「奶龙」。采集器直接读取官网总分，核对档数和已判题数，跳过折叠的历史四题榜。旧版独立四题榜和新版五题榜使用不同的缓存标识。
 - 分数保留两位小数，进度条固定为**分数 ÷ 150**，在 50、100 处分隔；默认彩色顶边，悬停时整圈高亮。真实零分显示 `0.00`，未测显示 `—`；旧 IQ/RadarBench 缓存不能回退使用。
-- GPT-6.3 Astra 出现在正式榜前，应用会从官网的[当轮成绩](https://codexradar.com/api/iq-progress/results)读取较新批次的分项，标注「预评」和采样时间。四项齐全后按[站点计分规则](https://codexradar.com/assets/iq-live-results-contract.mjs)换算总分，缺项显示 `—`。正式榜收录后自动采用公布的总分。
+- 仅在旧版四题榜尚未收录 GPT-6.3 Astra 时，应用才会从官网的[当轮成绩](https://codexradar.com/api/iq-progress/results)读取较新批次的分项，标注「预评」和采样时间。四项齐全后按[站点计分规则](https://codexradar.com/assets/iq-live-results-contract.mjs)换算总分，缺项显示 `—`。五题正式榜只展示官网公布的总分。
 - 有 `persistent` 时显示七列，按 persistent → ultra → max → xhigh → high → medium → low 排列。旧榜仍显示六列。各模型共用列位置，缺少的档位留空。窄窗口可横向滚动。
 - 本地同步时间与官网测试时段分别显示，测试时段转换为 Mac 时区；同步成功不代表产生了新一轮评测。
 

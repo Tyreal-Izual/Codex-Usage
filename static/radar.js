@@ -63,7 +63,8 @@
         }).join('');
       }
       function renderBench() {
-        const data=payload?.data?.benchmark_kind==='codex-four-task-degradation-150'?payload.data:null, points=data?.points||[];
+        const supported=['codex-four-task-degradation-150','codex-five-task-degradation-150'];
+        const data=supported.includes(payload?.data?.benchmark_kind)?payload.data:null, points=data?.points||[];
         const key=JSON.stringify([payload,lang,localError,Math.round(root.clientWidth)]);
         if(signature===key) return;
         signature=key;
