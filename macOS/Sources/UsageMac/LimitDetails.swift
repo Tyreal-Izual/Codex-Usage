@@ -39,6 +39,18 @@ enum LimitFormatting {
         return timestamp(.number(collectedAt.timeIntervalSince1970 + seconds))
     }
 
+    static let fiveHours: TimeInterval = 5 * 3600
+    static let sevenDays: TimeInterval = 7 * 86400
+
+    /// The colored bar shows remaining quota, so the marker tracks remaining time.
+    static func timeLeftFraction(resetAt: Date?, now: Date, windowSeconds: TimeInterval) -> Double? {
+        guard let resetAt, windowSeconds.isFinite, windowSeconds > 0 else { return nil }
+        let remaining = resetAt.timeIntervalSince(now)
+        // Wait for the next reported reset instead of extrapolating a new window.
+        guard remaining > 0, remaining <= windowSeconds else { return nil }
+        return remaining / windowSeconds
+    }
+
     static func boolean(_ value: JSONValue, language: Language) -> String {
         guard let flag = value.flag else { return "—" }
         return flag ? language.text("true", "是") : language.text("false", "否")

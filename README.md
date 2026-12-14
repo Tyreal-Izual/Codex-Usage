@@ -23,6 +23,11 @@ space permits. Compact cards show reset countdowns, expandable service details a
 credit-expiry hints. Headers wrap as needed, and changed numbers briefly highlight.
 Select **Planned maintenance** in the Isambard panel to read the schedule in the app.
 
+**Reading the quota bars.** The colored bar shows remaining quota. The white line
+shows the fraction of time left until reset. If the bar extends past the line,
+you’re using quota more slowly than a steady pace. If it falls short, you’re using
+it faster. The line moves left every 30 seconds without extra network requests.
+
 - **Settings (`⌘,`)**: sources, English/Chinese, refresh interval and history rows.
 - **Back to limits**: align Codex limits with the top; startup does this once after
   loading. Later refreshes preserve your scroll position.

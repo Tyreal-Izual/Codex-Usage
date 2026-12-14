@@ -28,11 +28,13 @@ struct CodexLimits: View, Equatable {
                                used: windows.primary["used_percent"].number,
                                hint: language.text("Available before the primary limit is reached", "达到主额度上限前的剩余可用比例"),
                                resetAt: LimitFormatting.resetAt(windows.primary, collectedAt: collected),
+                               windowSeconds: windows.primary["limit_window_seconds"].number ?? LimitFormatting.fiveHours,
                                now: timeline.date, language: language, stackFooter: fillHeight)
                     LimitMeter(title: language.text("Weekly Window", "每周窗口"),
                                used: windows.weekly["used_percent"].number,
                                hint: language.text("Available before the weekly limit is reached", "达到每周额度上限前的剩余可用比例"),
                                resetAt: LimitFormatting.resetAt(windows.weekly, collectedAt: collected),
+                               windowSeconds: windows.weekly["limit_window_seconds"].number ?? LimitFormatting.sevenDays,
                                now: timeline.date, language: language, stackFooter: fillHeight)
                 }
                 if rate["rate_limit"]["limit_reached"].flag == true {
@@ -81,11 +83,13 @@ struct ClaudeLimits: View, Equatable {
                                used: rate["five_hour"]["used_percentage"].number,
                                hint: language.text("Available before the Claude 5-hour limit is reached", "达到 Claude 5 小时额度上限前的剩余可用比例"),
                                resetAt: LimitFormatting.resetAt(rate["five_hour"], collectedAt: nil),
+                               windowSeconds: LimitFormatting.fiveHours,
                                now: timeline.date, language: language, stackFooter: fillHeight)
                     LimitMeter(title: language.text("7-Day Window", "7 天窗口"),
                                used: rate["seven_day"]["used_percentage"].number,
                                hint: language.text("Available before the Claude weekly limit is reached", "达到 Claude 每周额度上限前的剩余可用比例"),
                                resetAt: LimitFormatting.resetAt(rate["seven_day"], collectedAt: nil),
+                               windowSeconds: LimitFormatting.sevenDays,
                                now: timeline.date, language: language, stackFooter: fillHeight)
                 }
                 if details.stale == true {

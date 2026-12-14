@@ -7,8 +7,8 @@ enum DemoData {
         {
           "online-usage": {"endpoints": {
             "rate_limit_status": {"ok": true, "data": {"plan_type": "Pro", "credits": {"balance": "120.0000000000", "has_credits": true}, "rate_limit": {"limit_reached": false,
-              "primary_window": {"used_percent": 28, "reset_after_seconds": 7200},
-              "secondary_window": {"used_percent": 46, "reset_after_seconds": 259200}}}},
+              "primary_window": {"used_percent": 28, "limit_window_seconds": 18000, "reset_after_seconds": 7200},
+              "secondary_window": {"used_percent": 46, "limit_window_seconds": 604800, "reset_after_seconds": 432000}}}},
             "profile": {"ok": true, "data": {"stats": {"lifetime_tokens": 12458000, "peak_daily_tokens": 850000, "most_used_reasoning_effort": "high"}}}
           }},
           "local-usage": {
@@ -41,8 +41,8 @@ enum DemoData {
         limits["stale_after_seconds"] = .number(900)
         limits["capture_method"] = .string("usage_command")
         limits["auth_status"] = .object(["checked": .bool(true), "logged_in": .bool(true)])
-        limits["five_hour"] = .object(["used_percentage": .number(18), "resets_at": .number(now + 10_740)])
-        limits["seven_day"] = .object(["used_percentage": .number(37), "resets_at": .number(now + 62_940)])
+        limits["five_hour"] = .object(["used_percentage": .number(18), "resets_at": .number(now + 12_420)])
+        limits["seven_day"] = .object(["used_percentage": .number(37), "resets_at": .number(now + 375_840)])
         claude["rate_limits"] = .object(limits)
         reports[.claude] = .object(claude)
         reports[.resets] = .object([

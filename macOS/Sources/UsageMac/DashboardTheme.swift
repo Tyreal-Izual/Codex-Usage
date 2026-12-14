@@ -61,6 +61,7 @@ struct DashboardProgressStyle: ProgressViewStyle {
     var color = DashboardTheme.accent
     var height: CGFloat = 8
     var divisions = 1
+    var markerFraction: Double? = nil
     func makeBody(configuration: Configuration) -> some View {
         GeometryReader { geometry in
             Capsule().fill(DashboardTheme.track)
@@ -75,6 +76,17 @@ struct DashboardProgressStyle: ProgressViewStyle {
                                 .frame(width: 1, height: height)
                                 .position(x: geometry.size.width * CGFloat(index) / CGFloat(divisions), y: height / 2)
                         }
+                    }
+                }
+                .overlay {
+                    if let markerFraction {
+                        let width = geometry.size.width
+                        let inset = min(1.25, width / 2)
+                        Capsule().fill(.white)
+                            .frame(width: 2.5, height: height + 8)
+                            .background(DashboardTheme.field, in: Capsule().inset(by: -1.25))
+                            .position(x: min(width - inset, max(inset, width * markerFraction)), y: height / 2)
+                            .accessibilityHidden(true)
                     }
                 }
         }.frame(height: height)

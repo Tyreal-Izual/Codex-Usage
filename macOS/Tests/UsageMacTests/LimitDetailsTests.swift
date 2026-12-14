@@ -2,6 +2,40 @@ import XCTest
 @testable import UsageMac
 
 final class LimitDetailsTests: XCTestCase {
+    func testPaceFollowsTimeLeftWithoutAnotherFetch() throws {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let window: JSONValue = .object(["reset_after_seconds": .integer(18_000)])
+        let reset = LimitFormatting.resetAt(window, collectedAt: start)
+        func fraction(after minutes: Double) throws -> Double {
+            try XCTUnwrap(LimitFormatting.timeLeftFraction(resetAt: reset,
+                now: start.addingTimeInterval(minutes * 60), windowSeconds: LimitFormatting.fiveHours))
+        }
+        XCTAssertEqual(try fraction(after: 0), 1)
+        XCTAssertEqual(try fraction(after: 93), 0.69, accuracy: 0.0001)
+        XCTAssertEqual(try fraction(after: 150), 0.5)
+    }
+
+    func testPaceUsesWeeklyAndCustomWindowDurations() throws {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let reset = now.addingTimeInterval(3 * 86400)
+        XCTAssertEqual(try XCTUnwrap(LimitFormatting.timeLeftFraction(resetAt: reset, now: now,
+            windowSeconds: LimitFormatting.sevenDays)), 3.0 / 7, accuracy: 0.0001)
+        XCTAssertEqual(LimitFormatting.timeLeftFraction(resetAt: now.addingTimeInterval(1800),
+            now: now, windowSeconds: 7200), 0.25)
+    }
+
+    func testPaceIsHiddenOutsideAnActiveWindow() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        for reset in [nil, now, now.addingTimeInterval(-1), now.addingTimeInterval(18_001)] {
+            XCTAssertNil(LimitFormatting.timeLeftFraction(resetAt: reset, now: now,
+                                                          windowSeconds: LimitFormatting.fiveHours))
+        }
+        for length in [0, -1, Double.nan, Double.infinity] {
+            XCTAssertNil(LimitFormatting.timeLeftFraction(resetAt: now.addingTimeInterval(60),
+                                                          now: now, windowSeconds: length))
+        }
+    }
+
     func testMenuShowsWeeklyOnlyAccountsForEitherPayloadShape() {
         let weekly: JSONValue = .object(["used_percent": .number(32)])
         for key in ["primary_window", "secondary_window"] {
