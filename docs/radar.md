@@ -26,7 +26,7 @@ It is enabled by default and can be paused in Settings.
 ## Refresh and cache
 
 The worker requests the homepage every four hours while the app and source are
-running. Ordinary App refresh only reads the snapshot. Each fetch has a 20-second
+running. Automatic app polls read the snapshot. Manual refresh fetches the homepage immediately or waits for an ongoing fetch. It never postpones the next scheduled check. Each fetch has a 20-second
 socket timeout. The homepage is capped at 4 MiB and the provisional feed at 16 KiB. Transient errors (including HTTP 502/503/504) get
 at most two extra attempts after 1 and 3 seconds; certificate/parse errors do not.
 

@@ -22,7 +22,7 @@ struct SettingsView: View {
                 Toggle("Claude Code", isOn: $model.claudeEnabled)
                 Toggle("Isambard", isOn: $model.isambardEnabled)
                 Toggle("Codex Radar", isOn: $model.radarEnabled)
-                Text(language.text("Radar syncs every 4 hours. Refresh reads the cached snapshot. Source choices are saved on this Mac.", "Radar 每 4 小时同步，刷新读取缓存快照。来源选择会保存在此 Mac 上。"))
+                Text(language.text("Radar syncs every 4 hours. Manual refresh checks all enabled sources immediately. Source choices are saved on this Mac.", "Radar 每 4 小时自动同步。手动刷新会立即检查所有已启用的来源。来源选择会保存在此 Mac 上。"))
                     .font(.caption).foregroundStyle(DashboardTheme.muted)
             }
             if (model.codexEnabled || model.claudeEnabled) && !model.demo {

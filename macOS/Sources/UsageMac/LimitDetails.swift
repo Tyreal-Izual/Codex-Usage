@@ -133,6 +133,21 @@ struct ClaudeLimitDetails {
         }
     }
 
+    func manualRefreshWarning(language: Language) -> String? {
+        switch rate["manual_refresh_error"].text {
+        case "unconfigured":
+            return language.text("To refresh Claude limits, configure a trusted project for /usage. Local history was refreshed.",
+                                 "已刷新本地历史。要手动更新 Claude 额度，请先为 /usage 配置可信项目。")
+        case "project_unavailable":
+            return language.text("The configured Claude project directory is unavailable. Check the /usage setup.",
+                                 "无法访问已配置的 Claude 项目目录，请检查 /usage 设置。")
+        case "capture_failed":
+            return language.text("Claude /usage could not update the limits. Check the CLI sign-in and connection.",
+                                 "Claude /usage 未能更新额度，请检查 CLI 登录状态和网络连接。")
+        default: return nil
+        }
+    }
+
     func facts(now: Date, language: Language) -> [PanelFact] {
         let snapshot = stale.map { $0 ? language.text("Stale", "已过期") : language.text("Fresh", "新鲜") }
             ?? language.text("Unknown", "未知")

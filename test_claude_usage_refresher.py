@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,73 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import claude_usage_refresher as refresher
+
+
+class DashboardRefreshTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.snapshot = self.root / "limits.json"
+        self.plist = self.root / "agent.plist"
+        for context in (patch.dict(os.environ, {"CLAUDE_USAGE_PROJECT_DIR": "",
+                                                 "CLAUDE_USAGE_SNAPSHOT": str(self.snapshot)}),
+                        patch.object(refresher, "launch_agent_path", return_value=self.plist),
+                        patch.object(refresher, "resolve_claude_binary", return_value=Path(sys.executable))):
+            context.start()
+            self.addCleanup(context.stop)
+
+    def agent(self, snapshot):
+        self.plist.write_bytes(plistlib.dumps({
+            "Label": refresher.LAUNCH_AGENT_LABEL,
+            "ProgramArguments": ["ignored", "--project-dir", str(self.root), "--snapshot", str(snapshot)],
+        }))
+
+    def test_only_explicit_or_matching_project_can_run_usage(self):
+        with patch.object(refresher, "run_once") as run:
+            self.assertEqual(refresher.refresh_for_dashboard(), "unconfigured")
+            self.agent(self.root / "other.json")
+            self.assertEqual(refresher.refresh_for_dashboard(), "unconfigured")
+            run.assert_not_called()
+            os.environ["CLAUDE_USAGE_PROJECT_DIR"] = str(self.root)
+            run.return_value = 1
+            self.assertEqual(refresher.refresh_for_dashboard(), "capture_failed")
+            self.assertEqual(run.call_args.kwargs["project"], self.root)
+
+    def test_manual_capture_ignores_freshness_without_changing_scheduler_state(self):
+        self.agent(self.snapshot)
+        self.snapshot.write_text('{"claude_version":"fixture"}')
+        state = refresher.refresh_state_path(self.snapshot)
+        state.write_text('{"last_exit_code":1,"consecutive_failures":5}')
+        previous = state.read_bytes()
+        locking = SimpleNamespace(LOCK_EX=2, LOCK_NB=4, LOCK_UN=8, flock=Mock())
+        process = Mock()
+        process.communicate.return_value = (b"Current session 41% used Resets 1pm", b"")
+        with (patch.object(refresher, "fcntl", locking),
+              patch.object(refresher, "resolve_expect_binary", return_value=Path(sys.executable)),
+              patch.object(refresher.subprocess, "Popen", return_value=process) as spawn):
+            self.assertIsNone(refresher.refresh_for_dashboard())
+        self.assertEqual(spawn.call_args.kwargs["cwd"], self.root)
+        self.assertEqual(json.loads(self.snapshot.read_text())["rate_limits"]["five_hour"]["used_percentage"], 41)
+        self.assertEqual(state.read_bytes(), previous)
+
+    def test_busy_capture_waits_for_snapshot_change(self):
+        self.agent(self.snapshot)
+        with (patch.object(refresher, "run_once", return_value=0) as run,
+              patch.object(refresher, "acquire_lock", return_value=None),
+              patch.object(refresher.time, "sleep", side_effect=lambda _: self.snapshot.write_text("{}"))):
+            self.assertIsNone(refresher.refresh_for_dashboard())
+        run.assert_called_once()
+        self.assertTrue(run.call_args.kwargs["force"])
+
+    def test_disappearing_snapshot_is_not_a_successful_capture(self):
+        self.agent(self.snapshot)
+        self.snapshot.write_text("{}")
+        def remove_snapshot(**kwargs):
+            self.snapshot.unlink()
+            return 0
+        with patch.object(refresher, "run_once", side_effect=remove_snapshot):
+            self.assertEqual(refresher.refresh_for_dashboard(), "capture_failed")
 
 
 class ResetAwareRefreshTest(unittest.TestCase):

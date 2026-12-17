@@ -5,7 +5,11 @@
 Local token history is read from `~/.claude/projects/**/*.jsonl` with no setup.
 See [data boundaries](development.md#data-boundaries) for aggregation rules.
 The 5-hour/7-day limits require a sanitized snapshot at `~/.claude/usage-dashboard.json`.
-App refresh reads that snapshot; it does not force an account refresh.
+Automatic polling reads the snapshot. Manual refresh also runs `/usage` when you
+have set `CLAUDE_USAGE_PROJECT_DIR` or installed the refresh agent for the same
+snapshot with a trusted project. Without that configuration, manual refresh
+rereads local history and the saved snapshot. A failed capture keeps the last
+available limits and their original timestamp.
 The 7-day window is the all-model total. Model-specific allowances (such as Fable)
 never overwrite or substitute for that total, even when it is missing.
 

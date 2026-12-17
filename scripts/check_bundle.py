@@ -105,6 +105,16 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         payload = '{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":2000000000}}}'
         run("--statusline", payload=payload)
         assert json.loads((claude / "usage-dashboard.json").read_text())["rate_limits"]["five_hour"]["used_percentage"] == 12
+        # No trusted project in this isolated home. Manual refresh must retain
+        # the last limits and return local history without launching a real CLI.
+        env["CLAUDE_BIN"] = "/usr/bin/false"
+        manual = json.loads(run("--sources", "claude", payload=(
+            '{"id":1,"action":"report","report":"claude-usage","force":true}\n'
+        )))["result"]["data"]
+        assert manual["rate_limits"]["manual_refresh_error"] == "unconfigured"
+        assert manual["rate_limits"]["five_hour"]["used_percentage"] == 12
+        assert manual["local_usage"]["token_totals"]["total_tokens"] == 17
+        del env["CLAUDE_BIN"]
         run("--statusline", "--uninstall")
         assert "statusLine" not in json.loads((claude / "settings.json").read_text())
         run("--refresh-claude", "--help")

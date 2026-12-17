@@ -361,6 +361,47 @@ class ServiceTest(unittest.TestCase):
         self.assertIsNone(restarted.snapshot()["last_error"])
         self.assertFalse(restarted.snapshot()["stale"])
 
+    def test_manual_refresh_preserves_the_next_scheduled_check(self):
+        self.assertTrue(self.service.refresh_if_due())
+        deadline = self.service.snapshot()["next_attempt_at"]
+        self.now += 60
+        self.assertTrue(self.service.refresh_if_due(force=True, wait_for_active=True))
+        self.assertEqual(self.service.snapshot()["next_attempt_at"], deadline)
+        self.assertEqual(len(self.calls), 2)
+        self.assertFalse(self.service.refresh_if_due())
+        self.now += radar.REFRESH_SECONDS - 60
+        self.assertTrue(self.service.refresh_if_due())
+        self.assertEqual(len(self.calls), 3)
+
+    def test_manual_refresh_joins_a_scheduled_fetch(self):
+        started, waiting, release = threading.Event(), threading.Event(), threading.Event()
+        original_lock = self.service._refresh_lock
+        def acquire(blocking):
+            if blocking:
+                waiting.set()
+            return original_lock.acquire(blocking=blocking)
+        self.service._refresh_lock = unittest.mock.Mock(acquire=acquire, release=original_lock.release)
+        def slow(url):
+            started.set()
+            release.wait(4)
+            return self.fetch(url)
+        self.service._fetcher = slow
+        auto = threading.Thread(target=self.service.refresh_if_due)
+        manual = threading.Thread(target=self.service.refresh_if_due, kwargs={"force": True, "wait_for_active": True})
+        auto.start()
+        try:
+            self.assertTrue(started.wait(2))
+            manual.start()
+            self.assertTrue(waiting.wait(2))
+        finally:
+            release.set()
+            auto.join(5)
+            if manual.ident is not None:
+                manual.join(5)
+        self.assertFalse(manual.is_alive())
+        self.assertTrue(self.service.snapshot()["available"])
+        self.assertEqual(len(self.calls), 1)
+
     def test_older_test_round_never_replaces_latest_snapshot(self):
         self.service.refresh_if_due()
         before = self.service.snapshot()['data']

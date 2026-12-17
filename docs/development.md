@@ -45,7 +45,9 @@ without an open window. Preferences live in UserDefaults. Request IDs, `days` an
   malformed replies close the session and fail pending requests. Intentional stop is silent.
 - **Isolation:** the helper admits one collection per report and has capacity for all
   ten report types. Duplicates are rejected before submission; late results can fill
-  the cache. Control/Radar reads bypass the pool; Radar has its own fetch worker.
+  the cache. Control requests and automatic Radar reads bypass the pool. A manual
+  Radar fetch has a reserved report slot and the normal report timeout. It can
+  join the independent Radar worker when a scheduled fetch is already running.
 - **Capture:** the optional Claude refresher drains stdout/stderr while the CLI runs,
   with bounded cleanup after timeout.
 
@@ -67,12 +69,17 @@ Finder does not inherit shell variables. To use a custom environment, launch
 `dist/Usage.app/Contents/MacOS/UsageMac` from that configured shell. Without saved
 preferences, local sources are auto-detected and Isambard/Radar are enabled.
 
-| Source | Cache / refresh |
+The app’s Refresh button, menu command and ⌘R bypass the caches below and
+request all enabled reports, including configured SSH hosts. Claude limits use
+the [configured /usage capture](claude-setup.md) before the snapshot is read.
+Unchanged transcript files still reuse parsed metadata.
+
+| Source | Automatic cache / refresh |
 | --- | --- |
 | Codex local | 5 seconds; unchanged transcripts reuse parsed metadata |
 | Codex online, Reset Credits, Admin API | 60 seconds |
 | Claude | 15 seconds; limits read the captured snapshot |
-| Isambard | 30 seconds over a five-minute disk cache; manual bypass at most once per 30 seconds |
+| Isambard | 30 seconds over a five-minute disk cache |
 | Radar | Independent four-hour worker; [retry and validation rules](radar.md) |
 
 Changing the refresh preference reschedules polling immediately; upstream cache expiry

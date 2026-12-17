@@ -92,6 +92,9 @@ struct ClaudeLimits: View, Equatable {
                                windowSeconds: LimitFormatting.sevenDays,
                                now: timeline.date, language: language, stackFooter: fillHeight)
                 }
+                if let warning = details.manualRefreshWarning(language: language) {
+                    Notice(text: warning)
+                }
                 if details.stale == true {
                     Notice(text: language.text("This snapshot is stale. Complete a Claude Code response or run the optional refresher.", "快照已过期。请完成一次 Claude Code 回复，或运行可选的后台刷新工具。"))
                 }

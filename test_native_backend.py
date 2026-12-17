@@ -34,6 +34,83 @@ class NativeBackendTest(unittest.TestCase):
         self.assertTrue(self.backend.handle({'action': 'radar'})['disabled'])
         self.radar.start.assert_not_called()
 
+    def test_manual_refresh_bypasses_every_source_cache_and_updates_poll_results(self):
+        self.backend.handle({"action": "configure", "sources": ["codex", "claude", "isambard"]})
+        with (patch.object(native.codex_usage, "admin_api_key", return_value="fixture"),
+              patch("claude_usage_refresher.refresh_for_dashboard", return_value=None) as capture,
+              patch.object(native.codex_usage, "collect_resets") as resets,
+              patch.object(native.codex_usage, "collect_local_usage") as local,
+              patch.object(native.codex_usage, "collect_online_usage") as online,
+              patch.object(native.codex_usage, "collect_api_usage") as api,
+              patch.object(claude_usage, "collect_usage") as claude,
+              patch.object(usage_reports.isambard_status, "collect_status") as status):
+            for report, collector in [("resets", resets), ("local-usage", local),
+                                      ("online-usage", online), ("api-usage", api),
+                                      ("isambard-status", status), ("claude-usage", claude)]:
+                collector.side_effect = [{"generation": n, "rate_limits": {}} for n in range(3)]
+                for force, expected in [(False, 0), (False, 0), (True, 1), (False, 1), (True, 2)]:
+                    result = self.backend.handle({"action": "report", "report": report, "force": force})
+                    self.assertEqual(result["data"]["generation"], expected, report)
+                    if report == "claude-usage":
+                        self.assertEqual(capture.call_count, expected)
+            self.assertEqual([c.kwargs["force_refresh"] for c in status.call_args_list], [False, True, True])
+
+    def test_manual_refresh_respects_disabled_sources_and_uses_last_claude_snapshot(self):
+        request = {"action": "report", "report": "claude-usage", "force": True}
+        with (patch("claude_usage_refresher.refresh_for_dashboard", return_value="capture_failed") as capture,
+              patch.object(claude_usage, "collect_usage", return_value={
+                  "rate_limits": {"captured_at_epoch": 123}, "local_usage": {"total": 12}})):
+            self.assertTrue(self.backend.handle(request)["data"]["disabled"])
+            capture.assert_not_called()
+            self.assertTrue(self.backend.handle({"action": "radar", "force": True})["disabled"])
+            self.radar.refresh_if_due.assert_not_called()
+            self.backend.handle({"action": "configure", "sources": ["claude"]})
+            result = self.backend.handle(request)["data"]
+            self.assertEqual(result["rate_limits"]["captured_at_epoch"], 123)
+            self.assertEqual(result["rate_limits"]["manual_refresh_error"], "capture_failed")
+            self.assertEqual(result["local_usage"]["total"], 12)
+
+    def test_manual_ssh_reports_keep_force_flag(self):
+        self.backend.handle({"action": "configure", "sources": ["claude", "codex"], "ssh_hosts": ["fixture"]})
+        for name, collector in (("host-usage", self.backend.host_usage),
+                                ("claude-host-usage", self.backend.claude_host_usage)):
+            with patch.object(collector, "collect", return_value={}) as collect:
+                for force in (True, False):
+                    self.backend.handle({"action": "report", "report": name, "force": force})
+                    self.assertEqual(collect.call_args.kwargs["force"], force)
+
+    def test_forced_radar_waits_for_new_snapshot_without_blocking_hello_or_cache_reads(self):
+        self.backend.handle({"action": "configure", "sources": ["radar"]})
+        incoming, outgoing = queue.Queue(), queue.Queue()
+        entered, release = threading.Event(), threading.Event()
+        self.radar.snapshot.return_value = {"generation": 1}
+        def slow(**kwargs):
+            entered.set()
+            release.wait(5)
+            self.radar.snapshot.return_value = {"generation": 2}
+        self.radar.refresh_if_due.side_effect = slow
+        reader = Mock(readline=lambda *args: incoming.get(timeout=5))
+        writer = Mock(write=lambda line: outgoing.put(json.loads(line)), flush=lambda: None)
+        worker = threading.Thread(target=native.serve, args=(self.backend, reader, writer))
+        worker.start()
+        try:
+            incoming.put('{"id":1,"action":"radar","force":true}\n')
+            self.assertTrue(entered.wait(2))
+            incoming.put('{"id":2,"action":"hello"}\n')
+            incoming.put('{"id":3,"action":"radar","force":false}\n')
+            incoming.put('{"id":4,"action":"radar","force":true}\n')
+            self.assertEqual(outgoing.get(timeout=2)["result"]["protocol"], 1)
+            self.assertEqual(outgoing.get(timeout=2)["result"]["generation"], 1)
+            self.assertFalse(outgoing.get(timeout=2)["ok"])
+            release.set()
+            self.assertEqual(outgoing.get(timeout=2)["result"]["generation"], 2)
+            self.radar.refresh_if_due.assert_called_once_with(force=True, wait_for_active=True)
+        finally:
+            release.set()
+            incoming.put("")
+            worker.join(5)
+        self.assertFalse(worker.is_alive())
+
     def test_sqlite_failure_is_reported_without_discarding_session_metadata(self):
         home = Path(self.temp.name)
         (home / 'state_5.sqlite').write_bytes(b'not a SQLite database')

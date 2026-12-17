@@ -204,6 +204,22 @@ final class CollectorLifecycleTests: XCTestCase {
     }
 
     @MainActor
+    func testManualRadarTimeoutUsesReportRecoveryAndKeepsTheConnection() async throws {
+        let fixture = try HelperFixture()
+        defer { fixture.remove() }
+        let client = fixture.client(reportTimeout: .milliseconds(150), controlTimeout: .seconds(2))
+        defer { client.stop() }
+        try client.start()
+        let first = try await client.request("hello")
+        do {
+            _ = try await client.request("radar", values: ["force": .bool(true), "report": .string("radar")])
+            XCTFail("Blocked manual refresh should time out")
+        } catch BridgeError.reportTimeout {}
+        let automatic = try await client.request("radar", values: ["force": .bool(false)])
+        XCTAssertEqual(first["pid"], automatic["pid"])
+    }
+
+    @MainActor
     func testLargeReplySpansPipeReadsWithoutLosingFollowingControlReply() async throws {
         let fixture = try HelperFixture()
         defer { fixture.remove() }
@@ -321,6 +337,8 @@ private struct HelperFixture {
                 continue
             if action == 'release_report' and waiting:
                 respond(waiting.pop(0))
+            if action == 'radar' and request.get('force') is True:
+                continue
             if action == 'hold' or (action == 'report' and request.get('report') == 'hold'):
                 continue
             if action == 'report' and request.get('report') in ('hold_delayed_probe', 'hold_unresponsive'):

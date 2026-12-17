@@ -70,6 +70,30 @@ final class DashboardLifecycleTests: XCTestCase {
     }
 
     @MainActor
+    func testOnlyManualRefreshForcesAllEnabledReportsIncludingRadarAndHosts() async {
+        let fixture = ModelFixture()
+        defer { fixture.close() }
+        let model = fixture.model, client = fixture.client
+        model.sshHosts = ["fixture"]
+        await model.start()
+        let ready = await eventually { model.canRefresh }
+        XCTAssertTrue(ready)
+        for force in [false, true, false] {
+            client.requests.removeAll()
+            model.refresh(force: force)
+            let finished = await eventually { model.canRefresh }
+            XCTAssertTrue(finished)
+            XCTAssertEqual(client.requests.count, Report.allCases.count)
+            XCTAssertEqual(Set(client.requests.compactMap { $0.values["report"]?.text }),
+                           Set(Report.allCases.map(\.rawValue)))
+            for request in client.requests {
+                XCTAssertEqual(request.values["force"], .bool(force))
+                XCTAssertEqual(request.action, request.values["report"] == .string("radar") ? "radar" : "report")
+            }
+        }
+    }
+
+    @MainActor
     func testHostChangesOnlyRefreshHostReportsAfterLatestConfiguration() async {
         let fixture = ModelFixture()
         defer { fixture.close() }

@@ -401,14 +401,20 @@ class RadarService:
             "data": data,
         }
 
-    def refresh_if_due(self, *, force: bool = False) -> bool:
+    def refresh_if_due(self, *, force: bool = False, wait_for_active: bool = False) -> bool:
         if not self._enabled.is_set():
             return False
-        if not self._refresh_lock.acquire(blocking=False):
+        # A manual request can join a scheduled fetch. A worker that only
+        # checked the deadline does not replace the state, so still force a fetch.
+        with self._lock:
+            observed = self._state
+        if not self._refresh_lock.acquire(blocking=wait_for_active):
             return False
         try:
             now = self._clock()
             with self._lock:
+                if not self._enabled.is_set() or self._state is not observed:
+                    return False
                 if not force and now < self._state.get("next_attempt_at_epoch", 0):
                     return False
                 previous = copy.deepcopy(self._state)
@@ -438,6 +444,10 @@ class RadarService:
                 state = {**previous, "failures": failures,
                          "last_error": f"{type(exc).__name__}: {exc}"[:300],
                          "next_attempt_at_epoch": self._clock() + delay}
+            # A manual check should not postpone the next automatic check.
+            scheduled = previous.get("next_attempt_at_epoch", 0)
+            if force and scheduled > now:
+                state["next_attempt_at_epoch"] = min(scheduled, state["next_attempt_at_epoch"])
             state.update(schema_version=CACHE_VERSION, last_attempt_at_epoch=now)
             state.pop("cache_warning", None)
             try:

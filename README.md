@@ -31,7 +31,7 @@ it faster. The line moves left every 30 seconds without extra network requests.
 - **Settings (`⌘,`)**: sources, English/Chinese, refresh interval and history rows.
 - **Back to limits**: align Codex limits with the top; startup does this once after
   loading. Later refreshes preserve your scroll position.
-- **Refresh (`⌘R`)**: collect according to source caches; Radar syncs every four hours.
+- **Refresh (`⌘R`)**: immediately check all enabled sources, including Radar and configured Claude Code `/usage`. Automatic polling keeps its existing cache intervals.
   **Reconnect** appears after a request waits 12 seconds (excluding system sleep), or immediately after a disconnect.
 - **Export**: save the current reports, update times and errors as JSON.
 - **Menu bar**: remaining quota with its window; falls back to weekly when needed.

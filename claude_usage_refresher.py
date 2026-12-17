@@ -50,6 +50,11 @@ DEFAULT_READY_TIMEOUT_SECONDS = 30
 DEFAULT_STARTUP_DELAY_SECONDS = 1
 DEFAULT_TIMEOUT_SECONDS = 30
 DEFAULT_EXIT_GRACE_SECONDS = 8
+# Interactive refresh should return promptly, even though the scheduled capture
+# keeps the usage screen open longer. Allow an existing scheduled run to finish.
+MANUAL_HOLD_SECONDS = 5
+MANUAL_EXIT_GRACE_SECONDS = 1
+MANUAL_JOIN_SECONDS = 80
 
 EXPECT_PROGRAM = r"""
 log_user 1
@@ -239,8 +244,9 @@ def previous_refresh_state(path: Path) -> dict[str, object]:
     return value if isinstance(value, dict) else {}
 
 
-def write_refresh_state(path: Path, state: dict[str, object]) -> None:
-    claude_usage_statusline.atomic_write_json(path, state)
+def write_refresh_state(path: Path | None, state: dict[str, object]) -> None:
+    if path is not None:
+        claude_usage_statusline.atomic_write_json(path, state)
 
 
 def strip_terminal_codes(value: bytes) -> str:
@@ -466,11 +472,73 @@ def stop_process(process: subprocess.Popen[bytes]) -> None:
         pass
 
 
+def dashboard_project(snapshot: Path) -> Path | None:
+    """Only use a project explicitly selected for this Claude capture."""
+    if os.environ.get("CLAUDE_USAGE_PROJECT_DIR"):
+        return project_directory()
+    try:
+        with launch_agent_path().open("rb") as handle:
+            agent = plistlib.load(handle)
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return None
+    if not isinstance(agent, dict) or agent.get("Label") != LAUNCH_AGENT_LABEL:
+        return None
+    args = agent.get("ProgramArguments")
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        return None
+    # Never execute a command from the plist. Read just the project and
+    # snapshot paths so another profile's settings cannot select a directory.
+    try:
+        configured = Path(args[args.index("--snapshot") + 1])
+        project = Path(args[args.index("--project-dir") + 1])
+    except (ValueError, IndexError):
+        return None
+    if not project.is_absolute() or not configured.is_absolute() or configured.resolve() != snapshot:
+        return None
+    return project
+
+
+def refresh_for_dashboard() -> str | None:
+    """Capture /usage once without changing launchd's failure or retry state."""
+    try:
+        snapshot = claude_usage_statusline.snapshot_path().resolve()
+        project = dashboard_project(snapshot)
+        if project is None:
+            return "unconfigured"
+        if not project.is_dir():
+            return "project_unavailable"
+        before = snapshot_signature(snapshot)
+        status = run_once(
+            project=project, snapshot=snapshot, state_path=None, claude_binary=resolve_claude_binary(),
+            min_age_seconds=DEFAULT_MIN_AGE_SECONDS, reset_grace_seconds=DEFAULT_RESET_GRACE_SECONDS,
+            retry_base_seconds=DEFAULT_RETRY_BASE_SECONDS, ready_timeout_seconds=DEFAULT_READY_TIMEOUT_SECONDS,
+            startup_delay_seconds=DEFAULT_STARTUP_DELAY_SECONDS, timeout_seconds=MANUAL_HOLD_SECONDS,
+            exit_grace_seconds=MANUAL_EXIT_GRACE_SECONDS, force=True, quiet=True,
+        )
+        if status != 0:
+            return "capture_failed"
+        # run_once also returns zero if launchd holds the capture lock. Join
+        # that attempt rather than starting another CLI or serving stale data.
+        deadline = time.monotonic() + MANUAL_JOIN_SECONDS
+        while snapshot_signature(snapshot) == before:
+            lock = acquire_lock(snapshot)
+            if lock is not None:
+                lock.close()
+                break
+            if time.monotonic() >= deadline:
+                return "capture_failed"
+            time.sleep(0.25)
+        after = snapshot_signature(snapshot)
+        return None if after is not None and after != before else "capture_failed"
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        return "capture_failed"
+
+
 def run_once(
     *,
     project: Path,
     snapshot: Path,
-    state_path: Path,
+    state_path: Path | None,
     claude_binary: Path,
     min_age_seconds: int,
     reset_grace_seconds: int,
@@ -503,7 +571,7 @@ def run_once(
             now_epoch=now_epoch,
             grace_seconds=reset_grace_seconds,
         )
-        refresh_state = previous_refresh_state(state_path)
+        refresh_state = previous_refresh_state(state_path) if state_path is not None else {}
         decision = refresh_decision(
             force=force,
             snapshot_age=age,

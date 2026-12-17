@@ -6,7 +6,6 @@ import argparse
 import json
 import sys
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, TextIO
@@ -35,7 +34,6 @@ class NativeBackend:
         self.cache = SourceCache(shared_snapshots=True)
         self.lock = threading.RLock()
         self.radar = radar or codex_radar.RadarService(cache_dir / "codex_radar_snapshot.json")
-        self.force_after = 0.0
         self.radar.set_enabled("radar" in sources)
         if "radar" in sources:
             self.radar.start()
@@ -61,27 +59,22 @@ class NativeBackend:
                     "admin_enabled": bool(codex_usage.admin_api_key())}
         if action == "check":
             return check_environment(codex_usage.CODEX_HOME, enabled, self.cache_dir)
+        force = request.get("force") is True
         if action == "radar":
             if "radar" not in enabled:
                 return {"available": False, "disabled": True, "data": None}
+            if force:
+                self.radar.refresh_if_due(force=True, wait_for_active=True)
             return self.radar.snapshot()
         if action != "report" or request.get("report") not in REPORTS:
             raise ValueError("Unknown action or report")
         days = self.integer(request, "days", 30, 1, MAX_HISTORY_DAYS)
         top = self.integer(request, "top", 10, 1, 100)
-        force = request.get("force") is True and request["report"] == "isambard-status"
-        with self.lock:
-            if force and "isambard" in enabled:
-                now = time.monotonic()
-                if now < self.force_after:
-                    force = False
-                else:
-                    self.force_after = now + 30
         data, errors = collect_report(
-            request["report"], top, days, 7, "1d", None, [], False, force,
+            request["report"], top, days, 7, "1d", None, [], False, False,
             enabled_sources=enabled, source_cache=self.cache, cache_dir=self.cache_dir,
             ssh_hosts=hosts, host_usage=self.host_usage, claude_host_usage=self.claude_host_usage,
-            refresh_hosts=request.get("force") is True)
+            force_refresh=force)
         return {"ok": not errors and not report_has_error(data), "data": data, "errors": errors}
 
     @staticmethod
@@ -102,7 +95,9 @@ def serve(backend: NativeBackend, incoming: TextIO, outgoing: TextIO) -> None:
     running: set[str] = set()
     # Admit each report before submission. Repeated polls never occupy workers
     # waiting in SourceCache, and blocked reports cannot consume another's capacity.
-    pool = ThreadPoolExecutor(max_workers=len(REPORTS), thread_name_prefix="usage-source")
+    # Reserve a separate slot for a forced Radar fetch. Ordinary snapshot reads
+    # and control requests still return immediately on the input thread.
+    pool = ThreadPoolExecutor(max_workers=len(REPORTS) + 1, thread_name_prefix="usage-source")
 
     def reply(payload: dict[str, Any]) -> None:
         try:
@@ -144,9 +139,10 @@ def serve(backend: NativeBackend, incoming: TextIO, outgoing: TextIO) -> None:
                 identifier = request.get("id")
                 if type(identifier) is not int or identifier < 0:
                     raise ValueError("Request requires a nonnegative integer id")
-                if request.get("action") == "report":
-                    report = request.get("report")
-                    if not isinstance(report, str) or report not in REPORTS:
+                manual_radar = request.get("action") == "radar" and request.get("force") is True
+                if request.get("action") == "report" or manual_radar:
+                    report = "radar" if manual_radar else request.get("report")
+                    if not manual_radar and (not isinstance(report, str) or report not in REPORTS):
                         raise ValueError("Unknown action or report")
                     with report_lock:
                         busy = report in running

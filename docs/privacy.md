@@ -11,8 +11,9 @@
   Both Codex transports omit raw HTTP error bodies and invalid JSON response excerpts
   from diagnostics and exports. HTTP status codes and parse errors remain available.
 - Claude capture writes sanitized limit snapshots and its own configuration/support
-  files. The optional refresher runs the normal CLI and `/usage` without a prompt;
-  client startup may run configured hooks or network requests.
+  files. Both the optional schedule and a manual refresh with a configured trusted
+  project can run the Claude CLI and `/usage` without a prompt. Client startup
+  may run configured hooks or network requests.
 - Radar/Isambard fetch public pages without sending account or transcript data.
   HTTPS always verifies certificates and hostnames using the configured CA roots.
 - Demo mode uses synthetic data. Setup checks do not read credentials; optional

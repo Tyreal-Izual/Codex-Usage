@@ -68,7 +68,7 @@ def collect_report(
     limit: int | None, group_by: list[str], no_costs: bool,
     isambard_force_refresh: bool, *, enabled_sources: frozenset[str] = SOURCES,
     source_cache: SourceCache | None = None, cache_dir: Path | None = None,
-    ssh_hosts: tuple[str, ...] = (), host_usage: HostUsage | None = None, refresh_hosts: bool = False,
+    ssh_hosts: tuple[str, ...] = (), host_usage: HostUsage | None = None, force_refresh: bool = False,
     claude_host_usage: ClaudeHostUsage | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Compose reports from the same source collectors used by progressive UI requests."""
@@ -76,14 +76,26 @@ def collect_report(
         if not ssh_hosts or "codex" not in enabled_sources or host_usage is None:
             return {"disabled": True}, []
         data, error = safe_collect(report, lambda: host_usage.collect(
-            codex_usage.CODEX_HOME, ssh_hosts, days, codex_usage.cached_session_file, force=refresh_hosts))
+            codex_usage.CODEX_HOME, ssh_hosts, days, codex_usage.cached_session_file, force=force_refresh))
         return data, [error] if error else []
     if report == "claude-host-usage":
         if not ssh_hosts or "claude" not in enabled_sources or claude_host_usage is None:
             return {"disabled": True}, []
         data, error = safe_collect(report, lambda: claude_host_usage.collect(
-            claude_usage.CLAUDE_HOME, ssh_hosts, days, force=refresh_hosts))
+            claude_usage.CLAUDE_HOME, ssh_hosts, days, force=force_refresh))
         return data, [error] if error else []
+
+    def claude_report() -> dict[str, Any]:
+        # Only a native manual refresh may start the configured /usage capture.
+        warning = None
+        if force_refresh:
+            from claude_usage_refresher import refresh_for_dashboard
+            warning = refresh_for_dashboard()
+        result = claude_usage.collect_usage(top_n=top, days=history_days)
+        if warning:
+            result["rate_limits"]["manual_refresh_error"] = warning
+        return result
+
     api_args = argparse.Namespace(days=days, top=top, bucket_width=bucket_width,
                                   limit=limit, group_by=group_by, no_costs=no_costs)
     # History length is a display preference. Cache one local snapshot per top
@@ -94,10 +106,10 @@ def collect_report(
         "reset_credits": ("codex", 60, (), codex_usage.collect_resets),
         "local_usage": ("codex", 5, (top,), lambda: codex_usage.collect_local_usage(codex_usage.CODEX_HOME, top_n=top)),
         "online_usage": ("codex", 60, (), codex_usage.collect_online_usage),
-        "claude_usage": ("claude", 15, (top, history_days), lambda: claude_usage.collect_usage(top_n=top, days=history_days)),
+        "claude_usage": ("claude", 15, (top, history_days), claude_report),
         "isambard_status": ("isambard", 30, (), lambda: isambard_status.collect_status(
             cache_path=(cache_dir or cache_directory()) / "isambard_status_snapshot.json",
-            force_refresh=isambard_force_refresh)),
+            force_refresh=force_refresh or isambard_force_refresh)),
         "api_usage": ("codex", 60, (days, top, bucket_width, limit, tuple(group_by), no_costs),
                       lambda: codex_usage.collect_api_usage(api_args)),
     }
@@ -116,7 +128,7 @@ def collect_report(
         else:
             result, error = source_cache.get(
                 (name, *params), lambda: safe_collect(name, collector), ttl,
-                force=name == "isambard_status" and isambard_force_refresh)
+                force=force_refresh or (name == "isambard_status" and isambard_force_refresh))
         if name == "local_usage":
             result = with_history_days(result, "sessions", days)
         elif name == "claude_usage":

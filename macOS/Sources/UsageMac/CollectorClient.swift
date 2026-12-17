@@ -183,7 +183,11 @@ final class CollectorClient: CollectorConnection {
         payload["id"] = .integer(id)
         var data = try JSONEncoder().encode(JSONValue.object(payload))
         data.append(0x0A)
-        let timeout = action == "report" ? reportTimeout : controlTimeout
+        // Manual Radar requests perform network I/O. Give them the same queue,
+        // timeout and recovery behavior as the other interactive reports.
+        let manualRadar = action == "radar" && values["force"]?.flag == true
+        let collecting = action == "report" || manualRadar
+        let timeout = collecting ? reportTimeout : controlTimeout
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 pending[id] = continuation
@@ -192,14 +196,14 @@ final class CollectorClient: CollectorConnection {
                     do { try await Task.sleep(for: timeout, clock: .suspending) }
                     catch { return }
                     guard let self, self.pending[id] != nil else { return }
-                    if action == "report" {
+                    if collecting {
                         self.finish(id, result: .failure(BridgeError.reportTimeout))
                         self.checkHealth()
                     } else {
                         self.disconnected("Collector control request timed out. Reconnect to try again.")
                     }
                 }
-                if action == "report", let report = values["report"]?.text, !report.isEmpty {
+                if collecting, let report = manualRadar ? "radar" : values["report"]?.text, !report.isEmpty {
                     if activeReports[report] != nil {
                         // Settings changes keep only the latest replacement, outside the helper pool.
                         if let previous = queuedReports[report] {
