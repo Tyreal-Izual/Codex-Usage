@@ -36,7 +36,11 @@ Codex 与 Claude 可独立使用。本地历史无需安装采集插件；Codex 
 
 ## 统计 SSH 主机的 Codex 和 Claude Code 用量
 
-打开**设置 → SSH 主机**，添加一个 SSH 配置别名或 `user@host`。主机需要可通过现有密钥或 SSH agent 免交互登录，已在本机确认过主机密钥，并且远端环境能运行 Python 3.7 或更新版本的 `python3`。
+在**设置 → SSH 主机**中添加 SSH 别名（如 `devbox`）或 `user@host`。请先确认主机密钥，并配置密钥或 SSH agent 免交互登录。远端需要 Python 3.7 或更新版本。
+
+- Windows 主机使用 PowerShell 时，如果 `python3` 指向 Microsoft Store，Usage 会在 PATH 和用户目录下的 `anaconda3`、`miniconda3` 中查找 Python。
+- 连接局域网内的 PC 时，请在 Mac 的**系统设置 → 隐私与安全性 → 本地网络**中允许 **Usage**。
+
 在**设置 → SSH 主机 → 显示用量范围**中可选「全部主机」（默认）、「本机」或单台 SSH 主机。Codex 和 Claude Code 的总览卡片与详情页共用这个选择，重启后会记住。「全部主机」卡片右上角显示本机用量加 SSH 去重后新增的用量，下方显示完整 token 总数。Codex 按会话 ID 合并；Claude 按请求合并，再汇总输入、输出、缓存写入和缓存读取。Claude 额度窗口继续显示本机账号快照。
 首次连接扫描日志，后续同步只解析有变化的文件。离线时保留上次成功采集的数据和时间。按 `⌘R` 可立即重试。
 

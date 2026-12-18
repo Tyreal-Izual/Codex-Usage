@@ -7,7 +7,6 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import shlex
 import subprocess
 import time
 
@@ -16,6 +15,19 @@ from usage_sources import SourceCache
 
 TARGET = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9_.-]*")
 CACHE_SECONDS = 60
+
+# A short, fixed bootstrap works in POSIX shells and PowerShell. Keep the multiline
+# source out of the shell command and the file signatures in a separate JSON value.
+PYTHON_ARGS = '-IB -c "import json,sys;exec(json.loads(sys.stdin.readline()))"'
+POWERSHELL_WORKER = (
+    r"$python = Get-Command python3.exe,python.exe -All -CommandType Application -ErrorAction SilentlyContinue "
+    r"| Where-Object { $_.Source -notlike '*\WindowsApps\*' } | Select-Object -First 1 -ExpandProperty Source; "
+    r'if (!$python) { $python = @("$HOME\anaconda3\python.exe","$HOME\miniconda3\python.exe") '
+    r"| Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1 }; "
+    r"if (!$python) { exit 127 }; "
+    f"& $python {PYTHON_ARGS}; exit $LASTEXITCODE"
+)
+_powershell_hosts: set[str] = set()
 
 
 def host_list(values: object) -> tuple[str, ...]:
@@ -48,14 +60,28 @@ def checked_files(files, previous, validate):
 
 
 def fetch_files(host, previous, worker_path, validate, missing):
-    # The command is fixed. Only change signatures go to the remote program's stdin.
     worker = worker_path.read_text(encoding="utf-8")
-    command = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-               "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
-               "-o", "ConnectTimeout=6", "--", host, "python3 -IB -c " + shlex.quote(worker)]
     known = {key: row["signature"] for key, row in previous.items()}
-    reply = subprocess.run(command, input=json.dumps(known).encode(), stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, timeout=90)
+    payload = (json.dumps(worker) + "\n" + json.dumps(known)).encode("ascii")
+    ssh = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+           "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
+           "-o", "ConnectTimeout=6", "--", host]
+
+    def run(command, stdin=payload):
+        return subprocess.run([*ssh, command], input=stdin, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=90)
+
+    use_powershell = host in _powershell_hosts
+    reply = run(POWERSHELL_WORKER if use_powershell else "python3 " + PYTHON_ARGS)
+    # The Microsoft Store placeholder exits with 1. Only probe on launch failure.
+    if not use_powershell and reply.returncode == 1:
+        probe = run("echo $env:OS", b"")
+        if probe.returncode == 0 and probe.stdout.strip() == b"Windows_NT":
+            reply = run(POWERSHELL_WORKER)
+            if reply.returncode in (0, 3, 4):  # The worker ran, even if its logs were unavailable.
+                _powershell_hosts.add(host)
+    elif use_powershell and reply.returncode in (1, 2, 127):
+        _powershell_hosts.discard(host)
     if reply.returncode:
         raise ValueError({3: missing, 4: "Cannot read session metadata",
                           127: "Python 3 unavailable", 255: "SSH connection failed"}.get(

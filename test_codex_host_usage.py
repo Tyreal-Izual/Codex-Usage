@@ -44,11 +44,9 @@ class HostUsageTest(unittest.TestCase):
                 self.deltas.append(json.loads(reply.stdout))
             return reply
 
-        self.transport = self.enter_patch(patch.object(ssh_usage.subprocess, "run", side_effect=transport))
-
-    def enter_patch(self, patcher):
+        patcher = patch.object(ssh_usage.subprocess, "run", side_effect=transport)
+        self.transport = patcher.start()
         self.addCleanup(patcher.stop)
-        return patcher.start()
 
     def log(self, home, session_id, total, day=1, minute=0, filename=None):
         path = home / f"sessions/2026/12/{day:02}" / (filename or f"rollout-{session_id}.jsonl")
@@ -184,6 +182,16 @@ class HostUsageTest(unittest.TestCase):
         self.assertEqual(self.report()["combined"]["totals"]["total_tokens"], 40)
         identifier = str(uuid4())
         self.assertEqual(sessions.session_identity(None, "rollout-" + identifier), identifier)
+
+    @patch.object(ssh_usage, "_powershell_hosts", set())
+    def test_windows_store_alias_falls_back_once_then_reuses_powershell(self):
+        self.transport.side_effect = [subprocess.CompletedProcess([], code, output) for code, output in
+                                      [(1, b""), (0, b"Windows_NT\r\n"), (0, b"{}"), (0, b"{}")]]
+        self.report()
+        self.report(force=True)
+        commands = [call.args[0][-1] for call in self.transport.call_args_list]
+        self.assertEqual(commands, ["python3 " + ssh_usage.PYTHON_ARGS, "echo $env:OS",
+                                    ssh_usage.POWERSHELL_WORKER, ssh_usage.POWERSHELL_WORKER])
 
     def test_validate_hosts_before_running_ssh(self):
         self.assertEqual(hosts.host_list(["user@10.0.0.1", "dev-box", "dev-box"]), ("user@10.0.0.1", "dev-box"))

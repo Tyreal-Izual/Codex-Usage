@@ -44,7 +44,11 @@ Use Settings → Check setup / Reconnect collectors for diagnostics.
 
 ## Track Codex and Claude Code on SSH hosts
 
-In **Settings → SSH hosts**, add an SSH config alias or `user@host`. The host needs a verified SSH host key, noninteractive key or agent authentication and Python 3.7+ available as `python3` on the remote command path.
+In **Settings → SSH hosts**, add an SSH alias such as `devbox` or `user@host`. First verify the host key and set up noninteractive SSH authentication with a key or agent. The host needs Python 3.7+.
+
+- On Windows hosts using PowerShell, Usage looks for Python on PATH and in `anaconda3` or `miniconda3` under the user profile if `python3` opens the Microsoft Store.
+- For a PC on your LAN, allow **Usage** in **System Settings → Privacy & Security → Local Network** on your Mac.
+
 In **Settings → SSH hosts → Show usage for**, choose all hosts (the default), this Mac or one SSH host. Codex and Claude share this selection across their overview cards and detail pages. Each Models card displays local usage plus the additional SSH usage on the right, with the full deduplicated total below. Codex merges thread counters by ID. Claude merges request snapshots before aggregating input, output, cache-write and cache-read tokens. Its quota windows still come from the local account snapshot.
 The collector parses changed files on each remote host and keeps the last successful snapshot for offline use. Press `⌘R` to retry immediately.
 
