@@ -51,6 +51,11 @@ struct SettingsView: View {
             .frame(width: language == .en ? 780 : 704)
             .frame(minHeight: 96, idealHeight: 417, maxHeight: .infinity)
             .environment(\.locale, language.locale)
+            .onChange(of: model.updates.openAbout, initial: true) {
+                guard model.updates.openAbout else { return }
+                page = .about
+                model.updates.openAbout = false
+            }
             .background(SettingsWindowObserver { visible in
                 windowVisible = visible
                 // A retained, hidden settings scene may defer its next SwiftUI update.
@@ -108,7 +113,7 @@ struct SettingsView: View {
         case .prices: PriceSettings(book: monitor.prices)
         case .api: APISettings(monitor: monitor)
         case .connections: connections
-        case .about: AboutSettings(language: language)
+        case .about: AboutSettings(language: language, updates: model.updates)
         }
     }
 

@@ -31,12 +31,11 @@ struct NeonBoard: View {
     private var size: NeonSize { options.size }
     private var side: CGFloat { size.side }
     private var small: Bool { size == .small }
+    private var rankHeight: CGFloat { size.rankRowHeight(count: options.visibleRanks) }
     private var motion: OrbEffects { reduceMotion || paused || contrast == .increased ? .off : effects }
     private var heat: Double { MeterPalette.heat(value.speed, scale: scale) }
     private var ink: NeonInk { NeonInk(light: light, contrast: contrast == .increased, heat: heat) }
     private var glow: Bool { effects != .off && !light && !ink.contrast }
-    private var rowHeight: CGFloat { (side - size.padding*2 - heroHeight - 57) / CGFloat(size.rows) }
-    private var heroHeight: CGFloat { small ? 68 : size == .medium ? 80 : 90 }
     private var width: CGFloat { side - 2*size.padding }
 
     var body: some View {
@@ -44,10 +43,10 @@ struct NeonBoard: View {
             NeonArtwork(ink: ink, effects: effects, active: value.active && motion != .off,
                         burst: burst, leader: leader, record: record, margin: Self.margin)
             VStack(alignment: .leading, spacing: 0) {
-                hero.frame(height: heroHeight)
+                hero
                 speedBar.frame(height: 7).padding(.top, 6)
                 headings.frame(height: 21)
-                rankingList.frame(height: rowHeight * CGFloat(size.rows), alignment: .top)
+                rankingList.frame(height: size.bodyHeight, alignment: .top)
                 footer.frame(height: 23, alignment: .bottom)
             }
             .foregroundStyle(ink.primary)
@@ -105,7 +104,9 @@ struct NeonBoard: View {
         let transition: Animation = rearranged ? .spring(response: 0.47, dampingFraction: 0.86) : .easeOut(duration: 0.25)
         withAnimation(animate ? transition : nil) {
             rows = sorted
-            if let expanded, !sorted.contains(where: { $0.id == expanded }) { self.expanded = nil }
+            if let expanded, !sorted.contains(where: { $0.id == expanded && !$0.children.isEmpty }) {
+                self.expanded = nil
+            }
         }
         guard moving, old.available, next.active, old.tick != next.tick else { clearHighlights(); return }
         if !nextRanking.gains.isEmpty {
@@ -134,7 +135,9 @@ struct NeonBoard: View {
         let font = NSFont.monospacedDigitSystemFont(ofSize: size.digits, weight: .bold)
         let measured = ceil((number as NSString).size(withAttributes: [.font: font]).width) + 2
         let hasGauge = options.performance || options.thinking || (options.cost && showCost)
-        let room = width - (hasGauge ? gaugeWidth + 7 : 0) - (small ? 42 : 47)
+        let readoutWidth = width - (hasGauge ? gaugeWidth + 7 : 0)
+        let room = readoutWidth - (small ? 42 : 47)
+        let tier = SpeedScale.tier(value.speed, scale: scale)
         return HStack(spacing: 7) {
             VStack(alignment: .leading,spacing: small ? 5 : 8) {
                 HStack(alignment: .bottom,spacing: 6) {
@@ -151,8 +154,9 @@ struct NeonBoard: View {
                     Text("tok/s").font(.system(size: small ? 10 : 11, weight:.bold,design:.monospaced))
                         .tracking(0.7).foregroundStyle(ink.accent).padding(.bottom,3)
                 }
+                .anchorPreference(key: NeonSpeedBounds.self, value: .bounds) { $0 }
                 HStack(spacing: small ? 4 : 7) {
-                    let title = SpeedScale.tier(value.speed,scale:scale).name(l)
+                    let title = tier.name(l)
                     Text(!value.available ? l.text("Waiting","等待数据") : title)
                         .font(.system(size:small ? 11 : 12,weight:.bold))
                         .foregroundStyle(ink.accent)
@@ -171,6 +175,20 @@ struct NeonBoard: View {
             .accessibilityLabel("\(number) tok/s · \(value.generating) " + l.text("generating", "生成中"))
             Spacer(minLength: 0)
             if hasGauge { gauge }
+        }
+        .frame(height: size.heroHeight)
+        .backgroundPreferenceValue(NeonSpeedBounds.self) { anchor in
+            if let anchor, value.available {
+                GeometryReader { proxy in
+                    NeonVehicle(tier: tier, speed: value.speed, scale: scale, ink: ink, motion: motion,
+                                placement: NeonVehiclePlacement(area: proxy.size, readout: proxy[anchor]))
+                }
+                .frame(width: readoutWidth)
+                .clipped()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
@@ -230,6 +248,15 @@ struct NeonBoard: View {
         HStack(spacing:6) {
             Text("#").frame(width:17)
             Text("AGENT").tracking(1)
+            if rows.count > options.visibleRanks {
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.up.arrow.down")
+                    Text("\(rows.count)")
+                }
+                .foregroundStyle(ink.secondary)
+                .help(l.text("Scroll for more agents. Returns to the top after \(options.returnSeconds) s.",
+                             "滚动查看其他 Agent，停止操作 \(options.returnSeconds) 秒后回到榜首。"))
+            }
             Spacer()
             if options.performance { Text(l.text("PERF", "性能")).frame(width:38,alignment:.trailing) }
             Text("tok/s").frame(width:45,alignment:.trailing)
@@ -237,7 +264,8 @@ struct NeonBoard: View {
     }
 
     private var rankingList: some View {
-        let list = NeonList(rows: rows, expanded: expanded, capacity: size.rows)
+        let list = NeonList(rows: rows, expanded: expanded, capacity: options.visibleRanks)
+        let compactTrace = size.bodyHeight - CGFloat(list.viewportRows) * rankHeight < 50
         return VStack(spacing: 0) {
             if rows.isEmpty {
                 VStack(spacing:6) {
@@ -245,34 +273,24 @@ struct NeonBoard: View {
                     Text(value.available ? l.text("Waiting for agent activity", "等待 Agent 开始工作") : l.text("No live data", "暂无实时数据"))
                         .font(.callout)
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).foregroundStyle(ink.secondary)
+                .frame(height: value.available ? 2 * size.rowHeight : size.bodyHeight)
             } else {
-                ForEach(list.visible) { row in
-                    let rank = (rows.firstIndex { $0.id == row.id } ?? 0) + 1
-                    groupRow(row, rank: rank, overflow: list.overflow)
-                    if row.id == expanded {
-                        ForEach(list.children) { child in rowView(child,nil) }
+                NeonRankScroll(animated: motion != .off, inspecting: !list.overflow.isEmpty,
+                               returnSeconds: options.returnSeconds, inspector: inspector) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        groupRow(row, rank: index + 1, overflow: list.overflow)
+                        if row.id == expanded {
+                            ForEach(list.children) { child in rowView(child, nil) }
+                        }
                     }
                 }
-                if !list.omitted.isEmpty {
-                    let more = list.omitted
-                    HStack {
-                        Text(l.text("+\(more.count) more", "另有 \(more.count) 组"))
-                        Spacer()
-                        Text(MeterPalette.speed(more.reduce(0) { $0+$1.speed }))
-                    }.font(.caption).foregroundStyle(ink.secondary).padding(.horizontal,5).frame(height:rowHeight)
-                }
-                let free = countFreeRows(list)
-                if free >= 2 && trace.points.count > 1 {
-                    trend.padding(.vertical, 6).frame(height: CGFloat(free) * rowHeight)
-                } else {
-                    Spacer(minLength: 0)
-                }
+                .frame(height: CGFloat(list.viewportRows) * rankHeight)
+                .id(options.visibleRanks)
+            }
+            if value.available {
+                trend.padding(.top, small || compactTrace ? 2 : 5).padding(.bottom, small || compactTrace ? 4 : 7)
             }
         }
-    }
-
-    private func countFreeRows(_ list: NeonList) -> Int {
-        size.rows - list.visible.count - list.children.count - (list.omitted.isEmpty ? 0 : 1)
     }
 
     private var trend: some View {
@@ -351,12 +369,12 @@ struct NeonBoard: View {
 
     private func rowView(_ row: NeonAgent, _ rank: Int?) -> some View {
         NeonRow(row: row, rank: rank, share: value.speed > 0 ? min(1,row.speed/value.speed) : 0,
-                ink: ink, effects: motion, showPerformance: options.performance, compact: small,
+                ink: ink, effects: motion, showPerformance: options.performance, compact: rankHeight < 33,
                 leader: rank == 1 && row.speed > 0, expanded: expanded == row.id, pass: passes[row.id], language:l)
             .zIndex(passes[row.id] == nil ? 0 : 1)
             .modifier(ScoreHover(monitor: monitor, inspector: inspector,
                                  id: options.performance && row.score != nil ? row.scoreID : nil))
-            .frame(height:rowHeight)
+            .frame(height: rankHeight)
             .transition(motion == .off ? .identity : .opacity.combined(with:.offset(y:8)))
     }
 

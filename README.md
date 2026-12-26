@@ -14,7 +14,11 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 
 This runs the [installer](install.sh) from `main`. It downloads the latest stable ZIP and SHA-256 file from GitHub, verifies the archive and app signature, installs Usage and opens it. No `sudo`, Homebrew or separate Python installation is needed.
 
-**Update** by quitting Usage with `⌘Q` and running the same command. The installer reuses an existing copy in `/Applications` or `~/Applications`. A fresh install goes into `/Applications` when writable, otherwise into `~/Applications`. The installer leaves settings in place. The app is ad-hoc signed and has not been notarized by Apple. See [Apple’s opening instructions](https://support.apple.com/en-us/102445) if prompted.
+**Upgrading from public v0.3.2 or earlier?** Quit Usage with `⌘Q` and run the command above once, or replace the app manually. The installer reuses an existing copy in `/Applications` or `~/Applications` and preserves settings. A fresh install uses `/Applications` when writable and `~/Applications` otherwise. Usage is ad-hoc signed and has not been notarized by Apple. See [Apple’s opening instructions](https://support.apple.com/en-us/102445) if prompted.
+
+**Before upgrading**, export a CSV from [Usage history](#usage-history) if any days exist only in your old cache. Version 0.3.3 rebuilds local summaries by time zone using available logs.
+
+**In-app updates** are in **Settings → About → Software update**. Automatic checks start enabled. When due, Usage checks GitHub 30 seconds after launch and every six hours thereafter. Click a new release in the menu panel to see its notes. Choose **Update and Restart** to download, verify and replace the running app in its writable folder. You can cancel during download or verification, skip a version or check manually to see a skipped version again. Demo mode disables updates. See [update privacy and limits](docs/privacy.md#installation).
 
 <details>
 <summary>Install without opening, choose a folder or pin a release</summary>
@@ -28,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.2
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.3
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.2) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.3) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.2 · Build 27](CHANGELOG.md#v032)** adds up to eight [independent meters](#live-activity-and-floating-meter). Split Codex and Claude, switch units with a click and choose a dial for each window. Public speed sharing starts off every time you launch Usage. [Data and privacy](docs/privacy.md)
+> **[v0.3.3 · Build 34](CHANGELOG.md#v033)** adds in-app updates, automatic scaling and a [scrollable cockpit ranking](#neon-cockpit). It fixes history across time zones and offline devices. Public speed sharing stays off at launch. [Data and privacy](docs/privacy.md)
 
 ## Download
 
@@ -68,11 +72,13 @@ Switch between daily output, API-equivalent cost and sampled network traffic. Ho
 
 The top-right device picker defaults to **All devices** across this Mac and configured SSH hosts. Select this Mac or a single host to isolate it. The source filter, other dashboard pages and the live meter have independent selections.
 
-This page deduplicates completed requests across devices and archives, then groups them by the Mac’s local date. An offline notice identifies cached hosts and hosts excluded for lack of data. CSV includes the scope and offline counts. Traffic covers this Mac only and is hidden when viewing a remote host alone. Both Claude clients share a traffic counter. Unsampled dates remain blank.
+This page deduplicates completed requests across devices and archives, then groups them by the Mac’s local date. An offline notice identifies hosts with cached data and hosts without fresh data. CSV includes the scope and offline counts. Traffic covers this Mac only and is hidden when viewing a remote host alone. Both Claude clients share a traffic counter. Unsampled dates remain blank.
 
-**Saved days.** Only completed responses enter totals. Unfinished Claude messages appear separately until completed. CSV includes `unfinished_requests` and a `retained_day` flag. If fewer requests remain for a past day, Usage can retain that provider’s whole saved day for the same device scope and enabled sources. The comparison combines Claude Code and Desktop. Today always follows current logs.
+**Saved days.** Only completed responses enter totals. Unfinished Claude messages appear separately until completed. CSV includes `unfinished_requests` and a `retained_day` flag. If fewer requests remain for a past day, Usage can retain that provider’s whole saved day for the same devices, enabled sources and Mac time zone, even if a host has been offline since the first scan. The comparison combines Claude Code and Desktop. Today follows current logs.
 
-Choose **Rebuild** beside the saved-day notice to replace the saved totals for that device scope and enabled sources using logs in the loaded date range. Confirm only if you want to discard older saved totals. Original logs are unchanged. Reconnect missing devices first. Removing the application cache also removes these saved totals.
+**Time zone changes.** Usage regroups requests by local date when you change time zones. The first scan in each zone uses available logs. Earlier builds saved daily summaries without a time zone. Usage leaves those files untouched and excludes them from the new totals to avoid double counting. Days found only in those files may be absent.
+
+Choose **Rebuild** beside the saved-day notice to replace the saved totals for that device scope, enabled sources and time zone using logs in the loaded date range. Confirm only if you want to discard older saved totals. Original logs are unchanged. Reconnect missing devices first. Removing the application cache also removes these saved totals.
 
 ## Use
 
@@ -91,13 +97,15 @@ Choose **Rebuild** beside the saved-day notice to replace the saved totals for t
 
 ## Neon cockpit
 
-![Neon cockpit showing an example lead change and the measured peak](img/macos/neon-overtake.jpg)
+![Simulated cockpit with three ranked groups and a 30-second speed chart](img/macos/neon-ranking.png)
 
-Open **Settings → Floating windows → Neon cockpit**. This independent ranking board starts off. [Preview the three sizes and day or night appearance](img/macos/cockpit-en.png) without turning it on. The settings sample runs on simulated data. The live board follows the devices selected in Connections. Choose Codex, Claude or both independently of the floating meter.
+Open **Settings → Floating windows → Neon cockpit**. This independent ranking board starts off. Preview the three sizes and day or night appearance without turning it on. The settings sample runs on simulated data. The live board follows the devices selected in Connections. Choose Codex, Claude or both independently of the floating meter.
 
-Drag to move, release near an edge to snap and right-click for quick controls. Click a group with `+N` to see subagents. Their speeds already count toward the group. The LED strip marks current speed and today’s peak. The side gauge can show performance, measured reasoning speed and estimated cost per second. Restore interaction in Settings if click-through is enabled.
+Under [**Agent ranking**](img/macos/ranking-en.png), choose the visible row count and the delay before returning to the top. Defaults are 3 rows and 5 seconds. The 280, 340 and 420 pt panels fit up to 3, 5 and 7 rows respectively. A smaller panel temporarily caps the count. Scroll for more agents. The delay is adjustable from 1 to 60 seconds and pauses while a subagent popover is open.
 
-The strip fills as speed increases. A gold marker tracks the measured daily peak. A streak marks a pass, and the new leader briefly lights the border gold. With at least two spare rows, a 30-second speed trace fills the gap. A break in sampling clears the trace. To reduce animation, select **Settings → Effects → Soft** or **Off**. The cockpit also respects Reduce Motion.
+Drag to move, release near an edge to snap and right-click for quick controls. Click a group with `+N` to see subagents. Their speeds already count toward the group. The side gauge can show performance, measured reasoning speed and estimated cost per second. Restore interaction in Settings if click-through is enabled.
+
+The vehicle beside the speed follows the same scale as the floating meter. When space gets tight, it fades into the background behind the readout. The strip fills as speed increases. A gold marker tracks the measured daily peak. A streak marks a pass, and the new leader briefly lights the border gold. The 30-second trace stays below the ranking at all three sizes. A break in sampling clears the trace. To reduce animation, select **Settings → Effects → Soft** or **Off**. The cockpit also respects Reduce Motion.
 
 A badge like `▲2` shows places gained. Large subagent groups open in a scrollable list. Hover over a live scored row or the top score to inspect the contributing agent. Hover over the speed to check whether it includes estimates. When cost cannot yet be measured, the rate shows a dash.
 
@@ -123,10 +131,14 @@ Open [**Settings → Floating windows → Floating meter**](img/macos/meters-en.
 | --- | --- |
 | Visibility and source | The meter starts off. When enabled it combines Codex and Claude. Green indicates Codex, purple covers Claude Code and Claude Desktop. Each family shares one light that pulses during generation and recent output. |
 | Appearance | Each meter can follow macOS or use Day or Night. The menu dial follows the primary meter. |
-| Size and scale | 140 pt, 100% opacity and 2,000 tok/s full scale. The default is a 36-segment LED dial. Size ranges from 64 to 240 pt. The dial has 13 active speed tiers. At 154 tok/s it lights about eight segments and reads Car. |
+| Size and scale | 140 pt, 100% opacity and automatic scaling. The 36-segment LED dial has 13 active tiers. Size ranges from 64 to 240 pt. |
 | Idle behavior | Both timers start together. After two seconds the meter fades to 35% of its normal opacity. After four it hides. Set either timer independently or disable both to keep it visible. |
 | Wake-up | Generation and enabled process traffic from selected sources wake the meter. The two transfer rows disappear when traffic stops. |
 | Effects | Vivid is the default. Fast changes send arcs from the digits to the rim. Max adds branches. Soft keeps rolling digits without lightning. Off and Reduce Motion use static readings. |
+
+**Automatic scale** starts at zero. The first live rate of at least 0.5 tok/s fills the dial. Higher readings raise the scale, and lower readings move through the same 13 tiers in proportion to the record. With a 200 tok/s record, 100 shows a fighter jet and 200 a rocket.
+
+The menu, meters and cockpit share the mode. Each source mix keeps its own highest simultaneous rate across selected devices, including in-flight estimates. This record survives restarts and is separate from today’s measured peak. In **Settings → Floating windows**, choose **Reset peak** for the selected mix or **Fixed** to use the previous manual scales.
 
 - **Settings → Effects → Preview effects** plays an eight-second simulation of the floating meter and menu dial side by side. Set **Vehicle** to **Automatic** for a speed sweep, or pick a model to watch it in motion at a steady rate. The preview works with the meter disabled and leaves usage totals unchanged.
 - Click-through disables hover, clicks and dragging. Turn it off for the selected meter in Settings. **Reset position** moves it to the focused screen. Changing keyboard focus alone leaves the meter in place.
@@ -170,7 +182,7 @@ Press `⌘,` to open Settings. Use the native toolbar at the top to switch betwe
 | [Network traffic](img/macos/network-en.jpg) | Interface rates, process sampling and a shortcut to per-meter readouts |
 | [Prices](img/macos/prices-en.jpg) | Daily updates, manual checks and searchable model prices by tier |
 | API | Opt-in public reporting, nickname, device ID, local simulation and request inspection. Off at launch. |
-| About | Build, source code, privacy and third-party notices |
+| About | Version and build, software updates, source code, privacy and notices |
 
 The [dashboard](img/macos/overview-en.jpg) orders sections as **Limits → Isambard → Models → Codex Reset Credits → Radar**. Select **Planned maintenance** to read the schedule. Codex and Claude limits each occupy a full row. Model cards sit side by side when space permits. Expand service details, check credit expiry and look for brief highlights when values change.
 

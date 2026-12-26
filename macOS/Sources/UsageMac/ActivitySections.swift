@@ -10,13 +10,14 @@ struct ActivityHero: View {
         let speed = reading.speed
         let lang = monitor.model.language
         let running = data["generating"].number ?? 0
-        let color = MeterPalette.spectrum(MeterPalette.heat(speed, scale: monitor.options.redline))
-        let tier = SpeedScale.tier(speed, scale: monitor.options.redline)
+        let scale = monitor.speedScale()
+        let color = MeterPalette.spectrum(MeterPalette.heat(speed, scale: scale))
+        let tier = SpeedScale.tier(speed, scale: scale)
         let animated = !reduceMotion && monitor.options.effects != .off
         let value = monitor.onlineDeviceCount == 0 ? "—" : MeterPalette.speed(speed)
         let tools = data["tools"].number ?? 0
         HStack(spacing: 20) {
-            SpeedOrb(speed: speed, scale: monitor.options.redline, style: monitor.options.menuStyle,
+            SpeedOrb(speed: speed, scale: scale, style: monitor.options.menuStyle,
                      light: monitor.lightDial, hero: true, effects: monitor.options.effects,
                      language: lang, dots: reading.lights, completion: monitor.lastCompletion)
                 .frame(width: 106, height: 106)
@@ -32,7 +33,7 @@ struct ActivityHero: View {
                         .animation(animated ? .smooth(duration: 0.25) : nil, value: value.count)
                     Text("tok/s").font(.headline).foregroundStyle(.secondary).offset(y: 9)
                 }
-                RollingLabel(text: status(lang, speed, running, tools), value: Double(tier.rawValue),
+                RollingLabel(text: status(lang, tier, running, tools), value: Double(tier.rawValue),
                              size: 14, weight: .semibold, color: speed >= 0.5 ? color : .gray,
                              digits: false, animated: animated, align: .leading)
                 Text(lang.text("Generating \(Int(running))  ·  Tools \(Int(tools))", "生成中 \(Int(running))  ·  工具 \(Int(tools))"))
@@ -42,7 +43,7 @@ struct ActivityHero: View {
         }
     }
 
-    private func status(_ l: Language, _ rate: Double, _ running: Double, _ tools: Double) -> String {
+    private func status(_ l: Language, _ tier: SpeedScale.Tier, _ running: Double, _ tools: Double) -> String {
         if monitor.sources.isEmpty { return l.text("Sources off", "来源已关闭") }
         if monitor.data == .null { return monitor.failed || monitor.model.needsReconnect ?
             l.text("Unavailable", "暂不可用") : l.text("Reading logs…", "正在读取日志…") }
@@ -52,11 +53,11 @@ struct ActivityHero: View {
             }
             return connecting ? l.text("Connecting…", "正在连接…") : l.text("No live data", "暂无实时数据")
         }
-        if rate == 0 {
+        if tier == .idle {
             if running > 0 { return l.text("Generating", "生成中") }
             return tools > 0 ? l.text("Using tools", "工具执行中") : l.text("Idle", "待机")
         }
-        return SpeedScale.tier(rate, scale: monitor.options.redline).name(l)
+        return tier.name(l)
     }
 }
 

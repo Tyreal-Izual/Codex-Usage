@@ -40,8 +40,8 @@ struct NeonSettings: View {
                         Slider(value:$monitor.neon.opacity,in:0.30...1,step:0.05)
                         Text("\(Int((settings.opacity*100).rounded()))%").monospacedDigit().frame(width:37,alignment:.trailing)
                     }
-                    Text(l.text("Sample data. Drag the desktop panel to move it. Click a group to reveal subagents. Motion follows Effects.",
-                                "左侧为模拟数据。拖动桌面坐舱可移动，点击分组可展开子任务。动效跟随「特效」设置。"))
+                    Text(l.text("Sample data. Scroll the ranking to see more agents. Drag the desktop panel to move it. Click a group to see subagents.",
+                                "左侧为模拟数据。滚动排行可查看更多 Agent。拖动桌面坐舱可移动，点击分组可展开子任务。"))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     Button {
                         playing.toggle()
@@ -52,7 +52,29 @@ struct NeonSettings: View {
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }.padding(.vertical, 5)
         }
+        Section(l.text("Agent ranking", "Agent 排行")) {
+            LabeledContent(l.text("Visible rows", "默认显示行数")) {
+                Text("\(settings.visibleRanks)").monospacedDigit()
+                Stepper(l.text("Visible rows", "默认显示行数"), value: Binding(
+                    get: { settings.visibleRanks }, set: { monitor.neon.rankCount = $0 }
+                ), in: 1...settings.size.maxRanks)
+                    .labelsHidden().accessibilityValue("\(settings.visibleRanks)")
+                    .accessibilityIdentifier("neon.rankCount")
+            }
+            LabeledContent(l.text("Return to top after", "自动归位时间")) {
+                let delay = l.text("\(settings.returnSeconds) s", "\(settings.returnSeconds) 秒")
+                Text(delay).monospacedDigit()
+                Stepper(l.text("Return to top after", "自动归位时间"), value: $monitor.neon.returnSeconds,
+                        in: NeonOptions.delayRange)
+                    .labelsHidden().accessibilityValue(delay)
+                    .accessibilityIdentifier("neon.returnSeconds")
+            }
+            Text(l.text("This size fits up to \(settings.size.maxRanks) rows above the 30-second chart. The timer starts after your last interaction and pauses while the subagent popover is open.",
+                        "当前尺寸最多显示 \(settings.size.maxRanks) 行，下方保留 30 秒曲线。停止操作后开始计时，查看子任务弹窗时暂停。"))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         Section(l.text("Readouts", "数据显示")) {
+            SpeedScaleControls(monitor: monitor, source: settings.source, fixed: $monitor.options.primary.redline)
             HStack {
                 Toggle(l.text("Performance", "性能"),isOn:$monitor.neon.performance)
                 Spacer()
@@ -61,8 +83,8 @@ struct NeonSettings: View {
                 Toggle(l.text("API equivalent", "API 等值费用"),isOn:$monitor.neon.cost)
                     .disabled(!monitor.options.showCost)
             }.toggleStyle(.checkbox)
-            Text(l.text("Uses the devices in Connections and the meter scale. Project names and costs respect Menu bar settings.",
-                        "设备范围跟随「连接」，量程跟随悬浮球。项目名和费用遵循「菜单栏」的显示设置。"))
+            Text(l.text("Uses the devices in Connections. Project names and costs respect Menu bar settings.",
+                        "设备范围跟随「连接」。项目名和费用遵循「菜单栏」的显示设置。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }
         Section(l.text("Window", "窗口行为")) {
@@ -83,9 +105,10 @@ struct NeonSettings: View {
     }
 
     private var preview: some View {
-        let value = NeonReading.demo(step:step,source:settings.source,scale:monitor.options.redline)
+        let scale = monitor.speedScale(for: settings.source)
+        let value = NeonReading.demo(step:step,source:settings.source,scale:scale)
         let ratio = min(1, 298 / settings.size.side)
-        return NeonBoard(value:value,options:settings,language:l,scale:monitor.options.redline,
+        return NeonBoard(value:value,options:settings,language:l,scale:scale,
                          effects:monitor.options.effects,light:monitor.neonLight,
                          showCost:monitor.options.showCost, paused: !animating)
             .id(settings.source)

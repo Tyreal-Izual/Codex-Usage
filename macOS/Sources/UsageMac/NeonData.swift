@@ -3,7 +3,15 @@ import SwiftUI
 enum NeonSize: Int, Codable, CaseIterable {
     case small = 280, medium = 340, large = 420
     var side: CGFloat { CGFloat(rawValue) }
-    var rows: Int { switch self { case .small: 4; case .medium: 5; case .large: 7 } }
+    var heroHeight: CGFloat { switch self { case .small: 68; case .medium: 80; case .large: 90 } }
+    var rowHeight: CGFloat { switch self { case .small: 27; case .medium: 34; case .large: 39 } }
+    var bodyHeight: CGFloat { side - padding * 2 - heroHeight - 57 }
+    // Keep the trace legible and leave at least 25 pt for a compact row.
+    private var rankHeight: CGFloat { bodyHeight - 39 }
+    var maxRanks: Int { Int(rankHeight / 25) }
+    func rankRowHeight(count: Int) -> CGFloat {
+        min(rowHeight, floor(rankHeight / CGFloat(max(1, count))))
+    }
     var padding: CGFloat { switch self { case .small: 14; case .medium: 16; case .large: 18 } }
     var digits: CGFloat { switch self { case .small: 34; case .medium: 40; case .large: 46 } }
 }
@@ -21,11 +29,24 @@ struct NeonOptions: Equatable, Codable {
     var performance = true
     var thinking = true
     var cost = true
+    var rankCount = 3
+    var returnSeconds = 5
+    static let delayRange = 1...60
+    // A smaller window caps the visible count without losing the larger preference.
+    var visibleRanks: Int { min(size.maxRanks, max(1, rankCount)) }
     var display: String?
     var positions: [String: CGPoint] = [:]
 
     static func load(_ data: Data?) -> Self {
-        guard let data, var options = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        // Older preferences have neither ranking key. Preserve their panel and display settings.
+        guard let data, var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return Self() }
+        let defaults = Self()
+        fields["rankCount"] = fields["rankCount"] as? Int ?? defaults.rankCount
+        fields["returnSeconds"] = fields["returnSeconds"] as? Int ?? defaults.returnSeconds
+        guard let payload = try? JSONSerialization.data(withJSONObject: fields),
+              var options = try? JSONDecoder().decode(Self.self, from: payload) else { return defaults }
+        options.rankCount = min(NeonSize.large.maxRanks, max(1, options.rankCount))
+        options.returnSeconds = min(delayRange.upperBound, max(delayRange.lowerBound, options.returnSeconds))
         if !["all", "codex", "claude"].contains(options.source) { options.source = "all" }
         options.opacity = min(1, max(0.3, options.opacity))
         return options
@@ -236,24 +257,20 @@ struct NeonRanking {
     }
 }
 
-/// Reserve an overflow line for hidden groups. A child is already counted
-/// in its parent, so it never contributes to the overflow speed.
+/// Keep every ranked group scrollable. Children only expand inline if doing
+/// so leaves the chosen ranking height and the 30-second trace intact.
 struct NeonList {
-    let visible: [NeonAgent]
+    let viewportRows: Int
     let children: [NeonAgent]
-    let omitted: [NeonAgent]
+    let overflow: [NeonAgent]
 
     init(rows: [NeonAgent], expanded: String?, capacity: Int) {
-        let count = rows.count > capacity ? max(0, capacity - 1) : capacity
-        visible = Array(rows.prefix(count))
-        omitted = Array(rows.dropFirst(count))
-        let space = capacity - visible.count - (omitted.isEmpty ? 0 : 1)
-        let all = visible.first { $0.id == expanded }?.children ?? []
-        // Overflow opens a scrollable inspector instead of displacing a leader.
-        children = all.count <= space ? all : []
-        overflow = all.count > space ? all : []
+        let all = expanded.flatMap { id in rows.first { $0.id == id }?.children } ?? []
+        let fits = rows.count + all.count <= capacity
+        children = fits ? all : []
+        overflow = fits ? [] : all
+        viewportRows = min(capacity, rows.count + children.count)
     }
-    let overflow: [NeonAgent]
 }
 
 /// A short in-memory strip of the displayed rate. Never interpolate across

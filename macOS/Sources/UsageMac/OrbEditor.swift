@@ -105,7 +105,7 @@ struct OrbEditor: View {
             VStack(spacing: 3) {
                 let d = min(profile.diameter, 140)
                 DialPreview(profile: profile, options: options, language: l,
-                            light: monitor.light(profile), active: active)
+                            light: monitor.light(profile), active: active, scale: monitor.speedScale(for: profile))
                     .id(profile.id)
                     .frame(width: d, height: d)
                     .frame(width: 140, height: 140)
@@ -181,15 +181,7 @@ struct OrbEditor: View {
             }), in: 0.3...1) {
                 Text(l.text("Opacity", "不透明度") + "  \(Int((profile.opacity * 100).rounded()))%")
             }.accessibilityValue("\(Int((profile.opacity * 100).rounded()))%")
-            HStack {
-                Text(l.text("Full scale", "表盘量程"))
-                Spacer()
-                Button(l.text("Reset", "恢复默认")) { binding.redline.wrappedValue = SpeedScale.standard }
-                    .disabled(profile.redline == SpeedScale.standard)
-                Text("\(Int(profile.redline)) tok/s").monospacedDigit()
-                Stepper(l.text("Full scale", "表盘量程"), value: binding.redline, in: 50...2000, step: 50)
-                    .labelsHidden()
-            }
+            SpeedScaleControls(monitor: monitor, source: profile.orbSource, fixed: binding.redline)
         }
     }
 
@@ -226,32 +218,78 @@ struct OrbEditor: View {
     }
 }
 
+struct SpeedScaleControls: View {
+    @Bindable var monitor: LocalMonitor
+    let source: String
+    @Binding var fixed: Double
+    private var l: Language { monitor.model.language }
+
+    var body: some View {
+        let automatic = monitor.options.automaticScale
+        let peak = monitor.speedPeaks[source]
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(l.text("Full scale", "表盘量程"))
+                Picker(l.text("Scale mode", "量程模式"), selection: $monitor.options.automaticScale) {
+                    Text(l.text("Automatic", "自动")).tag(true)
+                    Text(l.text("Fixed", "固定")).tag(false)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .accessibilityIdentifier("speed.automaticScale")
+                Spacer()
+                if automatic {
+                    let rate = peak.formatted(.number.precision(.fractionLength(0...1)))
+                    Text(l.text("Peak \(rate) tok/s", "峰值 \(rate) tok/s")).monospacedDigit()
+                    Button(l.text("Reset peak", "重置峰值")) { monitor.resetSpeedPeak(for: source) }
+                        .disabled(peak == 0)
+                        .help(l.text("Learn a new peak for \(OrbSource.title(source)) from the next live sample.",
+                                     "从下一次实时采样开始，重新记录 \(OrbSource.title(source)) 的峰值。"))
+                } else {
+                    Button(l.text("Reset", "恢复默认")) { fixed = SpeedScale.standard }
+                        .disabled(fixed == SpeedScale.standard)
+                    Text("\(Int(fixed)) tok/s").monospacedDigit()
+                    Stepper(l.text("Full scale", "表盘量程"), value: $fixed, in: 50...2000, step: 50)
+                        .labelsHidden().accessibilityValue("\(Int(fixed)) tok/s")
+                }
+            }
+            Text(automatic
+                 ? l.text("All dials use the highest live speed for each source mix, including estimates. Peaks stay on this Mac until reset.",
+                          "菜单栏、悬浮球和坐舱按来源组合分别记录最高实时速度（含估算）。峰值保存在本机，直到手动重置。")
+                 : l.text("Each meter has its own fixed scale. The menu bar and cockpit use the primary meter’s setting.",
+                          "每个悬浮球可单独设置固定量程，菜单栏和坐舱使用主悬浮球的量程。"))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 private struct DialPreview: View {
     let profile: OrbProfile
     let options: MeterOptions
     let language: Language
     let light: Bool
     let active: Bool
-    @State private var speed = 154.0
+    let scale: Double
+    @State private var sample = 154.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let moving = active && !reduceMotion && options.effects != .off
+        let speed = sample * scale / SpeedScale.standard
         let preview = OrbPreview(profile: profile, options: options, speed: speed)
-        SpeedOrb(speed: speed, scale: profile.redline, style: profile.style, light: light, floating: true,
+        SpeedOrb(speed: speed, scale: scale, style: profile.style, light: light, floating: true,
                  effects: moving ? options.effects : .off, language: language,
                  dots: preview.agents, traffic: preview.traffic, information: preview.information,
                  auxiliary: profile.auxiliary, costUnit: options.showCost && profile.costUnit,
                  theme: profile.titles, customTitles: profile.customTitles)
             .opacity(profile.opacity)
             .task(id: moving) {
-                speed = 154
+                sample = 154
                 guard moving else { return }
                 let rates = [41.0, 168, 242, 496, 128, 154]
                 var index = 0
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(2.2)) } catch { return }
-                    speed = rates[index]
+                    sample = rates[index]
                     index = (index + 1) % rates.count
                 }
             }

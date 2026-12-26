@@ -122,6 +122,32 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(model.liveDevices, devices)
     }
 
+    @MainActor
+    func testTimeZoneChangeRetiresLoadedDataAndPreservesPickedDays() async throws {
+        let model = DashboardModel(demo: true)
+        await model.start()
+        defer { model.stop() }
+        let book = HistoryBook()
+        book.period = .custom
+        book.customStart = date(2025, 3, 29)
+        book.customEnd = date(2025, 3, 31)
+        await book.load(model)
+        XCTAssertTrue(book.covers(["codex", "claude"]))
+        let london = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        let shanghai = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        book.syncTimeZone(london)
+        book.syncTimeZone(shanghai)
+        XCTAssertFalse(book.covers(["codex", "claude"]))
+        XCTAssertEqual(book.data, .null)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = shanghai
+        XCTAssertEqual(calendar.component(.day, from: book.customStart), 29)
+        XCTAssertEqual(calendar.component(.day, from: book.customEnd), 31)
+        book.syncTimeZone()
+        await book.load(model)
+        XCTAssertTrue(book.covers(["codex", "claude"]))
+    }
+
     func testCSVRetainedAndUnfinishedColumnsFollowDateAndProvider() {
         let day = date(2026,12,26)
         let span = HistorySpan(.today, today: day, start: day, end: day)

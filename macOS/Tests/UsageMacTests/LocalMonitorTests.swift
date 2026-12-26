@@ -397,6 +397,7 @@ final class LocalMonitorTests: XCTestCase {
         for _ in 0..<60 where monitor.data == .null { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertNotNil(monitor.data["timestamp"].number)
         XCTAssertEqual(monitor.badge.value, MeterPalette.speed(monitor.total("speed")))
+        XCTAssertTrue(monitor.speedPeaks.values.isEmpty)
         XCTAssertTrue(monitor.samples.isEmpty)
         monitor.options.showBarSpeed = false
         XCTAssertEqual(monitor.data, .null)

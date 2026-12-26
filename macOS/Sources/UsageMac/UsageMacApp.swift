@@ -18,11 +18,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard startup == nil else { return }
+        model.updates.onRestart = {
+            RunLoop.main.perform { NSApplication.shared.terminate(nil) }
+        }
+        model.updates.start()
         monitor.start()
         startup = Task { [model] in await model.start() }
     }
     func applicationWillTerminate(_ notification: Notification) {
         startup?.cancel()
+        model.updates.stop()
         statusMenu.stop()
         monitor.stop()
         model.stop()

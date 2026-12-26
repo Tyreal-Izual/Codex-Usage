@@ -20,7 +20,7 @@ struct VehicleMotion {
     static func speed(tier: SpeedScale.Tier, rate: Double, scale: Double, range: [Double]) -> Double {
         guard tier != .idle, range.count == 2 else { return 0 }
         let next = SpeedScale.Tier(rawValue: tier.rawValue + 1)?.fraction ?? 1.4
-        let amount = min(1, max(0, (rate / max(scale, 1) - tier.fraction) / (next - tier.fraction)))
+        let amount = min(1, max(0, (rate / max(scale, SpeedScale.minimum) - tier.fraction) / (next - tier.fraction)))
         let speed = range[0] + (range[1] - range[0]) * amount
         // Project the faster tiers into the dial's limited frame rate. A
         // repeating pattern moving more than half a period per frame looks

@@ -1,8 +1,39 @@
 import Foundation
 
+/// The largest simultaneous live rate observed for each source mix. A combined
+/// record is never the sum of peaks that happened at different times.
+struct SpeedPeaks: Equatable {
+    private(set) var values: [String: Double]
+
+    init(_ saved: [String: Double] = [:]) {
+        values = saved.filter { OrbSource.choices.contains($0.key) && Self.valid($0.value) }
+    }
+
+    private static func valid(_ rate: Double) -> Bool {
+        rate.isFinite && rate >= SpeedScale.minimum
+    }
+
+    subscript(_ source: String) -> Double { values[source] ?? 0 }
+
+    mutating func observe(_ rates: [String: Double]) {
+        for choice in OrbSource.choices {
+            let rate = OrbSource.ids(choice).reduce(0.0) { total, id in
+                guard let value = rates[id], value.isFinite, value > 0 else { return total }
+                return total + value
+            }
+            if Self.valid(rate), rate > self[choice] { values[choice] = rate }
+        }
+    }
+
+    mutating func reset(_ choice: String) {
+        values.removeValue(forKey: choice)
+    }
+}
+
 /// The gauge, the menu and the vehicle titles share one scale.
 enum SpeedScale {
     static let standard = 2_000.0
+    static let minimum = 0.5
     static let segments = 36
 
     enum Tier: Int, CaseIterable {
@@ -74,8 +105,8 @@ enum SpeedScale {
     }
 
     static func tier(_ speed: Double, scale: Double) -> Tier {
-        guard speed.isFinite, speed >= 0.5 else { return .idle }
-        return Tier.allCases.last { speed >= $0.fraction * max(1, scale) } ?? .walk
+        guard speed.isFinite, speed >= minimum else { return .idle }
+        return Tier.allCases.last { speed >= $0.fraction * max(minimum, scale) } ?? .walk
     }
 
     static func format(_ speed: Double) -> String {

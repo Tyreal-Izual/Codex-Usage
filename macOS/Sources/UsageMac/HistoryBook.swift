@@ -15,6 +15,8 @@ final class HistoryBook {
     private(set) var collected: Set<String> = []
     private var loadedScope: UsageScope?
     private var loadedHosts: [String] = []
+    private(set) var timeZoneID = TimeZone.autoupdatingCurrent.identifier
+    private var calendarRevision = UUID()
     @ObservationIgnored private var inFlight: Task<Void, Never>?
 
     var span: HistorySpan { HistorySpan(period, today: today, start: customStart, end: customEnd) }
@@ -28,15 +30,40 @@ final class HistoryBook {
         if let host = scope.remoteHost, !hosts.contains(host) { scope = .combined }
     }
 
+    /// A date picker selects civil dates. Preserve those dates when midnight
+    /// moves, and retire any cached or in-flight report on the previous calendar.
+    func syncTimeZone(_ zone: TimeZone = .autoupdatingCurrent) {
+        guard zone.identifier != timeZoneID else { return }
+        var old = Calendar(identifier: .gregorian)
+        old.timeZone = TimeZone(identifier: timeZoneID) ?? .current
+        var new = old
+        new.timeZone = zone
+        func move(_ date: Date) -> Date {
+            new.date(from: old.dateComponents([.year, .month, .day], from: date)) ?? date
+        }
+        customStart = move(customStart)
+        customEnd = move(customEnd)
+        today = .now
+        timeZoneID = zone.identifier
+        calendarRevision = UUID()
+        data = .null
+        failed = false
+    }
+
     func covers(_ providers: Set<String>, hosts: [String]? = nil) -> Bool {
-        loadedScope == scope && (hosts == nil || loadedHosts == hosts) &&
+        timeZoneID == TimeZone.autoupdatingCurrent.identifier &&
+            loadedScope == scope && (hosts == nil || loadedHosts == hosts) &&
             collected == providers && data != .null && data["fromDate"].text <= HistorySpan.key(span.prior)
             && data["through"].text >= HistorySpan.key(span.last)
     }
 
     func load(_ model: DashboardModel, force: Bool = false, rebuild: Bool = false) async {
+        syncTimeZone()
+        let calendar = calendarRevision
+        let zone = timeZoneID
         let initialScope = scope
         while let inFlight { await inFlight.value }
+        guard calendar == calendarRevision, zone == TimeZone.autoupdatingCurrent.identifier else { return }
         guard !rebuild || initialScope == scope else { return }
         guard !Task.isCancelled, model.canReadHistory else { return }
         let sources = model.sources.intersection(["codex", "claude"])
@@ -45,7 +72,8 @@ final class HistoryBook {
         reconcile(hosts: hosts)
         let requested = scope
         func matches() -> Bool {
-            requested == scope && Self.hosts(model) == hosts &&
+            calendar == calendarRevision && zone == TimeZone.autoupdatingCurrent.identifier &&
+                requested == scope && Self.hosts(model) == hosts &&
                 model.sources.intersection(["codex", "claude"]) == sources
         }
         func publish(_ value: JSONValue) {
@@ -67,12 +95,14 @@ final class HistoryBook {
                     value = Self.sample(today: today, since: min(span.prior, HistorySpan.shifted(today, -179)), scope: requested)
                 } else {
                     if data == .null, !force,
-                       let previous = try? await model.dailyHistory(first: start, scope: requested, force: false, cached: true),
+                       let previous = try? await model.dailyHistory(first: start, scope: requested, force: false,
+                                                                    cached: true, timeZone: zone),
                        previous["cached"].flag == true, matches() {
                         publish(previous)
                     }
                     guard matches() else { return }
-                    value = try await model.dailyHistory(first: start, scope: requested, force: force, rebuild: rebuild)
+                    value = try await model.dailyHistory(first: start, scope: requested, force: force,
+                                                         rebuild: rebuild, timeZone: zone)
                 }
                 guard matches() else { return }
                 publish(value)

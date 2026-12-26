@@ -131,6 +131,48 @@ class SSHHistoryTests(unittest.TestCase):
             self.report("ssh:lab")
         self.assertEqual(self.report()["rows"],[])
 
+    def test_always_missing_host_preserves_local_history_after_cleanup_and_restart(self):
+        self.failed.add("pc")
+        def write(name, count, offset):
+            path = self.root / "mac/sessions" / (name + ".jsonl")
+            path.write_text("".join(self.row(offset+i, "token_usage_record",
+                payload=dict(response_id=f"{name}-{i}", usage=dict(input_tokens=50, output_tokens=10)))
+                for i in range(count)))
+            return path
+
+        old = write("old", 50, 0)
+        write("recent", 10, 86400)
+        def counts(result):
+            return sum(r["requests"] for r in result["rows"])
+
+        initial = self.report(force=True)
+        self.assertEqual(initial["devices"]["pc"]["state"], "missing")
+        old.rename(old.with_suffix(".retired"))
+        after = self.report(force=True)
+        cached = self.report(cached=True)
+        self.backend.history = UsageHistory(self.root/"mac", self.root/"mac", self.root)
+        restarted = self.report(force=True)
+        self.failed.clear()
+        recovered = self.report(force=True)
+        self.assertEqual([counts(r) for r in (initial, after, cached, restarted, recovered)], [60]*5)
+        self.assertEqual(after["retainedDays"], [self.first])
+        self.assertEqual(recovered["devices"]["pc"]["state"], "online")
+        self.assertEqual(counts(self.report("local", force=True)), 10)
+        self.assertEqual(counts(self.report("all", force=True)), 60)
+
+    def test_partial_scan_with_fewer_live_requests_keeps_the_saved_snapshot(self):
+        self.failed.add("pc")
+        self.codex("mac", "past", 90, 20)
+        today = (datetime.now().replace(hour=0, minute=0, second=0, microsecond=0) - self.start)
+        self.codex("mac", "today", 30, int(today.total_seconds()))
+        initial = self.report(force=True)
+        self.assertEqual(len(initial["rows"]), 2)
+        (self.root/"mac/sessions/today.jsonl").unlink()
+        # Today's live rows can change, but an incomplete scan must not
+        # write the smaller report over a stronger saved snapshot.
+        self.assertEqual(self.report(force=True)["rows"], initial["rows"][:1])
+        self.assertEqual(self.report(cached=True)["rows"], initial["rows"])
+
     def test_offline_stale_reconnect_and_incremental_files(self):
         self.failed.add("pc")
         self.codex("lab","r1",100,1)
@@ -150,6 +192,28 @@ class SSHHistoryTests(unittest.TestCase):
         known = [v["known"] for h,v in self.payloads if h=="lab"][-1]
         self.assertEqual(len(known),1)
         self.assertTrue(all(info["state"]=="online" for info in updated["devices"].values()))
+
+    def test_partial_snapshot_does_not_lose_new_days_or_downgrade_cached_coverage(self):
+        self.failed.add("pc")
+        self.codex("mac", "a", 90, 20)
+        self.codex("mac", "b", 30, 28)
+        self.report(force=True)
+        (self.root/"mac/sessions/a.jsonl").unlink()
+        self.codex("mac", "next-day", 60, 86401)
+        mixed = self.report(force=True)
+        self.assertEqual([r["output"] for r in mixed["rows"]], [120, 60])
+        self.assertEqual(mixed["retainedDays"], [self.first])
+        self.assertEqual(self.report(cached=True)["rows"], mixed["rows"])
+        with self.assertRaises(ValueError):
+            self.backend.handle(dict(action="report",report="mac-history",first=self.first,force=True,rebuild=True))
+        # Another missing host cannot replace the stronger on-disk snapshot.
+        self.failed.add("lab")
+        self.backend.history = UsageHistory(self.root/"mac", self.root/"mac", self.root)
+        after = self.report(force=True)
+        self.assertEqual(after["rows"], mixed["rows"])
+        self.assertNotIn("lab", self.report(cached=True)["devices"])
+        self.failed.clear()
+        self.assertEqual(self.report(force=True)["rows"], mixed["rows"])
 
     def test_invalid_delta_does_not_replace_last_good_data(self):
         self.codex("lab","r1",120,1)

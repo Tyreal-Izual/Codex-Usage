@@ -4,6 +4,52 @@ import Observation
 
 final class DashboardLifecycleTests: XCTestCase {
     @MainActor
+    func testLiveScalePersistsAcrossLaunchAndIgnoresHistoricalPeaks() async throws {
+        let fixture = ModelFixture()
+        defer { fixture.close() }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.name))
+        let model = fixture.model
+        await model.start()
+        let ready = await eventually { model.canRefresh }
+        XCTAssertTrue(ready)
+        fixture.client.heldReports = ["mac-live"]
+        let monitor = LocalMonitor(model: model, defaults: defaults)
+        defer { monitor.stop() }
+        monitor.options.showSystem = false
+        monitor.options.showNetwork = false
+        monitor.options.redline = 600
+        monitor.showPanel(true)
+        let waiting = await eventually { !fixture.client.held.isEmpty }
+        XCTAssertTrue(waiting)
+        let call = try XCTUnwrap(fixture.client.held.first)
+        fixture.client.held.removeFirst()
+        call.1.resume(returning: .object(["peak": .number(999), "sources": .object([
+            "codex": .object(["speed": .number(120), "estimated": .bool(true)]),
+            "claude": .object(["speed": .number(50)]), "desktop": .object(["speed": .number(30)])
+        ])]))
+        let updated = await eventually { monitor.data != .null }
+        XCTAssertTrue(updated)
+        XCTAssertEqual(monitor.badge.steps, 32)
+        XCTAssertEqual(monitor.speedScale(), 200)
+        XCTAssertEqual(monitor.speedScale(for: "claude"), 80)
+        monitor.showPanel(false)
+        let reopened = LocalMonitor(model: model, defaults: defaults)
+        XCTAssertEqual(reopened.speedScale(), 200)
+        var profile = OrbProfile()
+        profile.orbSource = "codex"
+        profile.redline = 450
+        XCTAssertEqual(reopened.speedScale(for: profile), 120)
+        reopened.options.automaticScale = false
+        XCTAssertEqual(reopened.speedScale(), 600)
+        XCTAssertEqual(reopened.speedScale(for: profile), 450)
+        reopened.options.automaticScale = true
+        reopened.resetSpeedPeak(for: "all")
+        let reset = LocalMonitor(model: model, defaults: defaults)
+        XCTAssertEqual(reset.speedPeaks["all"], 0)
+        XCTAssertEqual(reset.speedScale(for: profile), 120)
+    }
+
+    @MainActor
     func testLiveDevicesPersistIndependentlyAndAlwaysKeepOneDevice() {
         let suite = "LiveDeviceTests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
@@ -469,6 +515,33 @@ final class DashboardLifecycleTests: XCTestCase {
         XCTAssertFalse(model.needsReconnect)
         XCTAssertNil(model.connectionError)
         XCTAssertEqual(client.starts, 2)
+    }
+
+    @MainActor
+    func testHistoryDropsInFlightReplyEvenAfterTimeZoneRoundTrip() async throws {
+        let fixture = ModelFixture()
+        defer { fixture.close() }
+        await fixture.model.start()
+        let book = HistoryBook()
+        let initial = TimeZone.current
+        let alternative = try XCTUnwrap(TimeZone(secondsFromGMT: initial.secondsFromGMT() == 0 ? 28800 : 0))
+        fixture.client.heldReports = ["mac-history"]
+        let pending = Task { await book.load(fixture.model, force: true) }
+        let held = await eventually { !fixture.client.held.isEmpty }
+        XCTAssertTrue(held)
+        XCTAssertEqual(fixture.client.held.first?.0.values["timeZone"]?.text, initial.identifier)
+        book.syncTimeZone(alternative)
+        book.syncTimeZone(initial)
+        fixture.client.releaseFirst()
+        await pending.value
+        XCTAssertEqual(book.data, .null)
+        XCTAssertFalse(book.loading)
+        fixture.client.heldReports = []
+        await book.load(fixture.model)
+        XCTAssertNotEqual(book.data, .null)
+        let requests = fixture.client.requests.filter { $0.values["report"]?.text == "mac-history" }
+        XCTAssertEqual(requests.map { $0.values["cached"]?.flag }, [false, true, false])
+        XCTAssertTrue(requests.allSatisfy { $0.values["timeZone"]?.text == initial.identifier })
     }
 
     @MainActor

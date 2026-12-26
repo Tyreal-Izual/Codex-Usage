@@ -161,6 +161,7 @@ struct MeterOptions: Codable, Equatable {
     static let limit = 8
     var floating = false
     var showBarSpeed = true
+    var automaticScale = true
     var effects: OrbEffects = .vivid
     var primary = OrbProfile()
     private(set) var additional: [OrbProfile] = []

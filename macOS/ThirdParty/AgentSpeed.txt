@@ -1,3 +1,6 @@
+Automatic check timing and the in-app update controls reference Agent Speed's update design.
+https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9bafeb/spec/UPDATES.md
+
 Local performance measurements in local_performance.py reference section 6.9 of
 https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9bafeb/spec/METRICS.md
 

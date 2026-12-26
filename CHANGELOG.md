@@ -2,6 +2,28 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.3
+
+**Apple silicon · macOS 14.4+ · Build 34** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.3) · [Screenshots / 界面](docs/screenshots.md#v033)
+
+### English
+
+- **Update from About.** Usage checks GitHub for stable releases every six hours by default. Downloads start only when you choose **Update and Restart**. You can disable checks, skip a release or check manually.
+- **Automatic scale.** The menu, floating meters and cockpit use the highest live rate for each source mix. Records include estimates and stay on this Mac. Reset a peak or switch back to a fixed scale in Floating windows.
+- **Neon cockpit.** An animated vehicle moves into the background when the digits need room. Scroll the ranking without hiding the 30-second chart. Choose the visible row count and return delay. Defaults are three rows and five seconds.
+- **Usage history.** Changing time zones regroups requests without counting them twice. A host that has never connected no longer prevents the app from retaining closed days from other devices.
+- **Before upgrading.** The new history cache is rebuilt from available logs. Older files without a time zone remain on disk and are excluded from totals. Export any history that exists only in an old cache before upgrading.
+- **Installation.** Public v0.3.2 and earlier need a one-time upgrade using the installer or ZIP. Public speed sharing stays off at launch.
+
+### 简体中文
+
+- **应用内更新。** 可在「设置 → 关于」检查更新。默认每 6 小时检查一次正式版，点击「更新并重启」后才开始下载。可关闭自动检查、跳过版本或手动检查。
+- **自动量程。** 菜单栏、悬浮球和坐舱按来源组合记录最高实时速度，包含估算值。峰值只保存在本机，可在「悬浮窗」重置或切回固定量程。
+- **霓虹坐舱。** 动态载具在空间不足时淡入背景。排行可滚动，始终为 30 秒曲线留出空间。默认显示 3 行，停止操作 5 秒后回到榜首，两项均可调整。
+- **用量历史。** 切换时区后按当地日期重新分组，避免重复计数。即使有主机从未连上，也能保留其他设备已结束日期的汇总。
+- **升级前请注意。** 新缓存按可读日志重新建立。旧版没有时区标记的文件仍保留在磁盘上，相关汇总不计入新统计。如果部分记录只存在于旧缓存，建议升级前先导出 CSV。
+- **安装。** 公开的 v0.3.2 及更早版本需先用安装命令或 ZIP 升级一次。公开速度上报每次启动仍默认关闭。
+
 ## v0.3.2
 
 **Apple silicon · macOS 14.4+ · Build 27** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.2) · [Dials / 表盘](docs/screenshots.md#v032)

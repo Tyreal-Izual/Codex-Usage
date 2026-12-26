@@ -276,6 +276,36 @@ final class LocalMonitor {
     private(set) var failed = false
     private(set) var panelVisible = false
     private static let key = "localMeter.v1"
+    private static let peakKey = "liveSpeedPeaks.v1"
+    private(set) var speedPeaks: SpeedPeaks {
+        didSet {
+            if !model.demo { defaults.set(speedPeaks.values, forKey: Self.peakKey) }
+        }
+    }
+
+    func speedScale(for source: String = "all", fixed: Double? = nil) -> Double {
+        let peak = speedPeaks[source]
+        return options.automaticScale && peak > 0 ? peak : (fixed ?? options.redline)
+    }
+
+    func speedScale(for profile: OrbProfile) -> Double {
+        speedScale(for: profile.orbSource, fixed: profile.redline)
+    }
+
+    func resetSpeedPeak(for source: String) {
+        speedPeaks.reset(source)
+        updateBadge()
+    }
+
+    // Only feed accepted live readings into the scale. Historical peaks and
+    // preview samples must never revive a record after the user resets it.
+    private func observeSpeed() {
+        guard options.automaticScale, !model.demo, onlineDeviceCount > 0 else { return }
+        let rows = data["sources"]
+        var next = speedPeaks
+        next.observe(Dictionary(uniqueKeysWithValues: sources.map { ($0, rows[$0]["speed"].number ?? 0) }))
+        if next != speedPeaks { speedPeaks = next }
+    }
 
     var options: MeterOptions {
         didSet {
@@ -305,6 +335,7 @@ final class LocalMonitor {
         uploader = ReportUploader(defaults: defaults, demo: model.demo)
         prices = PriceBook(model: model, defaults: defaults)
         self.defaults = defaults
+        speedPeaks = model.demo ? SpeedPeaks() : SpeedPeaks(defaults.dictionary(forKey: Self.peakKey) as? [String: Double] ?? [:])
         neon = model.demo ? NeonOptions() : NeonOptions.load(defaults.data(forKey: Self.neonKey))
         options = model.demo ? MeterOptions() : MeterOptions.load(defaults.data(forKey: Self.key))
         uploader.demandChanged = { [weak self] previous in self?.reportingChanged(previous) }
@@ -457,6 +488,7 @@ final class LocalMonitor {
                 sampledSources = selection
             }
             data = request.activity ? value : .null
+            if request.activity { observeSpeed() }
             processSample = request.processes ? value["traffic"] : .null
             failed = false
         } catch {
@@ -475,7 +507,7 @@ final class LocalMonitor {
     }
 
     private func updateBadge() {
-        let next = MenuSpeedBadge(speed: onlineDeviceCount == 0 ? nil : total("speed"), scale: options.redline,
+        let next = MenuSpeedBadge(speed: onlineDeviceCount == 0 ? nil : total("speed"), scale: speedScale(),
                                   showsValue: options.showBarSpeed)
         if badge != next { badge = next }
     }

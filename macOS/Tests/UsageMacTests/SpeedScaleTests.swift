@@ -2,6 +2,60 @@ import XCTest
 @testable import UsageMac
 
 final class SpeedScaleTests: XCTestCase {
+    func testPersonalBestStartsAtZeroAndPreservesAllRelativeTiers() {
+        var peaks = SpeedPeaks()
+        peaks.observe(["codex": 0])
+        XCTAssertEqual(peaks["all"], 0)
+        XCTAssertEqual(SpeedScale.tier(0, scale: peaks["all"]), .idle)
+        peaks.observe(["codex": 104])
+        XCTAssertEqual(peaks["all"], 104)
+        XCTAssertEqual(SpeedScale.tier(104, scale: peaks["all"]), .rocket)
+        XCTAssertEqual(MeterPalette.heat(104, scale: peaks["all"]), 1)
+        peaks.observe(["codex": 200])
+        peaks.observe(["codex": 100])
+        peaks.observe([:])
+        XCTAssertEqual(peaks["all"], 200)
+        let rates = [0.0, 1, 4, 6, 8, 12, 16, 24, 34, 48, 68, 100, 140, 200]
+        XCTAssertEqual(rates.map { SpeedScale.tier($0, scale: peaks["all"]) }, SpeedScale.Tier.allCases)
+        XCTAssertEqual(MeterPalette.heat(100, scale: peaks["all"]), MeterPalette.heat(1000, scale: 2000))
+    }
+
+    func testSourcePeaksUseSimultaneousSamplesAndResetIndependently() {
+        var peaks = SpeedPeaks()
+        peaks.observe(["codex": 100, "claude": 10, "desktop": 20])
+        peaks.observe(["codex": 20, "claude": 100, "desktop": 15])
+        XCTAssertEqual(peaks["codex"], 100)
+        XCTAssertEqual(peaks["claude"], 115)
+        XCTAssertEqual(peaks["desktop"], 20)
+        XCTAssertEqual(peaks["codex+desktop"], 120)
+        XCTAssertEqual(peaks["all"], 135)
+        peaks.reset("all")
+        peaks.observe(["codex": 30])
+        XCTAssertEqual(peaks["all"], 30)
+        XCTAssertEqual(peaks["codex"], 100)
+    }
+
+    func testPeakRejectsInvalidRatesAndHasNoManualScaleLimits() {
+        var peaks = SpeedPeaks(["codex": -.infinity, "all": .nan, "other": 90])
+        peaks.observe(["claude": -1, "codex": .infinity, "desktop": 0.49])
+        XCTAssertTrue(peaks.values.isEmpty)
+        for rate in [0.5, 3.25, 38.5, 2451.5] {
+            peaks.observe(["codex": rate])
+            XCTAssertEqual(peaks["all"], rate)
+            XCTAssertEqual(SpeedScale.tier(rate, scale: peaks["all"]), .rocket)
+            XCTAssertEqual(MeterPalette.heat(rate, scale: peaks["all"]), 1)
+        }
+    }
+
+    func testAutomaticModeKeepsFixedPreferenceForSwitchingBack() throws {
+        var options = MeterOptions.load(Data(#"{"redline":450,"scaleVersion":3}"#.utf8))
+        XCTAssertTrue(options.automaticScale)
+        options.automaticScale = false
+        let restored = MeterOptions.load(try options.preferences())
+        XCTAssertFalse(restored.automaticScale)
+        XCTAssertEqual(restored.redline, 450)
+    }
+
     func testLightningFollowsDigitChangesWithoutRequiringHighSpeed() {
         var strike = DigitLightning()
         XCTAssertNil(strike.progress(at: 0))

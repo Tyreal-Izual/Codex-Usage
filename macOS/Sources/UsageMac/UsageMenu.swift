@@ -9,6 +9,9 @@ struct UsageMenu: View {
     private var model: DashboardModel { monitor.model }
     private var l: Language { model.language }
     var body: some View {
+        let banner = model.updates.release
+        let bannerHeight: CGFloat = 34
+        let fixedHeight: CGFloat = 42 + 48 + 2 + (banner == nil ? 0 : bannerHeight + 1)
         VStack(spacing: 0) {
             HStack {
                 Button {
@@ -33,6 +36,21 @@ struct UsageMenu: View {
             }
             .buttonStyle(.plain).padding(.horizontal, 17).frame(height: 42)
             Divider()
+            if let release = banner {
+                Button {
+                    model.updates.openAbout = true
+                    navigate(.settings)
+                } label: {
+                    HStack {
+                        Image(systemName: "arrow.down.circle.fill").foregroundStyle(MeterPalette.mint)
+                        Text(l.text("Usage \(release.version) available", "发现新版 Usage \(release.version)"))
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }.contentShape(Rectangle()).font(.callout.weight(.medium))
+                }
+                .buttonStyle(.plain).padding(.horizontal, 17).frame(height: bannerHeight)
+                Divider()
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if model.offersReconnect || model.connecting || monitor.failed {
@@ -73,9 +91,8 @@ struct UsageMenu: View {
                         SystemMeters(monitor: monitor)
                     }
                 }.padding(17).frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    // Fixed header, footer and the two separators.
-                    contentHeightChanged(ceil(height) + 42 + 48 + 2)
+                .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) + fixedHeight } action: { height in
+                    contentHeightChanged(height)
                 }
             }
             Divider()

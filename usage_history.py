@@ -4,11 +4,14 @@ from __future__ import annotations
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from bisect import bisect_right
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import json
 import math
+import os
+import re
 import threading
 import time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from activity_reader import TranscriptReader, fingerprint
 from history_worker import HistorySession
@@ -16,6 +19,38 @@ from local_activity import unique_responses
 from local_prices import api_estimate, review_period
 from ssh_history import HostHistory
 from usage_common import atomic_write_json
+
+
+class HistoryCalendar:
+    """Freeze the Mac's civil-day rules for the entire request, including SSH waits."""
+    def __init__(self, name=None):
+        if name is None:
+            # Older clients and standalone callers use the process's local calendar.
+            # Standard and daylight offsets stay stable across a DST transition.
+            self.zone = None
+            identity = ("local", os.environ.get("TZ"), time.tzname, time.timezone,
+                        time.altzone, time.daylight)
+        elif not isinstance(name, str) or not name or len(name) > 128:
+            raise ValueError("Invalid history time zone")
+        elif name in ("UTC", "GMT"):
+            self.zone = timezone.utc
+            identity = "UTC"
+        elif re.fullmatch(r"(?:GMT|UTC)[+-][0-9]{4}", name):
+            self.zone = datetime.strptime(name[3:], "%z").tzinfo
+            identity = str(self.zone)
+        else:
+            try:
+                self.zone = ZoneInfo(name)
+            except (ValueError, ZoneInfoNotFoundError) as exc:
+                raise ValueError("Invalid history time zone") from exc
+            identity = self.zone.key
+        self.key = fingerprint(json.dumps(identity))
+
+    def date(self, timestamp):
+        return datetime.fromtimestamp(timestamp, self.zone).date()
+
+    def midnight(self, day):
+        return datetime.combine(day, datetime.min.time(), tzinfo=self.zone).timestamp()
 
 
 class TrafficDays:
@@ -118,38 +153,44 @@ class UsageHistory(TranscriptReader):
     def __init__(self, codex, claude, cache_dir):
         super().__init__(codex, claude)
         self.traffic = TrafficDays(cache_dir)
-        self.path = cache_dir / "usage-history-v1.json"
+        self.cache_dir = cache_dir
+        self.scan_calendar = None
         self.identity = fingerprint(json.dumps([str(codex), str(claude)]))
         self.version = None
         self.saved_at = {}
         self.remote = {}
         self.cache_error = False
 
-    def cache_path(self, hosts, local):
-        if local and not hosts:
-            return self.path
-        scope = fingerprint(json.dumps([self.identity, local, sorted(hosts)]))
-        return self.path.with_name("usage-history-v1-" + scope + ".json")
+    @property
+    def path(self):
+        return self.cache_path((), True)
 
-    def _scope_path(self, hosts, local, enabled):
-        path = self.cache_path(hosts, local)
-        if enabled == self.roots.keys():
-            return path
-        return path.with_name(path.stem + "-" + fingerprint(",".join(sorted(enabled))) + ".json")
+    def cache_path(self, hosts, local, *, time_zone=None):
+        return self._scope_path(hosts, local, self.roots, HistoryCalendar(time_zone))
 
-    def cached(self, sources, first, *, hosts=(), local=True, archive=False):
+    def _scope_path(self, hosts, local, enabled, calendar):
+        # v1 has no time zone and may already mix two calendars. Never merge
+        # those totals or overwrite the old files when rebuilding from logs.
+        scope = fingerprint(json.dumps([self.identity, local, sorted(hosts), sorted(enabled), calendar.key]))
+        return self.cache_dir / ("usage-history-v2-" + scope + ".json")
+
+    def cached(self, sources, first, *, hosts=(), local=True, archive=False, time_zone=None):
         """A provisional view on cold start. Recheck the logs before exporting."""
+        enabled = frozenset(sources).intersection(self.roots)
+        calendar = HistoryCalendar(time_zone)
+        path = self._scope_path(hosts, local, enabled, calendar)
+        return self._read_cache(path, enabled, first, hosts, local, archive, calendar)
+
+    def _read_cache(self, path, enabled, first, hosts, local, archive, calendar):
         try:
-            enabled = frozenset(sources).intersection(self.roots)
-            path = self._scope_path(hosts, local, enabled)
-            if not path.exists():
-                path = self.cache_path(hosts, local)  # v0.3.0 single-provider cache
             if path.stat().st_size > 32 * 1024 * 1024:
                 return {}
             snapshot = json.loads(path.read_bytes())
-            if (snapshot["home"] != self.identity or snapshot["sources"] != sorted(enabled)
+            if (snapshot["calendar"] != calendar.key or snapshot["home"] != self.identity
+                    or snapshot["sources"] != sorted(enabled)
                     or not isinstance(snapshot["rows"], list) or not isinstance(snapshot.get("devices", {}), dict)
-                    or not archive and (snapshot["through"] != date.today().isoformat() or snapshot["fromDate"] > first)):
+                    or not archive and (snapshot["through"] != calendar.date(time.time()).isoformat()
+                                        or snapshot["fromDate"] > first)):
                 return {}
             fields = set(_counts()) | {"day", "model", "source"}
             for row in snapshot["rows"]:
@@ -190,9 +231,10 @@ class UsageHistory(TranscriptReader):
             return {}
 
     def report(self, sources, prices, first, *, now=None, force=False, hosts=(), local=True,
-               offline=(), configured=None, rebuild=False):
-        current = datetime.now() if now is None else datetime.fromtimestamp(now)
-        today = current.date()
+               offline=(), configured=None, rebuild=False, time_zone=None):
+        calendar = HistoryCalendar(time_zone)
+        current = time.time() if now is None else now
+        today = calendar.date(current)
         if not isinstance(first, str):
             raise ValueError("Missing history start date")
         start = date.fromisoformat(first)
@@ -201,8 +243,8 @@ class UsageHistory(TranscriptReader):
         enabled = frozenset(sources).intersection(self.roots)
         # Keep the widest range loaded in this session. Date navigation and
         # provider filters reuse parsed logs and never change dashboard settings.
-        floor = datetime.combine(start, datetime.min.time()).timestamp()
-        if local and self.selection and self.selection[1] == enabled:
+        floor = calendar.midnight(start)
+        if local and self.selection and self.selection[1] == enabled and self.scan_calendar == calendar.key:
             floor = min(floor, self.selection[0])
         if configured is not None:
             self.remote = {h: r for h, r in self.remote.items() if h in configured and r.sources == enabled}
@@ -219,7 +261,8 @@ class UsageHistory(TranscriptReader):
             if local:
                 if force:
                     self.next_scan = 0
-                self.scan(enabled, current.timestamp(), floor)
+                self.scan(enabled, current, floor)
+                self.scan_calendar = calendar.key
                 sessions.extend(self.files.values())
                 skipped += self.skipped
             for host, job in jobs.items():
@@ -230,15 +273,15 @@ class UsageHistory(TranscriptReader):
                 sessions.extend(remote.files.values())
                 revisions.append((host, remote.revision))
                 skipped += remote.skipped
-        path = self._scope_path(hosts, local, enabled)
-        revision = (prices.version, today, floor, enabled, local, tuple(revisions))
+        path = self._scope_path(hosts, local, enabled, calendar)
+        revision = (prices.version, calendar.key, today, floor, enabled, local, tuple(revisions))
         if self.summary is None or self.version != revision:
             days = defaultdict(_counts)
             # Convert each local midnight once. Use calendar days, including
             # the 23/25-hour days at daylight-saving transitions.
             dates = [date.fromordinal(n) for n in range(
-                datetime.fromtimestamp(floor).date().toordinal(), today.toordinal() + 2)]
-            boundaries = [datetime.combine(d, datetime.min.time()).timestamp() for d in dates]
+                calendar.date(floor).toordinal(), today.toordinal() + 2)]
+            boundaries = [calendar.midnight(d) for d in dates]
             for session, response in unique_responses(sessions):
                 if response.end < floor or response.end >= boundaries[-1]:
                     continue
@@ -269,22 +312,24 @@ class UsageHistory(TranscriptReader):
                             for (day, source, model, _), row in sorted(days.items())]
             self.version = revision
         missing = any(info["state"] == "missing" for info in states.values())
+        incomplete = skipped > 0 or any(v["state"] != "online" or v["partial"] for v in states.values())
+        if rebuild and incomplete:
+            raise ValueError("History rebuild requires a complete scan")
         if now is None and not local and missing:
-            previous = self.cached(enabled, first, hosts=hosts, local=False)
+            previous = self._read_cache(path, enabled, first, hosts, local, False, calendar)
             if previous:
                 return dict(previous, devices=states, offlineSnapshot=True)
         rows, retained = self.summary, []
-        lower = datetime.fromtimestamp(floor).date().isoformat()
-        incomplete = skipped > 0 or any(v["state"] != "online" or v["partial"] for v in states.values())
-        prior = self.cached(enabled, first, hosts=hosts, local=local, archive=True) if now is None else {}
-        if rebuild and incomplete:
-            raise ValueError("History rebuild requires a complete scan")
-        if prior and not rebuild and not missing:
+        lower = calendar.date(floor).isoformat()
+        prior = self._read_cache(path, enabled, first, hosts, local, True, calendar) if now is None and not rebuild else {}
+        if prior:
+            # A host can be missing from the very first scan. Its absence
+            # must not disable retention of other devices' closed days.
             rows, retained = preserve_days(prior["rows"], rows, today.isoformat(), lower)
         due = force or rebuild or path not in self.saved_at or time.monotonic() - self.saved_at[path] >= 60
-        if now is None and due and not (incomplete and prior and not prior["devices"]):
+        if now is None and due and self._can_save(prior, rows, states, incomplete):
             try:
-                atomic_write_json(path, dict(home=self.identity, sources=sorted(enabled),
+                atomic_write_json(path, dict(home=self.identity, calendar=calendar.key, sources=sorted(enabled),
                                   devices={fingerprint(h): state for h, state in states.items()},
                                   fromDate=lower, through=today.isoformat(), updated=time.time(),
                                   rows=rows, retainedDays=retained))
@@ -297,3 +342,15 @@ class UsageHistory(TranscriptReader):
                     fromDate=first, through=today.isoformat(), updated=time.time(),
                     traffic=self.traffic.snapshot(enabled) if local else {}, trafficError=local and self.traffic.failed,
                     devices=states, skipped=skipped, priceVersion=prices.version)
+
+    @staticmethod
+    def _can_save(prior, rows, states, incomplete):
+        if not prior or not incomplete:
+            return True
+        # Never replace a complete snapshot with a partial scan, or lose a
+        # previously covered host. Repeated partial scans can still add days.
+        previous = prior["devices"]
+        if not previous or any(v["state"] == "missing" and previous.get(h, {}).get("state") != "missing"
+                               for h, v in states.items()):
+            return False
+        return sum(r["requests"] for r in rows) >= sum(r["requests"] for r in prior["rows"])

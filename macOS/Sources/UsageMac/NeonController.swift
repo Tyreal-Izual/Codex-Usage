@@ -12,15 +12,16 @@ private struct NeonSurface: View {
     var body: some View {
         @Bindable var monitor = monitor
         let options = monitor.neon
+        let scale = monitor.speedScale(for: options.source)
         let sample = monitor.model.demo
-            ? NeonReading.demo(step: Int(monitor.data["timestamp"].number ?? 0), source:options.source, scale:monitor.options.redline)
+            ? NeonReading.demo(step: Int(monitor.data["timestamp"].number ?? 0), source:options.source, scale:scale)
             : NeonReading.read(monitor.data, selection:options.source, showProjects:monitor.options.showProjects,
                                available:monitor.onlineDeviceCount > 0 && monitor.sources.contains(where:{
                                    options.source == "all" || $0 == options.source || (options.source == "claude" && $0 == "desktop")
                                }))
         let dim = options.fadeIdle && !sample.active && (!hovered || options.ignoreClicks)
         let motion = !reduceMotion && monitor.options.effects != .off
-        NeonBoard(value:sample, options:options, language:l, scale:monitor.options.redline,
+        NeonBoard(value:sample, options:options, language:l, scale:scale,
                   effects:monitor.options.effects, light:monitor.neonLight, showCost:monitor.options.showCost,
                   monitor: monitor, allowExpansion:allowExpansion)
             .id(NeonScope(source: options.source, providers: monitor.sources,

@@ -8,6 +8,10 @@ Usage connects the SwiftUI app to its Python helper with private pipes. The nati
 
 The optional [Terminal command](../README.md#one-command-install) executes the repository’s [install.sh](../install.sh) from GitHub. It fetches the ZIP and checksum from GitHub Releases. The installer checks application metadata and signature locally. It does not read session logs or account credentials, install a background agent or change macOS security settings. By default it opens Usage after verification. Use `--no-launch` to install only. The app’s normal data-source settings take effect when it opens.
 
+Starting with v0.3.3, the packaged Mac app checks the public GitHub Releases API for this repository. Automatic checks start enabled and can be disabled under **Settings → About**. Checks use an ephemeral connection without GitHub credentials, account details, usage metrics, cookies or a device ID. GitHub can see your IP and request times. Last check time, skipped version and public release metadata are stored locally. This is independent of speed sharing and price updates.
+
+Only **Update and Restart** requests the ZIP and SHA-256 file. The updater accepts HTTPS on allowlisted GitHub hosts, verifies the archive, app identity, compatible OS and code signature, and uses a bundled helper for the handoff. The helper runs once and requests no administrator privileges. The checksum and ZIP are hosted by the same publisher. The ad-hoc signature checks integrity and does not establish an Apple-verified publisher identity.
+
 ## Control collection
 
 | Goal | What to do |
@@ -21,6 +25,7 @@ The optional [Terminal command](../README.md#one-command-install) executes the r
 
 ## Local data and previews
 
+- Automatic scaling saves only the highest observed live rate per source mix in local preferences. This includes in-flight estimates. Reset a record in **Settings → Floating windows**. Demo and settings samples do not affect records. Scale preferences and records stay on this Mac.
 - Neon cockpit is off by default. It reuses enabled live sources. SSH workers can include a hashed parent link for grouping while the board is on. This field never enters API reports. The settings illustration uses synthetic readings. The optional 30-second trace lives only in the panel’s memory. Turning on the cockpit does not enable public reporting.
 
 - With costs enabled and this Mac selected, the open menu can read up to 14 days of local Codex and Claude usage metadata for subscription estimates. These estimates stay in memory. SSH spend is excluded. No extra sign-in or provider requests are needed.
@@ -34,7 +39,7 @@ The optional [Terminal command](../README.md#one-command-install) executes the r
 
 ### Usage history cache
 
-Usage history defaults to this Mac and configured SSH hosts. Temporary read-only tasks return hashed identities, timestamps, models, counts and service tiers. The history page keeps request fingerprints in memory for deduplication. A single-host CSV includes the selected SSH name. Review it before sharing. The cache directory contains scope-specific `usage-history-v1*.json` files for daily source and model aggregates, timing, estimated costs and cache validation metadata. The existing process sampler stores daily bytes by source in `daily-traffic-v1.json` for up to 740 sampled dates. Disable process sampling to stop accumulation. Neither file contains message bodies, tool arguments, project paths or session IDs.
+Usage history defaults to this Mac and configured SSH hosts. Temporary read-only tasks return hashed identities, timestamps, models, counts and service tiers. The history page keeps request fingerprints in memory for deduplication. A single-host CSV includes the selected SSH name. Review it before sharing. The cache directory contains scope-specific `usage-history-v2-*.json` files for daily source and model aggregates, timing, estimated costs and cache validation metadata. The existing process sampler stores daily bytes by source in `daily-traffic-v1.json` for up to 740 sampled dates. Disable process sampling to stop accumulation. Neither file contains message bodies, tool arguments, project paths or session IDs.
 
 ## Connections and stored files
 
@@ -49,7 +54,7 @@ Usage history defaults to this Mac and configured SSH hosts. Temporary read-only
 
 The default Mac cache is `~/Library/Caches/codex-usage`. Public service snapshots and the private `ssh-usage` and `claude-ssh-usage` subdirectories share this root. The last successful host snapshot supports offline viewing. See [path overrides](development.md#configuration) and [Claude snapshot settings](claude-setup.md).
 
-Saved days can outlive their source logs. Usage compares daily request counts within one device and provider scope, preserves earlier aggregates when fewer records remain and labels retained days. A confirmed rebuild replaces saved totals for this scope with the loaded range. Removing the cache deletes saved aggregates. A rebuild never deletes logs.
+Saved days can outlive their source logs. Usage compares daily request counts within the same device selection, enabled providers and Mac time zone. It marks retained days even if a host is offline. Legacy v1 files lack time zone information and remain on disk, separate from current totals. A confirmed rebuild replaces saved totals for this scope with the loaded range. Removing the cache deletes saved aggregates. A rebuild never deletes logs.
 
 SSH clock samples and missing-directory labels stay on the Mac. Hovering a scored cockpit row requests the selected performance details over the private pipe. The local quota reader compares process-local account markers to avoid combining identified Codex accounts. None of these fields enter public speed reports.
 

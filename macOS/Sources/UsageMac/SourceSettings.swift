@@ -71,6 +71,7 @@ struct SourceSettings: View {
 
 struct AboutSettings: View {
     let language: Language
+    let updates: UpdateController
     private var version: String {
         let info = Bundle.main.infoDictionary
         guard let version = info?["CFBundleShortVersionString"] as? String,
@@ -95,6 +96,7 @@ struct AboutSettings: View {
                     }
                 }.padding(.vertical, 6)
             }
+            UpdateSection(updates: updates, language: language)
             Section(language.text("Project", "项目信息")) {
                 link(language.text("Source code", "项目源码"), "chevron.left.forwardslash.chevron.right",
                      "https://github.com/Tyreal-Izual/Codex-Usage")

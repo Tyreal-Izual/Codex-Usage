@@ -32,6 +32,12 @@ def check_build_target(app: Path, sdk: str) -> None:
 
 
 def check(app: Path, *, https: bool = False, development: bool = False) -> None:
+    updater = app.resolve() / "Contents/Helpers/UsageUpdate"
+    if development:
+        assert not updater.exists(), "Development build includes the release updater"
+    else:
+        assert os.access(updater, os.X_OK), "Release updater is missing"
+        subprocess.run(["codesign", "--verify", "--strict", str(updater)], check=True)
     helper = app.resolve() / "Contents/Resources/helper/usage-helper"
     art = json.loads((helper.parent.parent / "vehicles.json").read_text(encoding="utf-8"))
     assert art["version"] == 1 and len(art["vehicles"]) == 13
@@ -254,6 +260,12 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         assert {row["source"] for row in history["rows"]} == {"codex", "claude", "desktop"}
         assert sum(row["output"] for row in history["rows"]) == 180
         assert all("project" not in row and "id" not in row for row in history["rows"])
+        # Frozen Python must resolve the time zones supplied by the Swift calendar.
+        for zone in ("Europe/London", "Asia/Shanghai"):
+            zoned = json.loads(run("--sources", "codex,claude", payload=json.dumps({
+                "id": 1, "action": "report", "report": "mac-history", "first": first, "timeZone": zone,
+            }) + "\n"))["result"]
+            assert sum(row["output"] for row in zoned["rows"]) == 180
         # The fixture points SSH at a mirror of this Mac. Combined output
         # should match the local result exactly, even with copied archives.
         for scope in ("all", "ssh:fixture"):

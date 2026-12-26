@@ -45,7 +45,7 @@ private struct FloatingMeter: View {
         let appearance = p.style + (light ? "-day" : "-night") + p.orbSource
         let named = p.showName || (state.hovered && p.orbSource != "all")
         ZStack {
-            SpeedOrb(speed: reading.speed, scale: p.redline, style: p.style,
+            SpeedOrb(speed: reading.speed, scale: monitor.speedScale(for: p), style: p.style,
                      light: light, summary: state.hovered ? reading.summary : nil,
                      floating: true, effects: intensity, language: monitor.model.language,
                      dots: reading.lights, traffic: reading.transfer,

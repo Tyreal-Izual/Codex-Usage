@@ -137,6 +137,7 @@ final class DashboardModel {
     var diagnostics = ""
     private(set) var collectionIsSlow = false
     let demo: Bool
+    let updates: UpdateController
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let client: any CollectorConnection
     @ObservationIgnored private var tasks: [Report: Task<Void, Never>] = [:]
@@ -156,6 +157,7 @@ final class DashboardModel {
          client: (any CollectorConnection)? = nil, reconnectDelay: Duration = .seconds(12)) {
         self.defaults = defaults
         self.demo = demo
+        updates = UpdateController(defaults: defaults, demo: demo, target: UpdateController.installedBundle)
         self.client = client ?? CollectorClient()
         self.reconnectDelay = reconnectDelay
         language = Language(rawValue: defaults.string(forKey: "language") ?? "")
@@ -193,11 +195,12 @@ final class DashboardModel {
     var canReadHistory: Bool { connected && !connecting && deferredReports == nil }
 
     func dailyHistory(first: String, scope: UsageScope, force: Bool, cached: Bool = false,
-                      rebuild: Bool = false) async throws -> JSONValue {
+                      rebuild: Bool = false, timeZone: String = TimeZone.autoupdatingCurrent.identifier) async throws -> JSONValue {
         guard canReadHistory, !demo else { throw CancellationError() }
         return try await client.request("report", values: [
             "report": .string("mac-history"), "first": .string(first), "scope": .string(scope.id),
-            "force": .bool(force), "cached": .bool(cached), "rebuild": .bool(rebuild)
+            "force": .bool(force), "cached": .bool(cached), "rebuild": .bool(rebuild),
+            "timeZone": .string(timeZone)
         ])
     }
 

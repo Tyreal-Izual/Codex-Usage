@@ -2,6 +2,18 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## v0.3.3
+
+![Three ranked agent groups and a 30-second trace / 三行排行和 30 秒曲线](../img/macos/neon-ranking.png)
+
+The cockpit above uses simulated data and a fixed scale. The settings examples show the default 3 rows and 5 seconds in Chinese and a custom 4 rows and 12 seconds in English.
+
+图中使用模拟数据和固定量程。中文设置展示默认的 3 行、5 秒，英文设置展示自定义的 4 行、12 秒。
+
+| View / 界面 | English | 中文 |
+| --- | --- | --- |
+| Agent ranking / Agent 排行 | [Custom settings](../img/macos/ranking-en.png) | [默认设置](../img/macos/ranking-zh.png) |
+
 ## v0.3.2
 
 ![Eight floating dials using simulated data / 八种悬浮球的模拟读数](../img/macos/orb-styles.png)

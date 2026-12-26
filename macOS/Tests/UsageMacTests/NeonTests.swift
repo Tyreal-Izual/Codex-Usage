@@ -7,6 +7,33 @@ final class NeonTests: XCTestCase {
                   phase:speed > 0 ? "generating" : "idle", speed:speed, score:nil)
     }
 
+    func testVehicleFitsBetweenReadoutAndGaugeAtAllCockpitSizes() throws {
+        let fraction = try VehicleArtwork.load().fraction
+        for (width, height, end) in [(162.0, 68.0, 108.0), (202, 80, 124), (265, 90, 137)] {
+            let area = CGSize(width: width, height: height)
+            let line = CGRect(x: 0, y: 5, width: end, height: height * 0.52)
+            let vehicle = NeonVehiclePlacement(area: area, readout: line)
+            XCTAssertFalse(vehicle.backdrop)
+            XCTAssertEqual(vehicle.center.y, line.midY)
+            let radius = vehicle.side * fraction / 2
+            XCTAssertGreaterThan(vehicle.center.x - radius, line.maxX)
+            XCTAssertLessThan(vehicle.center.x + radius, width)
+        }
+    }
+
+    func testVehicleReactsToAvailableSpaceIndependentlyOfSpeed() {
+        let line = CGRect(x: 0, y: 8, width: 155, height: 42)
+        func placement(_ width: CGFloat) -> NeonVehiclePlacement {
+            NeonVehiclePlacement(area: CGSize(width: width, height: 80), readout: line)
+        }
+        let compact = placement(202)
+        let noGauge = placement(308)
+        XCTAssertTrue(compact.backdrop)
+        XCTAssertFalse(noGauge.backdrop)
+        XCTAssertGreaterThan(compact.side, noGauge.side)
+        XCTAssertTrue(placement(155).backdrop)
+    }
+
     func testDefaultOffAndDemandIsIndependentOfSystemTrafficAndAPI() throws {
         XCTAssertFalse(NeonOptions.load(nil).enabled)
         XCTAssertFalse(NeonOptions.load(Data("bad data".utf8)).enabled)
@@ -158,20 +185,88 @@ final class NeonTests: XCTestCase {
         XCTAssertTrue(ranking.gains.isEmpty)
     }
 
-    func testExpandedListPreservesLeadersAndMakesAllChildrenAccessible() {
-        var rows = (1...10).map { agent(String($0), Double(12 - $0)) }
-        rows[2].children = (1...8).map { agent("child-\($0)", 1, "3") }
+    func testRankingUpgradesOldSettingsAndRetainsCustomValues() throws {
+        var prior = NeonOptions()
+        prior.enabled = true
+        prior.size = .large
+        prior.source = "claude"
+        prior.positions["external"] = CGPoint(x: 123, y: 25)
+        let encoded = try JSONEncoder().encode(prior)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        fields.removeValue(forKey: "rankCount")
+        fields.removeValue(forKey: "returnSeconds")
+        var settings = NeonOptions.load(try JSONSerialization.data(withJSONObject: fields))
+        XCTAssertEqual(settings, prior)
+        XCTAssertEqual(settings.visibleRanks, 3)
+        XCTAssertEqual(settings.returnSeconds, 5)
+        settings.rankCount = 7
+        settings.returnSeconds = 13
+        settings.size = .small
+        XCTAssertEqual(settings.visibleRanks, 3)
+        var reopened = NeonOptions.load(try JSONEncoder().encode(settings))
+        XCTAssertEqual(reopened, settings)
+        reopened.size = .large
+        XCTAssertEqual(reopened.visibleRanks, 7)
+        fields["rankCount"] = 200
+        fields["returnSeconds"] = -1
+        let bounded = NeonOptions.load(try JSONSerialization.data(withJSONObject: fields))
+        XCTAssertEqual(bounded.visibleRanks, 7)
+        XCTAssertEqual(bounded.returnSeconds, 1)
+    }
+
+    func testAllRankCountsLeaveSpaceForTheTrace() {
+        let rows = (1...8).map { agent(String($0),Double($0)) }
+        XCTAssertEqual(NeonSize.allCases.map(\.maxRanks), [3, 5, 7])
         for size in NeonSize.allCases {
-            let list = NeonList(rows: rows, expanded: "3", capacity: size.rows)
-            XCTAssertEqual(list.visible.map(\.id), rows.prefix(size.rows-1).map(\.id))
-            XCTAssertTrue(list.children.isEmpty)
-            XCTAssertEqual(list.overflow.count, 8)
-            XCTAssertEqual((list.visible + list.omitted).map(\.speed).reduce(0,+), 65)
+            for count in 1...size.maxRanks {
+                let list = NeonList(rows: rows, expanded: nil, capacity: count)
+                XCTAssertEqual(list.viewportRows, count)
+                let height = size.rankRowHeight(count: count)
+                XCTAssertGreaterThanOrEqual(height, 25)
+                XCTAssertGreaterThanOrEqual(size.bodyHeight - CGFloat(count) * height, 39)
+                if count == 3 { XCTAssertEqual(height, size.rowHeight) }
+            }
         }
-        rows[2].children = Array(rows[2].children.prefix(2))
-        let inline = NeonList(rows: Array(rows.prefix(3)), expanded: "3", capacity: 5)
-        XCTAssertEqual(inline.children.count, 2)
+    }
+
+    func testRankViewportReservesTraceSpaceAndKeepsScrolledChildrenAccessible() {
+        var rows = (1...10).map { agent(String($0), Double(12 - $0)) }
+        rows[7].children = (1...8).map { agent("child-\($0)", 1, "8") }
+        let list = NeonList(rows: rows, expanded: "8", capacity: 3)
+        XCTAssertEqual(list.viewportRows, 3)
+        XCTAssertTrue(list.children.isEmpty)
+        XCTAssertEqual(list.overflow, rows[7].children)
+        for size in NeonSize.allCases {
+            XCTAssertGreaterThanOrEqual(size.bodyHeight - CGFloat(list.viewportRows) * size.rowHeight, 46)
+        }
+        for count in 0...10 {
+            XCTAssertEqual(NeonList(rows: Array(rows.prefix(count)), expanded: nil, capacity: 3).viewportRows, min(3,count))
+        }
+        rows[0].children = [agent("child",1,"1")]
+        let inline = NeonList(rows: Array(rows.prefix(2)), expanded: "1", capacity: 3)
+        XCTAssertEqual(inline.viewportRows, 3)
+        XCTAssertEqual(inline.children.count, 1)
         XCTAssertTrue(inline.overflow.isEmpty)
+        XCTAssertEqual(NeonList(rows: Array(rows.prefix(3)), expanded: "1", capacity: 3).overflow.count, 1)
+    }
+
+    func testRankingReturnsFiveSecondsAfterLastInteractionOnlyWhenScrolled() {
+        var idle = NeonRankReturn()
+        let now = ContinuousClock.now
+        idle.interacted(now: now)
+        XCTAssertNil(idle.deadline(after: 5))
+        idle.scrolled(offset: 34, now: now)
+        XCTAssertEqual(idle.deadline(after: 5), now.advanced(by: .seconds(5)))
+        XCTAssertEqual(idle.deadline(after: 1), now.advanced(by: .seconds(1)))
+        XCTAssertEqual(idle.deadline(after: 60), now.advanced(by: .seconds(60)))
+        idle.scrolled(offset: 68, now: now.advanced(by: .seconds(3)))
+        XCTAssertEqual(idle.deadline(after: 5), now.advanced(by: .seconds(8)))
+        idle.interacted(now: now.advanced(by: .seconds(6)))
+        XCTAssertEqual(idle.deadline(after: 5), now.advanced(by: .seconds(11)))
+        idle.scrolled(offset: 0)
+        XCTAssertNil(idle.deadline(after: 5))
+        idle.scrolled(offset: -12)
+        XCTAssertNil(idle.deadline(after: 5))
     }
 
     func testLiveTraceBoundsSamplesAndClearsGaps() {

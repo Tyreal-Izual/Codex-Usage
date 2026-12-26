@@ -123,8 +123,10 @@ class NativeBackend:
             else:
                 raise ValueError("Unknown history device")
             if request.get("cached") is True:
-                return self.history.cached(enabled, request.get("first"), hosts=selected_hosts, local=local)
+                return self.history.cached(enabled, request.get("first"), hosts=selected_hosts, local=local,
+                                           time_zone=request.get("timeZone"))
             return self.history.report(enabled, self.prices.table, request.get("first"), force=force,
+                                       time_zone=request.get("timeZone"),
                                        rebuild=force and request.get("rebuild") is True,
                                        hosts=selected_hosts, local=local, configured=hosts,
                                        offline=self.live.offline_hosts() if selected_hosts else ())

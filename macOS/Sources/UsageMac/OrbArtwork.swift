@@ -68,7 +68,7 @@ struct OrbitPhase {
 
 extension MeterPalette {
     static func heat(_ speed: Double, scale: Double) -> Double {
-        speed < 0.5 ? 0 : min(1, pow(speed / max(1, scale), 0.6))
+        speed < SpeedScale.minimum ? 0 : min(1, pow(speed / max(SpeedScale.minimum, scale), 0.6))
     }
 
     static func daySpectrum(_ position: Double, text: Bool = false) -> Color {

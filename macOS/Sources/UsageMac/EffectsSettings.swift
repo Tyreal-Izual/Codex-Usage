@@ -14,7 +14,7 @@ struct EffectPlayback {
 
     func speed(scale: Double) -> Double {
         let fraction = index.map { Self.levels[$0] } ?? 0.077
-        return (scale * fraction).rounded()
+        return scale * fraction
     }
 
     mutating func start() {
@@ -86,12 +86,18 @@ struct EffectsSettings: View {
     }
 
     private var profile: OrbProfile { options.profile(monitor.editingOrbID) ?? options.primary }
+    private func previewScale(floating: Bool) -> Double {
+        let scale = floating ? monitor.speedScale(for: profile) : monitor.speedScale()
+        // A manually picked tier must remain reachable above the idle threshold.
+        return previewTier == nil ? scale : max(50, scale)
+    }
+
     private func previewSpeed(scale: Double) -> Double {
         previewTier?.previewRate(scale: scale) ?? playback.speed(scale: scale)
     }
 
     private func dial(floating: Bool) -> some View {
-        let scale = floating ? profile.redline : options.redline
+        let scale = previewScale(floating: floating)
         let speed = previewSpeed(scale: scale)
         let preview = OrbPreview(profile: profile, options: options, speed: speed)
         let size: CGFloat = floating ? 156 : 132
@@ -114,8 +120,9 @@ struct EffectsSettings: View {
     }
 
     private var controls: some View {
-        let speed = previewSpeed(scale: profile.redline)
-        let tier = SpeedScale.tier(speed, scale: profile.redline)
+        let scale = previewScale(floating: true)
+        let speed = previewSpeed(scale: scale)
+        let tier = SpeedScale.tier(speed, scale: scale)
         return HStack(spacing: 18) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {

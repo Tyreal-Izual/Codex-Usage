@@ -1,7 +1,10 @@
 from datetime import date, datetime, timedelta, timezone
 import json
+import os
+import sys
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -31,6 +34,89 @@ class HistoryTests(unittest.TestCase):
 
     def report(self):
         return self.history.report(self.sources, BUNDLED, self.first, force=True)
+
+    def write_midnight_fixture(self):
+        # All 440 finish on Jan 9 in London. Only the last 112 move to Jan 10 in Shanghai.
+        self.first = "2025-01-08"
+        base = datetime(2025, 1, 9, 12, tzinfo=timezone.utc)
+        self.session.write_text("".join(
+            json.dumps(dict(timestamp=(base + timedelta(hours=9 if i >= 328 else 0, seconds=i)).isoformat(),
+                            type="token_usage_record", payload=dict(response_id=str(i),
+                            usage=dict(input_tokens=50, output_tokens=10)))) + "\n"
+            for i in range(440)))
+
+    def test_timezone_round_trip_preserves_counts_without_mixing_daily_snapshots(self):
+        self.write_midnight_fixture()
+        results = []
+        if hasattr(time, "tzset"):
+            try:
+                with patch.dict(os.environ):
+                    for zone in ("Europe/London", "Asia/Shanghai", "Europe/London"):
+                        os.environ["TZ"] = zone
+                        time.tzset()
+                        results.append(self.report())
+            finally:
+                time.tzset()
+        else:
+            for zone in ("GMT", "GMT+0800", "GMT"):
+                results.append(self.history.report(self.sources, BUNDLED, self.first, force=True, time_zone=zone))
+        self.assertEqual([sum(r["requests"] for r in data["rows"]) for data in results], [440]*3)
+        self.assertEqual([sum(r["output"] for r in data["rows"]) for data in results], [4400]*3)
+        self.assertEqual([data["retainedDays"] for data in results], [[], [], []])
+        self.assertEqual([r["requests"] for r in results[1]["rows"]], [328,112])
+        self.assertEqual(results[0]["rows"], results[2]["rows"])
+
+    def test_named_calendar_cache_isolated_across_restarts_and_old_mixed_cache(self):
+        self.write_midnight_fixture()
+        west, east = "GMT", "GMT+0800"
+        backend = NativeBackend(sources=frozenset(self.sources), cache_dir=self.root)
+        self.addCleanup(backend.close)
+        backend.history = self.history
+        def query(zone, cached=False):
+            return backend.handle(dict(action="report", report="mac-history", first=self.first,
+                                        timeZone=zone, cached=cached, force=True))
+
+        a = query(west)
+        self.assertEqual([r["requests"] for r in a["rows"]], [440])
+        self.assertEqual(query(east, cached=True), {})
+        b = query(east)
+        self.assertEqual([r["requests"] for r in b["rows"]], [328, 112])
+        self.assertEqual(a["rows"], query(west, cached=True)["rows"])
+        self.assertEqual(b["rows"], query(east, cached=True)["rows"])
+        self.assertEqual(sum(r["inputs"] for r in a["rows"]), sum(r["inputs"] for r in b["rows"]))
+        self.assertAlmostEqual(sum(r["cost"] for r in a["rows"]), sum(r["cost"] for r in b["rows"]))
+        path = self.history.cache_path((), True, time_zone=west)
+        snapshot = json.loads(path.read_bytes())
+        snapshot["rows"].append(b["rows"][-1])
+        snapshot.pop("calendar")
+        legacy = self.root/"usage-history-v1.json"
+        legacy.write_text(json.dumps(snapshot))
+        path.write_bytes(legacy.read_bytes())
+        backend.history = UsageHistory(self.root, self.root, self.root)
+        self.assertEqual(query(west, cached=True), {})
+        self.assertEqual(query(west)["rows"], a["rows"])
+        self.assertEqual(json.loads(legacy.read_bytes()), snapshot)
+        with self.assertRaises(ValueError):
+            query("../invalid-zone")
+
+    def test_dst_midnights_regroup_even_when_start_offset_is_unchanged(self):
+        # The two zones start at UTC+0 in January. London moves forward in March.
+        if sys.platform == "win32":
+            # Windows can lack an IANA database. The named-zone test above
+            # still exercises the fixed offsets emitted by Foundation.
+            from zoneinfo import available_timezones
+            if "Europe/London" not in available_timezones():
+                return
+        self.first = "2025-01-01"
+        end = datetime(2025, 3, 30, 23, 30, tzinfo=timezone.utc)
+        self.session.write_text(json.dumps(dict(timestamp=end.isoformat(), type="token_usage_record",
+                                 payload=dict(response_id="dst",usage=dict(output_tokens=10))))+"\n")
+        def days(zone):
+            result = self.history.report(self.sources, BUNDLED, self.first, time_zone=zone)
+            return [r["day"] for r in result["rows"]]
+        self.assertEqual(days("UTC"), ["2025-03-30"])
+        self.assertEqual(days("Europe/London"), ["2025-03-31"])
+        self.assertEqual(days("UTC"), ["2025-03-30"])
 
     def test_closed_day_survives_cleanup_restart_and_restoration(self):
         self.session.write_text(self.context()+self.usage("r", 30))

@@ -29,6 +29,7 @@ fi
 BIN_DIR="$("${SWIFT_BUILD[@]}" --show-bin-path)"
 cp "$BIN_DIR/UsageMac" "$APP/Contents/MacOS/UsageMac"
 if [[ "$MODE" == --development ]]; then
+  rm -f "$APP/Contents/Helpers/UsageUpdate"
   # This runner deliberately keeps the checkout dependency for fast iteration.
   HELPER_SOURCE="$ROOT/.build/development-helper"
   rm -rf "$HELPER_SOURCE"
@@ -40,6 +41,11 @@ path.write_text('#!/bin/sh\nexec ' + shlex.quote(sys.executable) + ' -B ' + shle
 path.chmod(0o755)
 PY
 else
+  mkdir -p "$APP/Contents/Helpers"
+  xcrun swiftc -O -target "$(uname -m)-apple-macosx14.4" -sdk "$MACOS_SDK" -DUSAGE_UPDATE_HELPER \
+    macOS/Sources/UsageMac/UpdateRelease.swift macOS/Sources/UsageMac/UpdateBundle.swift \
+    macOS/Updater/main.swift -o "$APP/Contents/Helpers/UsageUpdate"
+  codesign --force --sign - "$APP/Contents/Helpers/UsageUpdate"
   if [[ ! -x .build/python/bin/python ]]; then "$PYTHON" -m venv .build/python; fi
   .build/python/bin/python -m pip install --disable-pip-version-check -r scripts/requirements-build.txt
   export PYINSTALLER_CONFIG_DIR="$ROOT/.build/pyinstaller-cache"

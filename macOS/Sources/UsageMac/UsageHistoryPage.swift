@@ -39,7 +39,7 @@ struct UsageHistoryPage: View {
     }
     private var ready: Bool { !providers.isEmpty && book.covers(providers, hosts: hosts) }
     private var queryID: String {
-        [book.scope.id, hosts.joined(separator: ","), providers.sorted().joined(),
+        [book.scope.id, book.timeZoneID, hosts.joined(separator: ","), providers.sorted().joined(),
          String(model.canReadHistory), HistorySpan.key(book.span.prior)].joined(separator: "|")
     }
     private func refresh() { Task { await book.load(model, force: true) } }
@@ -128,11 +128,17 @@ struct UsageHistoryPage: View {
         .alert(l.text("Export failed", "导出失败"), isPresented: Binding(
             get: { exportError != nil }, set: { if !$0 { exportError = nil } }
         )) { Button(l.text("OK", "好")) { exportError = nil } } message: { Text(exportError ?? "") }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            custom = false
+            rebuilding = false
+            book.syncTimeZone()
+        }
         .task(id: queryID) {
             book.today = .now
             await book.load(model)
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                book.syncTimeZone()
                 book.today = .now
                 if model.automatic { await book.load(model) }
             }
@@ -149,8 +155,8 @@ struct UsageHistoryPage: View {
         if !values.retainedDays.isEmpty {
             HStack {
                 let count = values.retainedDays.count
-                Label(l.text("Saved totals used on \(count) days with fewer logs",
-                             "有 \(count) 天的日志减少，沿用已保存的汇总"), systemImage: "clock.arrow.circlepath")
+                Label(l.text("Saved totals used for \(count) days with incomplete coverage",
+                             "有 \(count) 天的记录不完整，沿用已保存的汇总"), systemImage: "clock.arrow.circlepath")
                     .help(values.retainedDays.sorted().joined(separator: ", "))
                 Spacer()
                 Button(l.text("Rebuild…", "重建…")) { rebuilding = true }
@@ -206,7 +212,7 @@ struct UsageHistoryPage: View {
             let excluded = missing.joined(separator: ", ")
             VStack(alignment: .leading, spacing: 4) {
                 if !missing.isEmpty {
-                    Label(l.text("Offline · excluded · ", "离线未计入 · ") + excluded, systemImage: "wifi.slash")
+                    Label(l.text("Offline · no fresh data · ", "离线 · 无新数据 · ") + excluded, systemImage: "wifi.slash")
                 }
                 if !stale.isEmpty {
                     Label(l.text("Last sync used · ", "计入上次同步的用量 · ") + synced,
