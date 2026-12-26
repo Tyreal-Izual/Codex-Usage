@@ -16,7 +16,7 @@ This runs the [installer](install.sh) from `main`. It downloads the latest stabl
 
 **Upgrading from public v0.3.2 or earlier?** Quit Usage with `⌘Q` and run the command above once, or replace the app manually. The installer reuses an existing copy in `/Applications` or `~/Applications` and preserves settings. A fresh install uses `/Applications` when writable and `~/Applications` otherwise. Usage is ad-hoc signed and has not been notarized by Apple. See [Apple’s opening instructions](https://support.apple.com/en-us/102445) if prompted.
 
-**Before upgrading**, export a CSV from [Usage history](#usage-history) if any days exist only in your old cache. Version 0.3.3 rebuilds local summaries by time zone using available logs.
+**When upgrading from v0.3.2 or earlier**, export a CSV from [Usage history](#usage-history) if any days exist only in your old cache. The first upgrade rebuilds summaries by time zone using available logs.
 
 **In-app updates** are in **Settings → About → Software update**. Automatic checks start enabled. When due, Usage checks GitHub 30 seconds after launch and every six hours thereafter. Click a new release in the menu panel to see its notes. Choose **Update and Restart** to download, verify and replace the running app in its writable folder. You can cancel during download or verification, skip a version or check manually to see a skipped version again. Demo mode disables updates. See [update privacy and limits](docs/privacy.md#installation).
 
@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.3
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.4
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.3) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.4) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.3 · Build 34](CHANGELOG.md#v033)** adds in-app updates, automatic scaling and a [scrollable cockpit ranking](#neon-cockpit). It fixes history across time zones and offline devices. Public speed sharing stays off at launch. [Data and privacy](docs/privacy.md)
+> **[v0.3.4 · Build 36](CHANGELOG.md#v034)** restores scrolling in the [price table](docs/screenshots.md#v034). On v0.3.3, choose **Settings → About → Software update → Update and Restart**.
 
 ## Download
 
@@ -148,7 +148,7 @@ The menu, meters and cockpit share the mode. Each source mix keeps its own highe
 
 **Click a price for its breakdown.** A source row shows that source's estimate for today. **Today → API equivalent** combines enabled sources on the selected live devices. Usage multiplies each category's token count by its USD price per million and divides by one million. Uncached input, cache reads, cache writes and output are priced separately. Rounding happens after aggregation.
 
-Use **Settings → Prices** to search by model or provider. Switch between Standard, Fast and Ultrafast to see prices, long-context thresholds and temporary rates. Usage checks whether an update is due about one minute after launch and every 24 hours thereafter. You can disable automatic checks or select **Check now**. If an update fails, Usage keeps the last valid cache or [bundled price table](model-prices.json). The next live read after an update reprices today's requests.
+Use **Settings → Prices** to search by model or provider. Scroll inside the [table](img/macos/prices-compact-en.png) to browse models. Scroll outside it to reach the other controls in a short window. Switch between Standard, Fast and Ultrafast to see prices, long-context thresholds and temporary rates. Usage checks whether an update is due about one minute after launch and every 24 hours thereafter. You can disable automatic checks or select **Check now**. If an update fails, Usage keeps the last valid cache or [bundled price table](model-prices.json). The next live read after an update reprices today's requests.
 
 Click a price to compare request counts and subtotals by tier. At launch the bundled table covers 77 models, including 33 with Fast prices and four with Ultrafast prices. Updates can change this coverage. The recorded request tier takes priority over session settings. Usage treats `priority` as Fast and `superfast` as Ultrafast, applying the applicable rate period at response completion. Missing tier prices are excluded and flagged. Check your provider's statement for actual subscription charges, credits and spending.
 

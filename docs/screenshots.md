@@ -2,6 +2,16 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## v0.3.4
+
+Hover over the price rows to scroll through models. In a short window, scroll outside the table to reach the update controls. Both screenshots use the bundled catalog in demo mode.
+
+把指针移到价格行上滚动即可查看其他模型。窗口较矮时，在表格外滚动可回到价格更新选项。两张截图均使用演示模式下的内置价目表。
+
+| View / 界面 | English | 中文 |
+| --- | --- | --- |
+| Prices / 模型价格 | [Short window](../img/macos/prices-compact-en.png) | [完整页面](../img/macos/prices-scroll-zh.png) |
+
 ## v0.3.3
 
 ![Three ranked agent groups and a 30-second trace / 三行排行和 30 秒曲线](../img/macos/neon-ranking.png)

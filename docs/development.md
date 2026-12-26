@@ -174,6 +174,10 @@ python3 -B scripts/check_updater.py
 
 ### UI checks
 
+[Prices](../macOS/Sources/UsageMac/ModelPrices.swift) keeps its native table in a scrollable page with group boxes. A grouped SwiftUI Form can suppress wheel input on a nested Table even when the document is taller than the viewport. [ScrollingTests](../macOS/Tests/UsageMacTests/ScrollingTests.swift) sends wheel events directly to offscreen views and checks that their offsets change. It covers a short Prices page, a wide dashboard table and a long API request preview.
+
+Check all three price tiers, a provider filter, no matches and clearing the filter. Scroll to the last row and back. In a short window, confirm that the update controls can be reached by scrolling outside the table.
+
 The SwiftUI Settings scene uses ten native toolbar tabs. [SettingsFormObserver](../macOS/Sources/UsageMac/SettingsFormObserver.swift) measures the outer form, resizes from the top edge within the current screen and restores its scroll offset. Check dynamic sections, rapid switches, long panes and Reduce Motion.
 
 - Use `--demo` for [screenshots](screenshots.md). Check both languages, keyboard access, dashboard resizing, source changes, close/reopen and quit cleanup. Test export separately with isolated fixtures.

@@ -2,6 +2,24 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.4
+
+**Apple silicon · macOS 14.4+ · Build 36** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.4) · [Screenshots / 界面](docs/screenshots.md#v034)
+
+### English
+
+- **Prices** now scrolls through the full model list in Standard, Fast and Ultrafast. Switch tiers or search for a model without losing access to the remaining rows.
+- **Smaller windows** keep the price table and settings page independently scrollable. Pricing, history and data collection are unchanged.
+- **Regression checks** now exercise wheel input in Prices, wide dashboard tables and the API request preview.
+- **Upgrade** from v0.3.3 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **模型价格** 修复标准、Fast 和 Ultrafast 价格表无法滚动的问题。切换档位或搜索模型后，仍可滚动查看完整结果。
+- **小窗口** 支持分别滚动价格表和外层设置页。计价、用量历史和数据采集逻辑保持不变。
+- **回归测试** 新增模型价格表、主窗口宽表格和 API 报文预览的滚轮事件检查。
+- **升级方式** v0.3.3 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.3
 
 **Apple silicon · macOS 14.4+ · Build 34** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.3) · [Screenshots / 界面](docs/screenshots.md#v033)

@@ -122,10 +122,32 @@ struct PriceSettings: View {
     private var l: Language { book.model.language }
 
     var body: some View {
-        Form {
-            Section(l.text("Price updates", "价格更新")) {
-                Toggle(l.text("Check for new prices daily", "每天检查模型价格更新"), isOn: $book.automatic)
-                    .disabled(book.model.demo)
+        // A grouped Form disables the nested Table's own scroll view on macOS.
+        // Keep the page scrollable on short screens and the table independent.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                updates
+                prices
+            }
+            .frame(maxWidth: 704)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .task { await book.load() }
+    }
+
+    private var updates: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 9) {
+                Toggle(isOn: $book.automatic) {
+                    Text(l.text("Check for new prices daily", "每天检查模型价格更新"))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+                .disabled(book.model.demo)
+                Divider()
                 HStack {
                     let catalog = book.catalog
                     let version = Int(catalog["version"].number ?? 0)
@@ -136,6 +158,7 @@ struct PriceSettings: View {
                     Button(l.text("Check now", "立即检查")) { Task { await book.load(force: true) } }
                         .disabled(book.model.demo || book.loading || !book.model.connected)
                 }
+                Divider()
                 HStack {
                     if book.model.demo {
                         Text(l.text("Demo uses bundled prices. No network requests.", "演示模式使用内置价格，不联网。"))
@@ -151,26 +174,35 @@ struct PriceSettings: View {
                             .formatted(.dateTime.month().day().hour().minute().locale(l.locale)))
                     }
                 }.font(.callout).foregroundStyle(.secondary)
-            }
-            Section(l.text("API equivalent · USD per million tokens", "API 等值 · 美元 / 百万 token")) {
+            }.padding(4)
+        } label: {
+            Text(l.text("Price updates", "价格更新")).font(.headline)
+        }
+    }
+
+    private var prices: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 16) {
                     Picker(l.text("Service tier", "加速档位"), selection: $mode) {
                         ForEach(PriceMode.allCases) { Text($0.title(l)).tag($0) }
-                    }.labelsHidden().pickerStyle(.segmented)
+                    }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: .infinity, alignment: .leading)
                     TextField(l.text("Filter models", "搜索模型"), text: $search,
                               prompt: Text(l.text("Model or provider", "搜索模型或厂商")))
                         .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 196)
                 }
+                Divider()
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
                     table(now: timeline.date)
                 }
+                Divider()
                 Text(l.text("Only models priced for the selected tier appear. Thresholds use input tokens including cache. A dash means the model has no separate rate for that category.",
                             "只列出该档位已定价的模型。长上下文按含缓存的输入量判断。「—」表示该项未单列价格。"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            }.padding(4)
+        } label: {
+            Text(l.text("API equivalent · USD per million tokens", "API 等值 · 美元 / 百万 token")).font(.headline)
         }
-        .settingsForm()
-        .task { await book.load() }
     }
 
     private func table(now: Date) -> some View {
@@ -212,6 +244,7 @@ struct PriceSettings: View {
             TableColumn(l.text("Write 1h", "写入 1h")) { Text($0.rate("cacheWrite1h")) }.width(min: 55, ideal: 80)
             TableColumn(l.text("Output", "输出")) { Text($0.rate("output")) }.width(min: 50, ideal: 70)
         }
+        .tableStyle(.bordered(alternatesRowBackgrounds: true))
         .monospacedDigit()
         .frame(height: min(260, max(104, 32 + CGFloat(rows.count) * 46)))
         .overlay {

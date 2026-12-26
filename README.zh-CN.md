@@ -16,7 +16,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 
 **从公开的 v0.3.2 或更早版本升级**　按 `⌘Q` 退出 Usage，再运行上面的命令或手动替换应用。脚本沿用已有安装位置和设置。首次安装优先选择可写的 `/Applications`，否则使用 `~/Applications`。应用采用临时签名，未经 Apple 公证。如遇系统提示，可查看 [Apple 的打开说明](https://support.apple.com/zh-cn/102445)。
 
-**升级前请留意历史数据。** v0.3.3 按时区重新建立汇总。若部分历史只存在于旧缓存，建议升级前先在「用量历史」导出 CSV。详见[历史统计与重建](#用量历史副页)。
+**从 v0.3.2 或更早版本升级时**，应用会按时区重新建立历史汇总。若部分历史只存在于旧缓存，建议升级前先在「用量历史」导出 CSV。详见[历史统计与重建](#用量历史副页)。
 
 **应用内更新**　打开 **设置 → 关于 → 软件更新**。自动检查默认开启，首次到期时在启动 30 秒后检查，之后每 6 小时检查一次。发现新版时点击菜单面板的提示即可查看更新说明，选择「更新并重启」后才会下载、校验并替换当前应用。可在下载或校验时取消，也可跳过该版本。手动检查会再次显示跳过的版本。请把应用放在可写目录中。演示模式不检查或安装更新。详见[更新隐私与限制](docs/privacy.zh-CN.md#安装时的网络访问)。
 
@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.3
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.4
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.3) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.4) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.3 · 构建 34](CHANGELOG.md#v033)** 新增应用内更新、自动量程和[可滚动的霓虹坐舱排行](#霓虹坐舱)，修复跨时区和离线历史统计。公开上报每次启动仍默认关闭。详见[隐私与数据范围](docs/privacy.zh-CN.md)。
+> **[v0.3.4 · 构建 36](CHANGELOG.md#v034)** 修复[模型价格表](docs/screenshots.md#v034)无法滚动的问题。使用 v0.3.3 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
 
 ## 手动安装
 
@@ -146,7 +146,9 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 **点击金额查看明细。** 来源行显示单个来源的今日估算，「今天 → API 等值费用」显示合计。普通输入、缓存读取、缓存写入和输出分别乘以模型对应的每百万 token 美元单价，再除以一百万。合计前不取整。
 
-在 **设置 → 模型价格** 按模型名或厂商搜索，切换标准、Fast、Ultrafast 查看单价、长上下文门槛和限时价格。正常启动约一分钟后检查是否到期，此后每 24 小时检查一次。可关闭自动检查或点「立即检查」。更新失败时继续使用上次有效缓存或[内置价格表](model-prices.json)。更新成功后，下一次实时读取会重新计算今天的费用。
+在 **设置 → 模型价格** 按模型名或厂商搜索，切换标准、Fast、Ultrafast 查看单价、长上下文门槛和限时价格。把指针移到[价格表](img/macos/prices-scroll-zh.png)内滚动可查看其余模型。窗口较矮时，在表格外滚动可查看页面其他选项。
+
+正常启动约一分钟后检查是否到期，此后每 24 小时检查一次。可关闭自动检查或点「立即检查」。更新失败时继续使用上次有效缓存或[内置价格表](model-prices.json)。更新成功后，下一次实时读取会重新计算今天的费用。
 
 随包价目表收录 77 个模型，其中 33 个有 Fast 价格，4 个有 Ultrafast 价格。后续更新可能调整收录范围。点击金额还可查看各档位的请求数和小计。优先采用请求记录的档位，其次使用会话设置。`priority` 对应 Fast，`superfast` 对应 Ultrafast。按响应结束时间选择适用价期。缺少对应档位单价的请求会排除并标注。面板估算的是 API 等值费用，订阅费、额度抵扣和实际扣款请核对服务商账单。
 
