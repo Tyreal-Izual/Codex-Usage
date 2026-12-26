@@ -155,7 +155,7 @@ private struct QuotaLine: View {
         return LimitFormatting.resetWeekday(reset, language: l)
     }
 
-    private var line: some View {
+    private var quotaContent: some View {
         HStack(spacing: 6) {
             Text(window.period).foregroundStyle(.secondary).frame(width: 19, alignment: .leading)
             bar
@@ -171,15 +171,28 @@ private struct QuotaLine: View {
         .contentShape(Rectangle())
     }
 
+    private var quotaButton: some View {
+        Button(action: toggleDetails) { quotaContent }
+            .buttonStyle(.plain)
+            .background(RowAnchor(view: anchor))
+            .onHover(perform: hoverDetails)
+    }
+
+    private func toggleDetails() {
+        inspector.toggle(window.inspectorID, at: anchor, monitor: monitor)
+    }
+
+    private func hoverDetails(_ inside: Bool) {
+        inspector.hover(inside, id: window.inspectorID, at: anchor, monitor: monitor)
+    }
+
     var body: some View {
-        Button {
-            inspector.toggle(window.inspectorID, at: anchor, monitor: monitor)
-        } label: { line }
-        .buttonStyle(.plain)
-        .background(RowAnchor(view: anchor))
-        .onHover { inspector.hover($0, id: window.inspectorID, at: anchor, monitor: monitor) }
-        .accessibilityIdentifier("quota." + window.id)
-        .accessibilityLabel(window.provider + " " + window.period + " " + window.percent + l.text(" used", " 已用"))
-        .accessibilityHint(l.text("Show subscription window details", "查看周期用量和额度估算"))
+        let used: String = l.text(" used", " 已用")
+        let label: String = "\(window.provider) \(window.period) \(window.percent)\(used)"
+        let hint: String = l.text("Show subscription window details", "查看周期用量和额度估算")
+        return quotaButton
+            .accessibilityIdentifier("quota.\(window.id)")
+            .accessibilityLabel(Text(verbatim: label))
+            .accessibilityHint(Text(verbatim: hint))
     }
 }
