@@ -2,9 +2,9 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
-These captures use simulated data from the v0.2.0 Mac UI. The settings window automatically fits the active pane. Capture times, account limits, network rates and prices are examples. Select a language to open the full image.
+These captures use simulated data from the v0.2.x Mac UI. The settings window automatically fits the active pane. Capture times, account limits, network rates and prices are examples. Select a language to open the full image.
 
-以下是 v0.2.0 Mac 界面的模拟数据截图。设置窗口会按当前标签页内容调整高度。点击语言可查看完整图片。账户额度、速率和金额仅作示例。
+以下是 v0.2.x Mac 界面的模拟数据截图。设置窗口会按当前标签页内容调整高度。点击语言可查看完整图片。账户额度、速率和金额仅作示例。
 
 ![Day and night dials during a rate change / 速度变化时的日夜表盘](../img/macos/day-night.png)
 
@@ -17,9 +17,13 @@ These captures use simulated data from the v0.2.0 Mac UI. The settings window au
 | Prices by tier / 按档位查看单价 | [Prices](../img/macos/prices-en.jpg) | [模型价格](../img/macos/prices-zh.jpg) |
 | Sampled transfers / 网速与累计量 | [Network traffic](../img/macos/network-en.jpg) | [网络流量](../img/macos/network-zh.jpg) |
 
-To see the animation, open **Settings → Effects → Preview effects**. To explore without using an account, quit Usage first and launch the installed app with `open /Applications/Usage.app --args --demo`.
+## Menu dial · 菜单栏仪表
 
-在「设置 → 特效 → 预览特效」中可观看动态演示。若要以模拟数据浏览整个应用，请先完全退出 Usage，再运行上方命令。
+![Idle, all 13 speed tiers and two day-mode examples / 待机、13 种动态造型和两款日间车身](../img/macos/vehicles.png)
+
+In v0.2.1, choose **Settings → Effects → Vehicle** and press **Preview effects**. The last two dials show the car and sports car in daylight. To explore without using an account, quit Usage first and launch the installed app with `open /Applications/Usage.app --args --demo`.
+
+在 v0.2.1 的「设置 → 特效 → 预览载具」中选择造型，点击「预览特效」即可观看动作。图中最后两格为汽车和跑车的日间样式。若要以模拟数据浏览整个应用，请先完全退出 Usage，再运行上方命令。
 
 ## Historical screenshots
 

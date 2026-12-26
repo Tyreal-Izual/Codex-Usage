@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Sample the configured range without publishing any readings to LocalMonitor.
 struct EffectPlayback {
-    private static let levels = [0.0, 0.021, 0.077, 0.13, 0.36, 0.56, 0.83, 1, 0.28, 0.077]
+    private static let levels = [0.0, 0.021, 0.077, 0.10, 0.20, 0.36, 0.56, 1, 0.28, 0.077]
     private(set) var index: Int?
     private(set) var completion: TimeInterval?
     private(set) var record: TimeInterval?
@@ -38,6 +38,7 @@ struct EffectsSettings: View {
     @Bindable var monitor: LocalMonitor
     let isActive: Bool
     @State private var playback = EffectPlayback()
+    @State private var previewTier: SpeedScale.Tier?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var language: Language { monitor.model.language }
     private var options: MeterOptions { monitor.options }
@@ -55,6 +56,12 @@ struct EffectsSettings: View {
                 }.padding(.vertical, 6)
             }
             Section(language.text("Preview", "效果预览")) {
+                Picker(language.text("Vehicle", "预览载具"), selection: $previewTier) {
+                    Text(language.text("Automatic", "自动切换")).tag(SpeedScale.Tier?.none)
+                    ForEach(SpeedScale.Tier.allCases.dropFirst(), id: \.self) { tier in
+                        Text(tier.name(language)).tag(Optional(tier))
+                    }
+                }
                 HStack(spacing: 0) {
                     dial(floating: true)
                     Divider().frame(height: 152)
@@ -78,7 +85,9 @@ struct EffectsSettings: View {
         .onDisappear { playback.stop() }
     }
 
-    private var speed: Double { playback.speed(scale: options.redline) }
+    private var speed: Double {
+        previewTier?.previewRate(scale: options.redline) ?? playback.speed(scale: options.redline)
+    }
 
     private func dial(floating: Bool) -> some View {
         let agents = MeterAgent.allCases.filter { !floating || options.orbSource == "all" || options.orbSource == $0.rawValue }
@@ -89,7 +98,7 @@ struct EffectsSettings: View {
             SpeedOrb(speed: speed, scale: options.redline, style: options.style, light: monitor.lightDial,
                      hero: !floating, floating: floating, effects: playback.playing ? options.effects : .off,
                      language: language, dots: speed > 0 ? agents : [], traffic: traffic,
-                     completion: playback.completion, record: playback.record)
+                     completion: playback.completion, record: previewTier == nil || previewTier == .rocket ? playback.record : nil)
                 .frame(width: size, height: size)
                 .opacity(floating ? options.opacity : 1)
                 .frame(height: 218)

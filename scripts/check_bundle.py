@@ -32,6 +32,12 @@ def check_build_target(app: Path, sdk: str) -> None:
 
 def check(app: Path, *, https: bool = False, development: bool = False) -> None:
     helper = app.resolve() / "Contents/Resources/helper/usage-helper"
+    art = json.loads((helper.parent.parent / "vehicles.json").read_text(encoding="utf-8"))
+    assert art["version"] == 1 and len(art["vehicles"]) == 13
+    assert {model["key"] for model in art["vehicles"]} == {
+        "walk", "bicycle", "ebike", "motorcycle", "car", "sportsCar", "bulletTrain",
+        "raceCar", "maglev", "jetliner", "fighterJet", "hypersonic", "rocket",
+    }
     with tempfile.TemporaryDirectory() as directory:
         home = Path(directory)
         codex = home / "codex"
@@ -64,7 +70,7 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         if development:
             assert not (helper.parent / "_internal").exists(), "Development bundle retained frozen libraries"
         else:
-            for notice in ("Python.txt", "PyInstaller.txt", "OpenSSL.txt", "Zstandard.txt"):
+            for notice in ("Python.txt", "PyInstaller.txt", "OpenSSL.txt", "Zstandard.txt", "AgentSpeed.txt"):
                 assert (helper.parent / "Licenses" / notice).stat().st_size > 0, notice
         assert replies[2]["result"]["data"]["sqlite_threads"]["selected"]["tokens_used_sum"] == 42
         # Execute the shipped SSH worker in an isolated fixture shell.

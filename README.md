@@ -8,7 +8,7 @@ See how fast Codex and Claude are writing in the menu bar. Open the dashboard fo
 
 ![Day and night meters showing lightning around the digits as simulated output jumps from 42 to 154 tok/s](img/macos/day-night.png)
 
-> **[v0.2.0 · Build 12](CHANGELOG.md#v020)** adds a live menu, a floating meter and daily model pricing. Screenshots use demo data. See [what runs locally](docs/privacy.md) before enabling additional sources.
+> **[v0.2.1 · Build 13](CHANGELOG.md#v021)** gives the menu dial [13 animated models](img/macos/vehicles.png). Preview any of them in Settings. Screenshots use demo data. See [what runs locally](docs/privacy.md) before enabling additional sources.
 
 ## Download
 
@@ -50,7 +50,7 @@ open /Applications/Usage.app --args --demo
 | Wake-up | Generation and enabled process traffic from selected sources wake the meter. The two transfer rows disappear when traffic stops. |
 | Effects | Vivid is the default. Fast changes send arcs from the digits to the rim. Max adds branches. Soft keeps rolling digits without lightning. Off and Reduce Motion use static readings. |
 
-- **Settings → Effects → Preview effects** plays an eight-second simulation of the floating meter and menu dial side by side. Change the intensity or stop at any time. The preview works with the meter disabled and leaves usage totals unchanged.
+- **Settings → Effects → Preview effects** plays an eight-second simulation of the floating meter and menu dial side by side. Set **Vehicle** to **Automatic** for a speed sweep, or pick a model to watch it in motion at a steady rate. The preview works with the meter disabled and leaves usage totals unchanged.
 - Hover to restore a faded meter, enlarge it by 5% and see today's output and agents active in the last ten minutes. Moving away restarts the idle timers. With motion disabled, the size stays fixed.
 - Drag to reposition or right-click to change appearance or turn the meter off. Usage remembers positions separately for each display. Changing keyboard focus leaves the meter in place. **Reset position** moves it to the focused display. Click-through disables hovering and dragging. Use **Settings → Floating meter** to turn off click-through or reset the position.
 
@@ -84,7 +84,7 @@ Press `⌘,` to open Settings. Use the native toolbar at the top to switch betwe
 | Connections | SSH hosts, usage scope, setup checks and collector reconnection |
 | Menu bar | Rate, chart, agent metric, project names, prices, history, network and system load |
 | [Floating meter](img/macos/meter-en.jpg) | Source, appearance, dial, size, scale, snapping, click-through, idle timers and network wake-up |
-| [Effects](img/macos/effects-en.jpg) | Off, Soft, Vivid, Max and preview controls |
+| [Effects](img/macos/effects-en.jpg) | Off, Soft, Vivid, Max and individual vehicle previews |
 | [Network traffic](img/macos/network-en.jpg) | Mac transfers, process counters and the shared network wake-up switch |
 | [Prices](img/macos/prices-en.jpg) | Daily updates, manual checks and searchable model prices by tier |
 | About | Build, source code, privacy and third-party notices |
@@ -121,4 +121,4 @@ All hosts shows local usage, additional deduplicated SSH usage and the full tota
 
 [Development and checks](docs/development.md) · [Radar rules](docs/radar.md) · [CLI and SSH commands](README_OLD.md) · [Legacy web API](WEB_DASHBOARD.md)
 
-The Codex collector derives from [MacSteini/Codex-Usage](https://github.com/MacSteini/Codex-Usage). Frederick Zou independently maintains the native app and additional integrations. The [MIT license](LICENCE) retains both copyright notices. The meter design, performance metrics and price data draw on [Agent Speed](macOS/ThirdParty/AgentSpeed.txt). This project is independent of OpenAI and Anthropic.
+The Codex collector derives from [MacSteini/Codex-Usage](https://github.com/MacSteini/Codex-Usage). Frederick Zou independently maintains the native app and additional integrations. The [MIT license](LICENCE) retains both copyright notices. The [vehicle artwork and motion data](macOS/Resources/vehicles.json) come from [Agent Speed](macOS/ThirdParty/AgentSpeed.txt) under MIT. Its design, performance metrics and price data also inform this project. This project is independent of OpenAI and Anthropic.

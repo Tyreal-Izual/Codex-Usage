@@ -27,21 +27,30 @@ enum SpeedScale {
             }
         }
 
-        var symbol: String {
+        var artKey: String {
             switch self {
-            case .idle: return "figure.stand"
-            case .walk: return "figure.walk.motion"
-            case .bicycle, .ebike: return "bicycle"
-            case .motorcycle: return "motorcycle"
-            case .car: return "car.side"
-            case .sportsCar: return "car.side.fill"
-            case .bulletTrain: return "tram"
-            case .raceCar: return "flag.checkered.2.crossed"
-            case .maglev: return "tram.fill"
-            case .jetliner, .fighter: return "airplane"
-            case .hypersonic: return "bolt.horizontal.fill"
-            case .rocket: return "bolt.fill"
+            case .idle, .walk: "walk"
+            case .bicycle: "bicycle"
+            case .ebike: "ebike"
+            case .motorcycle: "motorcycle"
+            case .car: "car"
+            case .sportsCar: "sportsCar"
+            case .bulletTrain: "bulletTrain"
+            case .raceCar: "raceCar"
+            case .maglev: "maglev"
+            case .jetliner: "jetliner"
+            case .fighter: "fighterJet"
+            case .hypersonic: "hypersonic"
+            case .rocket: "rocket"
             }
+        }
+
+        func previewRate(scale: Double) -> Double {
+            guard self != .idle else { return 0 }
+            guard self != .rocket else { return scale }
+            let lower = max(0.5, fraction * scale)
+            let upper = (Self(rawValue: rawValue + 1)?.fraction ?? 1) * scale
+            return (lower + upper) / 2
         }
 
         func name(_ language: Language) -> String {

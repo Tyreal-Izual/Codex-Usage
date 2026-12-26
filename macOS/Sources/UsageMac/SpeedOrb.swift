@@ -108,10 +108,17 @@ struct SpeedOrb: View {
                     coasting = false
                 }
                 if hero {
-                    TimelineView(.animation(minimumInterval: 1 / 24, paused: !moving)) { timeline in
-                        MeterVehicle(symbol: tier.symbol, color: color,
-                                     phase: orbit.phase(at: timeline.date.timeIntervalSinceReferenceDate), moving: moving)
-                    }.frame(width: d, height: d)
+                    ZStack {
+                        MeterVehicle(tier: tier, speed: speed, scale: scale, color: color, light: light,
+                                     effects: animated ? effects : .off)
+                            .id(tier)
+                            .transition(.asymmetric(insertion: .offset(x: -d * 0.22).combined(with: .opacity),
+                                                    removal: .offset(x: d * 0.26).combined(with: .opacity)))
+                    }
+                    .frame(width: d, height: d)
+                    .animation(animated ? .easeInOut(duration: 0.28) : nil, value: tier)
+                    .mask(RadialGradient(colors: [.white, .clear], center: .center,
+                                         startRadius: d * 0.306, endRadius: d * 0.358))
                 } else {
                     readout(d)
                 }

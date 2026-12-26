@@ -14,6 +14,11 @@ https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9ba
 https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9bafeb/macos/Sources/AgentSpeed/MenuBar/StatusItemLayout.swift
 https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9bafeb/macos/Sources/AgentSpeed/MenuBar/StatusItemArtist.swift
 
+The bundled vehicle illustrations, motion parameters, rigs and scenery in
+macOS/Resources/vehicles.json are from Agent Speed (unmodified, version 1).
+https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9bafeb/spec/assets/vehicles.json
+The local SwiftUI renderer adapts the motion design described in DESIGN section 4c.
+
 MIT License
 
 Copyright (c) 2026 zoefix

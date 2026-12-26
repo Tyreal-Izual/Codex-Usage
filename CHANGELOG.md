@@ -2,6 +2,22 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.2.1
+
+**Apple silicon · macOS 14.4+ · Build 13**
+
+### English
+
+- The car and sports car now face right with trails behind them. The sedan, low sports coupe and open-wheel race car have distinct silhouettes.
+- The menu dial uses [13 vector models](img/macos/vehicles.png) from [Agent Speed](macOS/ThirdParty/AgentSpeed.txt) under MIT. Walking, pedaling, wheels, rails and exhaust animate with speed. Off and Reduce Motion retain the illustrations without movement.
+- In **Settings → Effects**, pick a vehicle and press **Preview effects** to isolate a tier. **Automatic** still cycles through sample speeds. The floating meter keeps its numeric readout and existing speed thresholds.
+
+### 简体中文
+
+- 汽车和跑车都改为车头向右、尾迹向左。轿车、带尾翼的低趴跑车和开轮赛车各有独立轮廓。
+- 菜单栏仪表采用 [Agent Speed](macOS/ThirdParty/AgentSpeed.txt) 按 MIT 许可发布的 [13 套矢量造型](img/macos/vehicles.png)。步行、脚踏、车轮、轨道和尾焰随速度变化。关闭特效或开启系统「减弱动态效果」时保留静态造型。
+- 在 **设置 → 特效 → 预览载具** 中选定一个档位，再点 **预览特效** 即可单独观看。选择「自动切换」可恢复变速演示。悬浮球仍显示数字，速度分档保持不变。
+
 ## v0.2.0
 
 **Apple silicon · macOS 14.4+ · Build 12**

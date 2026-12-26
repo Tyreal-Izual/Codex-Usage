@@ -8,7 +8,7 @@
 
 ![模拟速度从 42 升至 154 tok/s 时，白天和夜晚两种悬浮球的数字电弧](img/macos/day-night.png)
 
-> **[v0.2.0 · 构建 12](CHANGELOG.md#v020)** 新增菜单栏实时面板、悬浮球和每日模型价格更新。截图均使用模拟数据。启用其他来源前可查看[隐私与数据范围](docs/privacy.zh-CN.md)。
+> **[v0.2.1 · 构建 13](CHANGELOG.md#v021)** 菜单栏仪表换上了 [13 套动态造型](img/macos/vehicles.png)，可在设置里逐一预览。截图均使用模拟数据。启用其他来源前可查看[隐私与数据范围](docs/privacy.zh-CN.md)。
 
 ## 第一次使用
 
@@ -50,7 +50,7 @@ open /Applications/Usage.app --args --demo
 | 唤醒 | 所选来源开始生成或出现已启用的进程流量时恢复显示。流量停止后，上传和下载两行自动消失。 |
 | 特效 | 默认「灵动」。数字快速变化时出现电弧，「全开」增加分叉。「柔和」保留数字滚动，关闭特效或开启系统「减弱动态效果」时读数直接切换。 |
 
-- 打开 **设置 → 特效 → 预览特效**，并排观看悬浮球和菜单栏仪表的 8 秒模拟演示。可随时切换强度或停止。预览无需开启桌面悬浮球，也不计入用量。
+- 打开 **设置 → 特效 → 预览特效**，并排观看悬浮球和菜单栏仪表的 8 秒模拟演示。将「预览载具」设为「自动切换」可观看变速过程，也可以选定一种造型，观察它在固定速度下的动作。预览无需开启桌面悬浮球，也不计入用量。
 - 鼠标移入圆盘会恢复显示并放大 5%，显示所选来源的今日输出和近 10 分钟活跃 Agent 数。移开后重新计时。关闭动效时不放大。
 - 拖动可移动，每块显示器分别记住位置，切换键盘焦点时悬浮球留在原屏幕。右键可切换外观或停用。「重置位置」会将悬浮球移到当前焦点所在屏幕。开启鼠标穿透后，悬停和拖动不可用。可在 **设置 → 悬浮球** 关闭穿透或重置位置。
 
@@ -84,7 +84,7 @@ open /Applications/Usage.app --args --demo
 | 连接 | SSH 主机、显示用量范围、检查配置、重新连接采集器 |
 | 菜单栏 | 实时数字、曲线、Agent 指标、项目名、费用、历史、流量和系统使用率 |
 | [悬浮球](img/macos/meter-zh.jpg) | 来源、外观、表盘、尺寸、量程、吸附、鼠标穿透、空闲行为和流量唤醒 |
-| [特效](img/macos/effects-zh.jpg) | 关闭、柔和、灵动、全开，以及预览和停止 |
+| [特效](img/macos/effects-zh.jpg) | 关闭、柔和、灵动、全开，以及分档载具预览 |
 | [网络流量](img/macos/network-zh.jpg) | 整机上下行、进程采样和悬浮球流量唤醒 |
 | [模型价格](img/macos/prices-zh.jpg) | 每日更新、手动检查、搜索模型以及按加速档位查看 API 单价 |
 | 关于 | 版本、项目源码、隐私说明和第三方许可 |
@@ -121,4 +121,4 @@ open /Applications/Usage.app --args --demo
 
 [开发与检查](docs/development.md) · [Radar 规则](docs/radar.zh-CN.md) · [CLI 与 SSH 命令](README_OLD.md) · [旧版 Web API](WEB_DASHBOARD.md)
 
-Codex 采集核心源自 [MacSteini/Codex-Usage](https://github.com/MacSteini/Codex-Usage)，原生应用与新增集成由 Frederick Zou 独立维护。[MIT 许可](LICENCE)保留双方版权声明。仪表设计、性能指标与价格数据参考 [Agent Speed](macOS/ThirdParty/AgentSpeed.txt)。本项目独立于 OpenAI 和 Anthropic。
+Codex 采集核心源自 [MacSteini/Codex-Usage](https://github.com/MacSteini/Codex-Usage)，原生应用与新增集成由 Frederick Zou 独立维护。[MIT 许可](LICENCE)保留双方版权声明。[载具图形与运动参数](macOS/Resources/vehicles.json)直接采用 [Agent Speed](macOS/ThirdParty/AgentSpeed.txt) 的 MIT 授权资源。仪表设计、性能指标与价格数据也参考了该项目。本项目独立于 OpenAI 和 Anthropic。
