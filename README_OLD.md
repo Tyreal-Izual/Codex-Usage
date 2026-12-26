@@ -2,7 +2,7 @@
 
 [Mac app](README.md) · [中文指南](README.zh-CN.md) · [Legacy web interface](WEB_DASHBOARD.md)
 
-Run these commands at the checkout root with Python 3.10 or later. The CLI produces snapshots. The live speed chart, floating meter, performance cards and offline API equivalent are features of the [native Mac panel](README.md#live-activity-and-floating-meter).
+Run these commands at the checkout root with Python 3.10 or later. The CLI produces snapshots. Use the [Mac app](README.md#live-activity-and-floating-meter) for live speed, independent meters and performance cards. Splitting a meter leaves CLI totals, SSH targets and export settings unchanged.
 
 ## Reports
 

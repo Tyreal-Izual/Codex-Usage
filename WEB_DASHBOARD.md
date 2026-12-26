@@ -2,7 +2,7 @@
 
 [Native Mac app](README.md) · [中文指南](README.zh-CN.md) · [CLI](README_OLD.md) · [Historical screenshots](docs/screenshots.md#historical-screenshots)
 
-The browser dashboard runs as a separate Python process. Its settings apply to its own tabs. The native app uses private pipes for the Mac live meter. Live multi-device sampling, subscription estimates, [usage history](README.md#usage-history), [Neon cockpit](README.md#neon-cockpit) and optional API reporting belong to the native app. The web interface does not expose the private Mac reports.
+The browser dashboard runs as a separate Python process. Its settings apply to its own tabs. The Mac app shares a private collector across its [floating meters](README.md#live-activity-and-floating-meter). Adding or splitting a meter leaves the browser dashboard’s filters and refresh interval unchanged. Live multi-device sampling, subscription estimates, [usage history](README.md#usage-history), [Neon cockpit](README.md#neon-cockpit) and optional API reporting belong to the native app. The web interface does not expose the private Mac reports.
 
 ## Start
 

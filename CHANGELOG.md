@@ -2,12 +2,25 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
-## Unreleased · Build 26 / 未发布 · 构建 26
+## v0.3.2
 
-- [Floating meters](README.md#live-activity-and-floating-meter) support up to eight windows, independent source selection, names, idle timers, appearance, scale and nine title themes. Click the unit to switch between tok/s and API-equivalent cost. Double-click to open Usage.
-- Split and duplicate place new meters near the original on its display. All meters reuse one collector. Charge estimates retain known subtotals for partially priced windows. Traffic that is fading out no longer extends idle timers.
-- [悬浮球](README.zh-CN.md#悬浮球与特效)支持最多八个独立窗口，可分别设置来源、名称、空闲行为、外观、量程和称号。单击单位切换速度与每秒 API 等值费用，双击打开 Usage。
-- 拆分和复制会优先把新球放在原球所在的显示器。同一来源复用采集结果。部分请求未定价时保留已知金额，已停止的流量不再延长唤醒时间。
+**Apple silicon · macOS 14.4+ · Build 27** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.2) · [Dials / 表盘](docs/screenshots.md#v032)
+
+### English
+
+- Create up to eight independent meters. Start with **Settings → Floating windows → Floating meter**. Right-click to duplicate, split by source or merge. A new meter opens near its original on the same display.
+- Pick from eight dials and nine speed-title themes, or write your own titles. Each meter remembers its size, position, appearance, source selection, idle behavior and click-through setting.
+- Click the unit to switch between tok/s and estimated API-equivalent $/s. Double-click the dial to open Usage. The upper readout can show agent traffic, Mac traffic or performance and thinking speed.
+- Multiple meters share the existing collector. Splitting before Claude Desktop appears keeps it covered by the Claude meter. Partially priced intervals retain a lower bound. Fading traffic no longer restarts the idle timer.
+- Existing meter preferences migrate on upgrade. Public reporting remains off at launch. Meter names, positions and custom titles stay on the Mac.
+
+### 简体中文
+
+- 在「设置 → 悬浮窗 → 悬浮球」中添加最多 8 个独立悬浮球。右键可复制、按来源拆分或全部合并。新球优先放在原球所在屏幕的附近。
+- 提供 8 种表盘、9 套称号和自定义称号。每个球分别记住尺寸、位置、外观、来源、空闲行为和鼠标穿透设置。
+- 单击单位切换 tok/s 与每秒 API 等值费用，双击圆盘打开 Usage。上方两行可显示 Agent 流量、Mac 整机流量，或性能与思考速度。
+- 多个球复用同一套采集结果。若拆分时 Claude Desktop 尚无数据，后续用量仍计入 Claude 球。部分计价时保留已知金额下限，淡出中的网速读数不再延长唤醒时间。
+- 升级时迁移已有设置。公开上报每次启动仍默认关闭，悬浮球名称、位置和自定义称号仅保存在本机。
 
 ## v0.3.1
 

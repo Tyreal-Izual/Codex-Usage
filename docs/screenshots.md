@@ -2,9 +2,17 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
-## Source preview · 源码预览
+## v0.3.2
 
 ![Eight floating dials using simulated data / 八种悬浮球的模拟读数](../img/macos/orb-styles.png)
+
+The eight styles use the same output scale. The two settings captures show the Claude meter after splitting, with its own performance readout. All values are simulated.
+
+八种表盘共用相同的速度分档规则。以下两张设置截图展示了拆分后的 Claude 球及独立的性能读数。所有读数均为模拟数据。
+
+| View / 界面 | English | 中文 |
+| --- | --- | --- |
+| Floating meters / 多悬浮球 | [Light settings](../img/macos/meters-en.png) | [深色设置](../img/macos/meters-zh.png) |
 
 [Choose and manage meters](../README.md#live-activity-and-floating-meter) · [选择与管理悬浮球](../README.zh-CN.md#悬浮球与特效)
 

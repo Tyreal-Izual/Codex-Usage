@@ -2,15 +2,13 @@
 
 # Usage for Mac
 
-See how fast Codex and Claude are writing in the menu bar. Open the dashboard for remaining limits, model usage and session history. The optional floating meter can follow one source or add their output rates together.
+See live Codex and Claude output on your Mac and selected SSH hosts. Keep a combined rate in the menu bar or give each source its own desktop meter. The dashboard shows account limits, daily usage and model costs.
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [Release notes and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.2) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
-![Day and night meters showing lightning around the digits as simulated output jumps from 42 to 154 tok/s](img/macos/day-night.png)
+![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.1 · Build 24](CHANGELOG.md#v031)** improves [usage history](#usage-history) retention, model pricing, SSH clock alignment and [Neon cockpit](#neon-cockpit) overtakes. Public speed sharing starts off on every launch. [Data and privacy](docs/privacy.md)
-
-The [multi-meter preview](#live-activity-and-floating-meter) is available in source builds from this branch. The download above is v0.3.1 (Build 24).
+> **[v0.3.2 · Build 27](CHANGELOG.md#v032)** adds up to eight [independent meters](#live-activity-and-floating-meter). Split Codex and Claude, switch units with a click and choose a dial for each window. Public speed sharing starts off every time you launch Usage. [Data and privacy](docs/privacy.md)
 
 ## Download
 
@@ -69,12 +67,21 @@ A badge like `▲2` shows places gained. Large subagent groups open in a scrolla
 
 ## Live activity and floating meter
 
-**Source preview · Build 26.** In **Settings → Floating windows → Floating meter**, choose from [eight dials](img/macos/orb-styles.png). Add up to eight meters, or use the actions menu to duplicate, split by source, merge or remove. Right-click a meter for quick controls. Each tracks its own combination of Codex, Claude Code and Claude Desktop across the devices in Connections. Adding meters never multiplies the menu total.
+Open [**Settings → Floating windows → Floating meter**](img/macos/meters-en.png) with `⌘,`. Turn on **Enable meters**. Start with one combined meter or use **+** to create another. The picker beside the switch chooses which meter you are editing. Your existing meter keeps its settings when you upgrade.
 
-- Choose LED, Spectrum, Needle, Liquid, Reactor, Minimal, Vehicle or Pilot. Both animated illustrations run locally. Pick one of nine title themes or customize all 14 labels per meter.
-- When splitting Codex and Claude before Desktop activity appears, the Claude meter continues to include both clients. Once Desktop has data, split the Claude meter again for separate readings. Merging keeps the chosen meter’s settings and restores all enabled sources.
-- Click the unit to switch between tok/s and API-equivalent dollars per second. Hiding costs in Menu bar settings also hides them on the meters. A dash indicates missing rate data and a lower bound marks partial pricing. Double-click to open Usage.
-- The upper readout can show local agent traffic, all Mac traffic, performance and thinking speed, or nothing. Traffic fades out when quiet. Mac traffic can wake a meter for unrelated downloads. Claude Code and Desktop share a process counter. Small dials hide the upper readout if the two lines would overlap.
+| Action | Result |
+| --- | --- |
+| Right-click → Split by source | Places separate meters near the original. If Desktop has no activity yet, Claude covers both clients. Split Claude again once Desktop has data. |
+| Right-click → Duplicate | Copies the dial and readouts. The new meter can be dragged even if the original uses click-through. |
+| Right-click → Merge all | Keeps the selected meter’s settings, restores all enabled sources and removes the other layouts after confirmation. |
+| Click the unit | Switches between output in tok/s and estimated API-equivalent $/s. Hiding costs under Menu bar locks the display to tok/s. |
+| Double-click the dial | Opens the main Usage window. |
+| Drag and release | Moves a meter. With snapping enabled it can align with a nearby meter or screen edge. Each display remembers its own position. |
+| Hover | Restores a faded meter and shows today’s output or API-equivalent cost plus the number of agents active in the last ten minutes. |
+
+**Readouts.** Each meter can follow a combination of Codex, Claude Code and Claude Desktop. Overlapping selections reuse the same data. The menu bar counts each response once. A dash means the rate is unavailable. A `≥` prefix indicates a partial estimate. The upper lines show agent traffic, all Mac traffic or performance and thinking speed. Turn them off for a simpler dial. They need at least 96 pt on Needle, Reactor, Vehicle and Pilot, or 80 pt on the other styles.
+
+**Appearance.** Choose LED, Spectrum, Needle, Liquid, Reactor, Minimal, Vehicle or Pilot. The animated illustrations are bundled. Choose one of nine title themes or edit the idle label and 13 speed titles. Titles can wait briefly at a threshold while the speed updates immediately.
 
 | Setting | Default behavior |
 | --- | --- |
@@ -86,10 +93,8 @@ A badge like `▲2` shows places gained. Large subagent groups open in a scrolla
 | Effects | Vivid is the default. Fast changes send arcs from the digits to the rim. Max adds branches. Soft keeps rolling digits without lightning. Off and Reduce Motion use static readings. |
 
 - **Settings → Effects → Preview effects** plays an eight-second simulation of the floating meter and menu dial side by side. Set **Vehicle** to **Automatic** for a speed sweep, or pick a model to watch it in motion at a steady rate. The preview works with the meter disabled and leaves usage totals unchanged.
-- Hover to restore a faded meter, enlarge it by 5% and see today's output and agents active in the last ten minutes. Moving away restarts the idle timers. With motion disabled, the size stays fixed.
-- Drag to reposition or right-click to change appearance or turn the meter off. Usage remembers positions separately for each display. Changing keyboard focus leaves the meter in place. **Reset position** moves it to the focused display. Click-through disables hovering and dragging. Use **Settings → Floating windows → Floating meter** to turn off click-through or reset the position.
-
-Existing settings keep custom size and opacity pairs. Older default pairs migrate to 140 pt and 100%. A meter previously set to stay visible keeps that behavior.
+- Click-through disables hover, clicks and dragging. Turn it off for the selected meter in Settings. **Reset position** moves it to the focused screen. Changing keyboard focus alone leaves the meter in place.
+- All Mac traffic can wake a meter for unrelated downloads. Claude Code and Desktop share one process counter. Transfer rows disappear when traffic stops.
 
 ## Costs and network traffic
 
@@ -124,9 +129,9 @@ Press `⌘,` to open Settings. Use the native toolbar at the top to switch betwe
 | Data sources | Codex, Claude, Isambard and Codex Radar switches, log locations and online sources |
 | Connections | SSH hosts, live device switches, history scope, setup checks and collector reconnection |
 | Menu bar | Rate, chart, agent metric, project names, prices, history, network and system load |
-| Floating windows | Independent controls for the [floating meter](img/macos/meter-en.jpg) and neon cockpit, including source, size and position |
+| Floating windows | Independent controls for the [floating meters](img/macos/meters-en.png) and neon cockpit, including source, size and position |
 | [Effects](img/macos/effects-en.jpg) | Off, Soft, Vivid, Max and individual vehicle previews |
-| [Network traffic](img/macos/network-en.jpg) | Mac transfers, process counters and the shared network wake-up switch |
+| [Network traffic](img/macos/network-en.jpg) | Interface rates, process sampling and a shortcut to per-meter readouts |
 | [Prices](img/macos/prices-en.jpg) | Daily updates, manual checks and searchable model prices by tier |
 | API | Opt-in public reporting, nickname, device ID, local simulation and request inspection. Off at launch. |
 | About | Build, source code, privacy and third-party notices |

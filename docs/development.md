@@ -134,7 +134,7 @@ Both READMEs use the stable [GitHub Releases](https://github.com/Tyreal-Izual/Co
 
 ### Release checklist
 
-- Match the version and build in [Info.plist](../macOS/Info.plist), both READMEs and the [changelog](../CHANGELOG.md).
+- Match the version and build in [Info.plist](../macOS/Info.plist), both READMEs and the [changelog](../CHANGELOG.md). Update the [report client fallback](../macOS/Sources/UsageMac/MockReport.swift) used outside the application bundle. Verify both paths report the same version.
 - Build the tagged source in a clean directory. Include [model-prices.json](../model-prices.json) and [third-party licenses](../macOS/ThirdParty/AgentSpeed.txt). Keep account data, user caches and signing credentials outside the archive.
 - Run both test suites, verify the extracted bundle, and check the release digest. Use a new version tag for each public build.
 
@@ -144,7 +144,9 @@ The SwiftUI Settings scene uses ten native toolbar tabs. [SettingsFormObserver](
 
 - Use `--demo` for [screenshots](screenshots.md). Check both languages, keyboard access, dashboard resizing, source changes, close/reopen and quit cleanup. Test export separately with isolated fixtures.
 - Check menu open, rapid dismissal, chart hover, weekday resets, agent pinning and both price entry points.
-- Test day and night, 140 pt at 100% opacity, both source lights, hover, dragging, click-through recovery and independent fade/hide timers.
+- Test day and night, the 140 pt and 100% defaults, both source lights, hover, dragging, click-through recovery and independent fade/hide timers. Check all eight styles with the [meter settings](../macOS/Sources/UsageMac/OrbEditor.swift).
+- Run the [profile tests](../macOS/Tests/UsageMacTests/OrbProfileTests.swift). In demo mode, split before Desktop is present, duplicate a meter and change its size. Confirm the original remains on its display and the menu total is independent of the meter count.
+- Verify a unit click changes only that meter. A drag should save its position. A double-click should open the dashboard without changing units. Check that 64 pt dials hide secondary lines and the English and Chinese toolbars keep About visible.
 - Preview all four intensities. Check rolling digits, lightning on a jump from 42 to 154 tok/s, quiet idle and Reduce Motion. Stop playback by switching settings pages or closing the window.
 - Check all three cockpit sizes with one and both providers, rapid lead changes, a rate crossing 1k and a group with more children than available rows. Check idle, click-through and closing the preview with the panel off. Use only synthetic fixtures for reporting checks.
 - Verify that a network-only view leaves a paused log reader paused, process sampling can be disabled and idle network rows disappear.
@@ -282,7 +284,7 @@ Overlapping tool intervals contribute once to active time. Tool duration uses a 
 
 [OrbProfile](../macOS/Sources/UsageMac/OrbProfile.swift) reuses the original primary meter preference keys and stores secondary profiles by stable ID. Each [floating window](../macOS/Sources/UsageMac/OrbWindow.swift) owns its idle timer, pulse and peak baseline. The menu rate and API scope are independent. [Quick controls](../macOS/Sources/UsageMac/OrbMenu.swift) and [Settings](../macOS/Sources/UsageMac/OrbEditor.swift) edit the same profiles. A single click on the unit waits for the system double-click interval. Dragging beyond four points cancels the unit gesture.
 
-The existing private `mac-live` request carries unique source selections. The helper reuses daily buckets for matching cockpit and meter scopes. It returns a separate measured peak for each requested combination. Cost and performance are requested separately for each distinct display scope. Tiny dials which cannot fit performance readouts skip that work. Closing the last meter using a metric drops its demand. Known subtotals survive partially priced windows, and the compact cost label rounds a lower bound down. The compact response excludes project names, agent IDs and full performance details. Machine traffic is sampled only on the Mac. The vehicle and pilot styles require no download.
+The private `mac-live` request carries unique source selections in `orbScopes`. The `orbMetrics` object requests `cost` and `performance` separately for those scopes. The helper ignores metric requests outside the selected scopes. The helper reuses daily buckets for matching cockpit and meter scopes. It returns a separate measured peak for each requested combination. Cost and performance are requested separately for each distinct display scope. Tiny dials which cannot fit performance readouts skip that work. Closing the last meter using a metric drops its demand. Known subtotals survive partially priced windows, and the compact cost label rounds a lower bound down. The compact response excludes project names, agent IDs and full performance details. Machine traffic is sampled only on the Mac. The vehicle and pilot styles require no download.
 
 [SpeedScale](../macOS/Sources/UsageMac/SpeedScale.swift) maps the 13 active tiers plus idle. Above the idle cutoff, the lit fraction is `min(1, (speed / fullScale)^0.6)`. A damped spring smooths the gauge. [RollingLabel](../macOS/Sources/UsageMac/RollingLabel.swift) rolls changed digit cells or the full label when its width changes.
 

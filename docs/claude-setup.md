@@ -12,6 +12,10 @@ Enable **Claude Code + Desktop** in **Settings → Data sources**. Check which n
 
 A reply without a final stop reason appears as unfinished. Menu, daily history, quota estimates and public reporting count the completed message only once. Interrupted messages can remain unfinished. In-flight speed can still be estimated.
 
+## One Claude meter or two
+
+In [Floating windows](../README.md#live-activity-and-floating-meter), **Claude** combines Code and Desktop. Choose **Claude Code** or **Claude Desktop** for just one client. If you split an all-source meter before Desktop activity appears, the Claude meter still covers both. Split that meter once Desktop is detected to see two rates. The clients continue to share one process-traffic counter and one subscription window. Adding their displayed traffic would double count it.
+
 ## Local commands and tool results
 
 Local commands such as `/model` can write user-shaped lines without sending a request. Usage ignores their command wrappers when detecting generation. A custom command that expands to a real prompt can still start a request. A completed Claude tool result without an error flag counts as successful. An unfinished tool call stays outside the success rate.
