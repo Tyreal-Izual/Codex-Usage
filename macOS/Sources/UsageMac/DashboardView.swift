@@ -34,7 +34,7 @@ struct DashboardView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(DashboardTheme.background)
+            .background(DashboardTheme.background.opacity(0.24))
             .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -42,7 +42,7 @@ struct DashboardView: View {
                         ? language.text("This Mac and SSH hosts", "此 Mac 和 SSH 主机") : language.text("On this Mac", "此 Mac 上的数据")), systemImage: "desktopcomputer")
                         .font(.caption).foregroundStyle(DashboardTheme.muted)
                     SettingsLink { Label(language.text("Settings", "设置"), systemImage: "gearshape") }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding().background(DashboardTheme.background)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding().background(DashboardTheme.background.opacity(0.24))
             }
         } detail: {
             ScrollViewReader { proxy in
@@ -94,7 +94,7 @@ struct DashboardView: View {
                     if !model.sources.contains("codex") { initialLimitsPositionPending = false }
                 }
             }
-            .background(DashboardTheme.background)
+            .background(DashboardTheme.background.opacity(0.24))
             .navigationTitle((selection ?? .overview).title(language))
             .toolbar {
                 DashboardToolbar(model: model) {
@@ -104,7 +104,7 @@ struct DashboardView: View {
             }
         }
         .frame(minWidth: 760, minHeight: 560)
-        .background(DashboardTheme.background)
+        .background { GlassBackdrop(dashboard: true).ignoresSafeArea() }
         .fileExporter(isPresented: $exporting, document: exportDocument, contentTypes: [.json],
                       defaultFilename: "usage-\(Date().formatted(.iso8601.year().month().day().dateSeparator(.dash)))") { result in
             exportDocument = nil

@@ -153,6 +153,25 @@ final class DashboardModel {
         }
     }
 
+    // An independent helper slot, deliberately excluded from the dashboard and its exports.
+    func priceTable(refresh: Bool, force: Bool) async throws -> JSONValue {
+        guard connected, !demo, !connecting else { throw CancellationError() }
+        return try await client.request("report", values: [
+            "report": .string("mac-prices"), "refresh": .bool(refresh), "force": .bool(force)
+        ])
+    }
+
+    func localActivity(traffic: Bool, compact: Bool, trafficOnly: Bool = false,
+                       trafficSession: UUID? = nil) async throws -> JSONValue {
+        guard connected, !demo, !connecting, deferredReports == nil else { throw CancellationError() }
+        return try await client.request("report", values: [
+            "report": .string("mac-live"), "codex": .bool(codexEnabled),
+            "claude": .bool(claudeEnabled), "traffic": .bool(traffic), "compact": .bool(compact),
+            "trafficOnly": .bool(trafficOnly),
+            "trafficSession": trafficSession.map { .string($0.uuidString) } ?? .null
+        ])
+    }
+
     var canRefresh: Bool { connected && !connecting && deferredReports == nil && pending.isEmpty && !demo }
     var needsReconnect: Bool { !connected && !connecting && !demo }
     var offersReconnect: Bool { !demo && !connecting && (needsReconnect || collectionIsSlow) }

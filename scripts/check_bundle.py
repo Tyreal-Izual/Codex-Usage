@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Smoke-test release or development helpers with isolated account data."""
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import plistlib
@@ -86,6 +87,18 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         assert host_data["hosts"]["fixture"]["totals"]["total_tokens"] == 17
         assert host_data["combined"]["totals"]["total_tokens"] == 17
         assert host_data["model_usage"]["total_tokens"] == 17
+        # The new local monitor has its own report slot and a request-based counter.
+        live = session_dir / "live.jsonl"
+        live.write_text(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(),
+                                    "type": "token_usage_record",
+                                    "payload": {"response_id": "live-test", "usage": {"output_tokens": 42}}}) + "\n")
+        reply = json.loads(run("--sources", "codex", payload=(
+            '{"id":1,"action":"report","report":"mac-live","codex":true}\n'
+        )))
+        assert reply["result"]["sources"]["codex"]["output"] == 42
+        assert "traffic" not in reply["result"]
+        assert len(reply["result"]["estimatedHistory"]) == 300
+        assert reply["result"]["agents"][0]["performance"]["samples"] == 0
         claude_projects = claude / "projects/fixture"
         claude_projects.mkdir(parents=True)
         (claude_projects / "history.jsonl").write_text(json.dumps({
@@ -122,6 +135,47 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         assert "Codex Local Usage Summary" in terminal and "fixture" in terminal
         run("--codex", "export", "--report", "local-usage", "--format", "json", "--output-dir", str(home / "exports"))
         assert len(list((home / "exports").glob("*.json"))) == 1
+        # The compact, background path must sum concurrent Codex and both
+        # Claude readers even when no dashboard rows have been requested.
+        parallel = home / "parallel"
+        (parallel / "sessions").mkdir(parents=True)
+        (parallel / "projects").mkdir()
+        env.update(CODEX_HOME=str(parallel), CLAUDE_CONFIG_DIR=str(parallel))
+        now = datetime.now(timezone.utc)
+
+        def event(ago, kind, **fields):
+            timestamp = (now - timedelta(seconds=ago)).isoformat()
+            return json.dumps(dict(timestamp=timestamp, type=kind, **fields)) + "\n"
+
+        (parallel / "sessions" / "codex.jsonl").write_text(
+            event(11, "event_msg", payload={"type": "thread_settings_applied",
+                   "thread_settings": {"service_tier": "ultrafast", "model": "gpt-6.1-sol", "reasoning_effort": "xhigh"}}) +
+            event(10, "event_msg", payload={"type": "task_started"}) +
+            event(7, "token_usage_record", payload={"response_id": "cx", "usage": {"output_tokens": 90}}) +
+            event(5, "event_msg", payload={"type": "task_started"}))
+        for entry, output in [("cli", 60), ("claude-desktop", 30)]:
+            (parallel / "projects" / f"{entry}.jsonl").write_text(
+                event(10, "api-request", entrypoint=entry) +
+                event(7, "assistant", message={"id": entry, "stop_reason": "end_turn",
+                                               "usage": {"output_tokens": output}}) +
+                event(5, "api-request"))
+        result = json.loads(run("--sources", "codex,claude", payload=(
+            '{"id":1,"action":"report","report":"mac-live","codex":true,"claude":true,"compact":true}\n'
+        )))["result"]
+        assert result["generating"] == 3 and result["speed"] == 60
+        assert [result["sources"][s]["speed"] for s in ("codex", "claude", "desktop")] == [30, 20, 10]
+        panel = json.loads(run("--sources", "codex", payload=(
+            '{"id":1,"action":"report","report":"mac-live","codex":true}\n'
+        )))["result"]
+        assert (panel["agents"][0]["tier"], panel["agents"][0]["effort"]) == ("ultrafast", "xhigh")
+        prices = json.loads(run("--sources", "codex", payload=(
+            '{"id":1,"action":"report","report":"mac-prices"}\n'
+        )))["result"]
+        assert prices["version"] == panel["priceVersion"] and prices["attempted"] == 0
+        rate = next(m for m in prices["models"] if m["id"] == "gpt-6.1-sol")
+        assert rate["fast"]["prices"]["output"] > rate["prices"]["output"]
+        cost = panel["sources"]["codex"]["modes"]["ultrafast"]
+        assert cost["requests"] == 1 and cost["cost"] == 90 * rate["ultrafast"]["prices"]["output"] / 1e6
     print("Bundle checks passed: CA trust, private pipes, SQLite, SSH usage, capture, refresher entry point and CLI export."
           + (" Public HTTPS probes passed." if https else ""))
 

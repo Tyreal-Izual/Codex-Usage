@@ -1,48 +1,61 @@
-# macOS Claude Code 额度采集
+# macOS 上的 Claude 用量与订阅额度
 
-[快速开始](../README.zh-CN.md) · [English](claude-setup.md)
+[快速开始](../README.zh-CN.md) · [English](claude-setup.md) · [隐私说明](privacy.zh-CN.md)
 
-本地 token 历史直接读取 `~/.claude/projects/**/*.jsonl`，无需配置。
-token 汇总规则见[统计口径](development.md#data-boundaries)。
-5 小时和 7 天额度读取 `~/.claude/usage-dashboard.json` 快照。自动轮询只读快照。
-手动刷新会优先使用 `CLAUDE_USAGE_PROJECT_DIR` 指定的可信项目，也可复用为同一快照安装的后台任务所指定的项目，运行一次 `/usage`。
-没有配置可信项目时仅重读本地历史和快照。采集失败时保留上次可用额度及其原始采集时间。
-7 天额度只表示所有模型的总额度；Fable 等模型专属额度不会覆盖或替代它，即使总额度缺失也一样。
+先在「设置 → 数据来源」开启 **Claude Code + Desktop**。根据需要查看的数据选择采集方式。
+
+| 要查看的数据 | 读取方式 |
+| --- | --- |
+| token 历史与实时速度 | 读取 `~/.claude/projects` 下的本机日志。实时面板单列可识别的 Desktop 活动。无需安装额度采集。 |
+| 5 小时和 7 天订阅额度 | 读取 `~/.claude/usage-dashboard.json` 快照。每周额度取全部模型的总额度，缺失时不会用 Fable 等单个模型的额度替代。 |
+| 进程流量 | 读取本机 `nettop` 计数。「网络流量」页将 Code 与 Desktop 合并为一行。 |
+
+## 本地命令与工具结果
+
+`/model` 等本地命令会写入用户行。Usage 识别命令包装记录，不会据此显示「生成中」。自定义命令展开后真正发送的正文仍可启动测速。Claude 工具返回结果且未标记错误时计为成功，尚未返回的调用不参与成功率统计。
 
 ## 状态栏采集
 
-将 Usage.app 安装到「应用程序」后运行：
+将应用移到「应用程序」后，在终端依次检查当前状态、安装采集并确认安装结果。
 
 ```sh
 HELPER="/Applications/Usage.app/Contents/Resources/helper/usage-helper"
+"$HELPER" --statusline --status
 "$HELPER" --statusline --install
 "$HELPER" --statusline --status
 ```
 
-从源码构建时，将命令中的 `/Applications/Usage.app` 换成仓库内的 `dist/Usage.app`。
+在兼容的 Claude Code 客户端中完成一次回复，再刷新 Usage。收到有效额度字段后才会更新快照。默认保留已有自定义状态栏。只有明确要替换时才在安装命令中加 `--force`。移动应用后需重新安装采集。
 
-随后在兼容的 Claude Code 客户端完成一次回复。已有自定义状态栏会保留，只有显式
-使用 `--force` 才覆盖。卸载用 `"$HELPER" --statusline --uninstall`；移动应用后重新安装。
-源码环境改用 `python3 claude_usage_statusline.py` 和相同参数。
-没有可用快照时，应用会显示对应的安装命令。
+本地构建时，将 `/Applications/Usage.app` 换成实际的应用路径。直接使用源码时，将 `"$HELPER" --statusline` 换成 `python3 claude_usage_statusline.py`。缺少快照时，应用也会显示安装命令。
 
 ## 可选后台刷新
 
-通过已登录 Claude CLI 的 `/usage` 界面采集，不发送提示词、不恢复会话。
-需要 `expect` 与一个已被 Claude 信任的项目，请显式指定项目；不会自动确认信任提示。
+此方式启动已登录的 Claude CLI，读取 `/usage` 画面，不发送提示词或恢复会话。需要 `expect` 和一个已在 Claude 中信任的项目。启动时可能运行客户端钩子。采集器不会自动确认信任提示。
+
+在同一终端先切换到可信项目的目录。第一条命令测试单次采集，需要定时检查时再执行安装和状态查询。
 
 ```sh
 "$HELPER" --refresh-claude --once --force --project-dir "$PWD"
 "$HELPER" --refresh-claude --install --project-dir "$PWD"
 "$HELPER" --refresh-claude --status
-# 移除定时任务：
-"$HELPER" --refresh-claude --uninstall
 ```
 
-源码环境将 `"$HELPER" --refresh-claude` 换成 `python3 claude_usage_refresher.py`。
-任务每分钟检查，通常约十分钟完整刷新一次，额度重置后优先检查；失败退避 5–40 分钟。
-仅在 Mac 唤醒且用户登录时运行。移动应用、项目或 Claude 可执行文件后需重新安装任务。
+使用源码时，将 `"$HELPER" --refresh-claude` 换成 `python3 claude_usage_refresher.py`。用户已登录且 Mac 唤醒时，定时任务每分钟检查一次，通常约 10 分钟刷新一次。已记录的重置时间过后会优先检查，失败后退避 5–40 分钟。移动应用、项目或 CLI 后需重新安装任务。
 
-快照只保存额度、重置时间和采集元数据。过期数据会标注；快照过期或不可用且 CLI
-明确退出登录时，提示 `claude auth login`。CLI 缺失或检查超时不视为已退出登录。
-采集工具与应用应使用一致的[路径配置](development.md#configuration)。
+## 额度缺失或过期
+
+- 在「设置 → 连接 → 检查配置」核对路径并确认快照文件是否存在。采集工具与应用应使用一致的[环境变量](development.md#configuration)。快照保存额度百分比、重置时间和可用的模型、套餐等元数据。
+- 主窗口自动轮询读取快照。按 `⌘R` 时，如果指定了 `CLAUDE_USAGE_PROJECT_DIR`，或为同一快照安装了带可信项目的定时任务，Usage 还可运行一次 `/usage`。两种配置都没有时，只重读本机历史和快照。
+- 采集失败时保留上次可用额度和原始时间。默认超过 15 分钟标为过期。若快照过期或缺失，且 CLI 确认已退出登录，请运行 `claude auth login`。CLI 缺失或超时时无法据此判断登录状态。
+
+## 移除采集或定时任务
+
+两项可分别卸载。先按上文定义 `HELPER`，再执行对应的命令。
+
+```sh
+"$HELPER" --refresh-claude --uninstall
+"$HELPER" --statusline --uninstall
+```
+
+在 Usage 关闭 Claude 来源后，已经安装的状态栏和定时任务仍会保留。另见[本机与 SSH 统计口径](development.md#data-boundaries)。

@@ -1,147 +1,151 @@
 # Development and configuration
 
-[Quick start](../README.md) · [中文快速开始](../README.zh-CN.md)
+[Quick start](../README.md) · [中文指南](../README.zh-CN.md) · [Build and checks](#build-and-checks) · [Data boundaries](#data-boundaries) · [Local meter](#local-meter) · [Privacy](privacy.md)
 
 ## Architecture
 
-| Path | Responsibility |
+| Component | Responsibility |
 | --- | --- |
-| `macOS/Sources/UsageMac/` | SwiftUI scenes, layouts/theme, observable state, limit presentation and helper client |
-| `native_backend.py` | Private JSON-lines dispatcher: request IDs and one active collection per report |
-| `usage_reports.py`, `usage_sources.py`, `usage_common.py` | Report composition, source caches, paths, atomic writes and verified TLS |
-| `codex_usage.py`, `claude_usage.py` | CLI entry points, local and online collectors, token aggregation and export |
-| `codex_terminal.py` | Codex text reports, terminal formatting, interactive menu helpers and field previews |
-| `codex_session_usage.py`, `claude_session_usage.py` | Transcript parsers shared by local collection and standalone SSH workers |
-| `ssh_usage.py`, `codex_host_usage.py`, `claude_host_usage.py` | Incremental SSH snapshots, per-host aggregation and cross-host deduplication |
-| `codex_radar.py`, `isambard_status.py` | Public-source collection and disk caches |
+| [UsageMac](../macOS/Sources/UsageMac/) | SwiftUI scenes, AppKit panels, settings and dashboard views |
+| [DashboardModel](../macOS/Sources/UsageMac/DashboardModel.swift) and [CollectorClient](../macOS/Sources/UsageMac/CollectorClient.swift) | Report state, refresh scheduling, exports, pipe transport and recovery |
+| [LocalMonitor](../macOS/Sources/UsageMac/LocalMonitor.swift) and [StatusMenuController](../macOS/Sources/UsageMac/StatusMenuController.swift) | Sampling demand, shared local readings, status item and panel lifecycle |
+| [Local activity](../local_activity.py), [performance](../local_performance.py) and [prices](../local_prices.py) | Incremental log parsing, deduplication, timed metrics, offline pricing and process counters |
+| [Native backend](../native_backend.py) | Private JSON-lines dispatcher and helper commands |
+| `usage_reports.py`, `usage_sources.py`, `usage_common.py` | Report composition, caches, paths, atomic writes and TLS |
+| `codex_usage.py`, `claude_usage.py`, `codex_terminal.py` | CLI commands, collectors, exports and terminal formatting |
+| `codex_session_usage.py`, `claude_session_usage.py` | Parsers shared by dashboard history and standalone SSH workers |
+| `ssh_usage.py`, `codex_host_usage.py`, `claude_host_usage.py` | SSH collection, per-host snapshots and cross-host deduplication |
+| `codex_radar.py`, `isambard_status.py` | Public sources and disk caches |
 | `claude_usage_statusline.py`, `claude_usage_refresher.py` | Optional Claude snapshot capture and scheduling |
-| `scripts/` | App packaging, icon generation and bundle verification |
-| `codex_claude_usage_web.py`, `static/`, `templates/` | Retained web interface; excluded from the native app's UI resources |
+| [Scripts](../scripts/) | Packaging, icons, bundle checks and memory benchmarks |
+| `codex_claude_usage_web.py`, `static/`, `templates/` | Separate [legacy web interface](../WEB_DASHBOARD.md), excluded from native UI resources |
 
-The Codex menu, direct commands and exports use the same report collection path.
-Only text output and online CSV field previews load the terminal module. The quick
-summary fetches reset credits, rate limits and the profile. Full online reports
-also fetch daily usage and credit events.
+### Request lifecycle
 
-SwiftUI communicates with a persistent Python helper over stdin/stdout.
-The file handler decodes replies off the main thread. The main actor accepts
-results only for the current connection and request. `AppDelegate` owns the model and starts collection even
-without an open window. Preferences live in UserDefaults. Request IDs, `days` and
-`top` are JSON integers.
+`AppDelegate` owns the dashboard model and local monitor. Closing the dashboard keeps the app running. The active helper exchanges JSON lines over stdin and stdout. Request IDs, `days` and `top` are integers. The client decodes replies off the main thread. The main actor accepts only current requests on the current connection.
 
-- **Settings and replies:** source changes invalidate pending replies. The client keeps
-  one active collection and only the latest waiting replacement per report. Cancellation
-  or timeout leaves the helper's slot occupied until the reply arrives. Reconnecting
-  clears both slots. Settings changes in one main-actor turn share a configuration
-  request. Polls wait for acknowledgement. A successful change refreshes affected
-  reports and interrupted requests. A rejected configuration disconnects the helper
-  so polling cannot silently continue with the old host list.
-- **Deadlines:** reports have 120 seconds, control requests/probes 15 seconds. Reconnect
-  appears after 12 seconds of waiting or immediately after disconnection. After a report
-  timeout it remains until a later result or cancellation. Timers include client queue
-  waits but exclude system sleep (`SuspendingClock`).
-- **Recovery:** a report timeout fails that request and starts one shared `hello` probe.
-  A healthy reply preserves the connection; failed probes, control timeouts, EOF, process exit or
-  malformed replies close the session and fail pending requests. Intentional stop is silent.
-- **Isolation:** the helper admits one collection per report and has capacity for all
-  ten report types. Duplicates are rejected before submission; late results can fill
-  the cache. Control requests and automatic Radar reads bypass the pool. A manual
-  Radar fetch has a reserved report slot and the normal report timeout. It can
-  join the independent Radar worker when a scheduled fetch is already running.
-- **Capture:** the optional Claude refresher drains stdout/stderr while the CLI runs,
-  with bounded cleanup after timeout.
+- **Configuration.** Source changes invalidate pending replies. Edits in a single main-actor turn share one configuration request. Polls wait for acknowledgment. A successful change refreshes affected and interrupted reports. Failed configuration disconnects the helper to prevent polling an outdated host list.
+- **Concurrency.** The client keeps one active request and the latest pending replacement per report. Cancellation or timeout leaves the active slot occupied until a reply or disconnect. The helper rejects duplicate work before submission. Its pool has `len(REPORTS) + 3` workers, reserving capacity for manual Radar refresh, `mac-prices` and `mac-live` alongside the ten shared report types. Control requests and automatic Radar snapshot reads bypass the pool.
+- **Deadlines.** Reports and manual Radar refresh have 120 seconds. Control requests and probes have 15 seconds. Timers include queue waits and exclude system sleep. Reconnect appears after 12 seconds of waiting or immediately on disconnect. After timeout it remains available until a result or cancellation.
+- **Recovery.** A report timeout triggers a shared `hello` probe. A healthy response preserves the session. Failed probes, control timeouts, EOF, process exit and malformed responses end it and fail pending work. Reconnecting clears both slots. Intentional stop is silent.
+- **Other entry points.** The Codex CLI menu, direct commands and exports share report collection. Text output and online CSV field previews load the terminal module. The short summary fetches reset credits, rate limits and profile. Full online reports also fetch daily usage and credit events. The optional Claude refresher drains subprocess output and limits cleanup time.
 
 ## Configuration
 
-| Variable | Purpose / default |
+Settings persist in UserDefaults. Without a saved selection, Usage detects Codex and Claude and enables Isambard and Radar. The initial dashboard interval is 15 seconds (3–300), with 30 daily rows (1–365). The meter stores its settings under `localMeter.v1`. Its loader merges missing fields with defaults and migrates recognized legacy size/opacity pairs while keeping custom pairs.
+
+| Variable | Purpose and default |
 | --- | --- |
-| `CODEX_HOME` | Codex state: `~/.codex` |
-| `CLAUDE_CONFIG_DIR`, `CLAUDE_BIN` | Claude state (`~/.claude`) and optional executable override |
-| `CLAUDE_USAGE_SNAPSHOT` | Limit snapshot: `~/.claude/usage-dashboard.json` |
-| `CLAUDE_USAGE_STALE_SECONDS` | Snapshot stale threshold: 900 seconds, minimum 60 |
-| `CLAUDE_USAGE_PROJECT_DIR` | Trusted project for the optional refresher |
-| `CODEX_USAGE_CACHE_DIR` | Public snapshots and private SSH usage metadata in `~/Library/Caches/codex-usage` |
-| `CODEX_USAGE_EXPORT_DIR` | CLI exports: `~/Downloads/codex-usage`; App exports use the save dialog |
-| `SSL_CERT_FILE` | Custom CA bundle; otherwise macOS `/etc/ssl/cert.pem` is used |
-| `OPENAI_ADMIN_KEY` | Optional organization usage/cost API; not needed for subscriptions |
+| `CODEX_HOME` | Codex state under `~/.codex` |
+| `CLAUDE_CONFIG_DIR`, `CLAUDE_BIN` | Claude state under `~/.claude` and an optional CLI override |
+| `CLAUDE_USAGE_SNAPSHOT` | `usage-dashboard.json` in the selected Claude home |
+| `CLAUDE_USAGE_STALE_SECONDS` | Snapshot age threshold of 900 seconds, minimum 60 |
+| `CLAUDE_USAGE_PROJECT_DIR` | Trusted project for [optional capture](claude-setup.md) |
+| `CODEX_USAGE_CACHE_DIR` | Public snapshots and private SSH caches, by default `~/Library/Caches/codex-usage` on macOS |
+| `CODEX_USAGE_EXPORT_DIR` | CLI exports default to `~/Downloads/codex-usage`. App exports use a save dialog. |
+| `SSL_CERT_FILE` | Optional CA bundle. The default macOS search starts at `/etc/ssl/cert.pem`. |
+| `OPENAI_ADMIN_KEY` | Optional organization usage and cost reports |
+| `USAGE_PYTHON` | Python executable for builds and source-based tests. Use an absolute path. |
+| `USAGE_PROJECT_DIR` | Checkout root for a development executable without a bundled helper |
+| `USAGE_DIST_DIR` | Output directory for the build script, default `dist/` |
+| `DEVELOPER_DIR` | Optional full Xcode developer directory for [xcode_env.sh](../scripts/xcode_env.sh) |
 
-Finder does not inherit shell variables. To use a custom environment, launch
-`dist/Usage.app/Contents/MacOS/UsageMac` from that configured shell. Without saved
-preferences, local sources are auto-detected and Isambard/Radar are enabled.
+Finder launches do not inherit an interactive shell's configuration. For custom environment variables, quit Usage and start `dist/Usage.app/Contents/MacOS/UsageMac` in the configured shell. A release build requires its bundled helper.
 
-The app’s Refresh button, menu command and ⌘R bypass the caches below and
-request all enabled reports, including configured SSH hosts. Claude limits use
-the [configured /usage capture](claude-setup.md) before the snapshot is read.
-Unchanged transcript files still reuse parsed metadata.
+### Refresh behavior
 
-| Source | Automatic cache / refresh |
+`⌘R` requests enabled reports, including configured SSH hosts. It bypasses normal report caches, while unchanged files can still reuse parsed metadata. Configured native manual refresh can run Claude `/usage` before reading the snapshot. The independent live sampler follows [meter demand](#local-meter).
+
+| Source | Automatic behavior |
 | --- | --- |
-| Codex local | 5 seconds; unchanged transcripts reuse parsed metadata |
-| Codex online, Reset Credits, Admin API | 60 seconds |
-| Claude | 15 seconds; limits read the captured snapshot |
-| Isambard | 30 seconds over a five-minute disk cache |
-| Radar | Independent four-hour worker; [retry and validation rules](radar.md) |
+| Codex local | 5-second cache |
+| Codex online, reset credits and Admin API | 60-second caches |
+| Claude | 15-second cache with limits from the saved snapshot |
+| SSH usage | 60-second per-host cache and last successful snapshot |
+| Isambard | 30-second cache over a five-minute disk cache |
+| Radar | Four-hour worker with [separate retry rules](radar.md) |
 
-Changing the refresh preference reschedules polling immediately; upstream cache expiry
-is independent. History rows
-limit local daily tables; local totals remain historical. Admin API uses the same
-value as its lookback in days. Limit countdowns and snapshot age update without a
-fetch. Missing values, false and zero stay distinct.
-History-size edits coalesce for 300 ms and refresh local, configured SSH and enabled
-Admin reports. Local Codex and Claude reports reuse the same cached snapshot for
-different row limits within the source TTL. Slicing daily rows leaves the original
-snapshot intact. Admin cache keys include the requested lookback.
-Reset credits prioritize active entries by expiry and highlight those due within
-seven days. Counts remain server-reported; expiry cues follow the Mac's clock.
-Changed limit percentages, model counts/tokens/shares, server credit counts/balance and
-Radar scores highlight for four seconds. Initial data and clock ticks do not flash;
-Reduce Motion disables the pulse.
+Interval changes reschedule polling immediately. History edits coalesce for 300 ms and refresh local, configured SSH and enabled Admin reports. A daily row limit slices cached local history without changing totals. For the Admin API, this value controls the lookback and participates in the cache key.
+
+Limit countdowns and snapshot ages update without fetching. Missing values, false and zero stay distinct. Active reset credits sort by expiry and highlight within seven days. Counts come from the service and expiry cues use the Mac clock. Changed limits, model numbers, credits and Radar scores highlight for four seconds. Initial data and clock ticks skip this feedback. Reduce Motion disables the pulse.
 
 ## Build and checks
 
-Building from source requires full Xcode 15.3+ and Python 3.10+. Quit Usage before rebuilding or starting demo mode. Open `macOS/Package.swift` in Xcode for development, or run `./scripts/build_macos.sh --development` to build against the checkout’s Python.
-Run checks from the checkout root:
+Run from the checkout root. Native builds target macOS 14.4. Use full Xcode with SwiftUI macro support and the macOS 15 SDK or newer to compile the availability-gated tab API. Open [Package.swift](../macOS/Package.swift) for Xcode development. Standalone Command Line Tools lack the required plugins. Python 3.10+ supports the shared collectors. Use **Python 3.14 for packaging** to include Zstandard support. CI runs the shared suite on Python 3.10 and 3.14 with Node 22.
+
+### Regression tests
 
 ```sh
 python3 -B -m unittest discover -v
 source scripts/xcode_env.sh
+export USAGE_PYTHON="$(command -v python3)"
 xcrun swift test --package-path macOS --scratch-path .build/swift
-./scripts/build_macos.sh
-python3 -B scripts/check_bundle.py dist/Usage.app
-codesign --verify --deep --strict dist/Usage.app
+```
+
+The Python suite includes JavaScript and local loopback tests. [CI](../.github/workflows/tests.yml) rejects skipped tests. Shared collectors and the legacy interfaces run on macOS, Linux and Windows. Swift tests and packaging run on macOS. TLS tests use an untrusted fixture certificate and need no external OpenSSL executable.
+
+### Development build
+
+Quit any running Usage instance before rebuilding or entering demo mode. Development builds reference the checkout and selected interpreter. Switching modes replaces the generated helper directory in the chosen output.
+
+```sh
+source scripts/xcode_env.sh
+./scripts/build_macos.sh --development
+python3 -B scripts/check_bundle.py dist/Usage.app --development
 open dist/Usage.app --args --demo
 ```
 
-The packaged app uses the active Xcode macOS SDK for both compilation and linking. The build checks the main executable's Mach-O load command against that SDK and the minimum OS in `Info.plist`. For releases built with the macOS 27.2 SDK, repeat the check on the **extracted** release app with `python3 scripts/check_bundle.py /path/to/Usage.app --expect-sdk 27.2`. The expected deployment target is 14.4.
+### Self-contained build
 
-The single local app entry is `dist/Usage.app`. Settings select the machine scope inside that app.
-For distribution, build in release mode, run the bundle checks above, and archive the app with its symlinks intact. For the Apple silicon release:
+Select a Python 3.14 environment first. The [build script](../scripts/build_macos.sh) creates a build environment and installs the [pinned packager](../scripts/requirements-build.txt). These examples use the default output directory.
 
 ```sh
-ditto -c -k --norsrc --noextattr --noacl --keepParent dist/Usage.app dist/Usage-macOS-arm64.zip
-shasum -a 256 dist/Usage-macOS-arm64.zip
+source scripts/xcode_env.sh
+export USAGE_PYTHON="$(command -v python3)"
+SDK="$(xcrun --sdk macosx --show-sdk-version)"
+./scripts/build_macos.sh
+python3 -B scripts/check_bundle.py dist/Usage.app --expect-sdk "$SDK"
+codesign --verify --deep --strict dist/Usage.app
 ```
 
-Publish the ZIP and its SHA-256 on [GitHub Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases). Both READMEs use the stable asset name `Usage-macOS-arm64.zip`.
-Development builds require the checkout and selected Python; release builds bundle
-Python. Switching build modes replaces the helper directory completely. Native builds
-and tests require full Xcode; standalone Command Line Tools lack the SwiftUI macro
-plugins. `scripts/xcode_env.sh` selects Xcode and exports `DEVELOPER_DIR`; set that
-variable explicitly for another Xcode installation.
+The build checks the main executable’s Mach-O deployment target against [Info.plist](../macOS/Info.plist) and the selected SDK. The bundle check uses temporary fixtures and simulated SSH hosts. It also checks the bundled price table and the Ultrafast estimate without requesting a price update. It checks the private pipe, SQLite, capture, CLI export and concurrent local activity. Add `--https` only for public HTTPS probes without credentials.
 
-CI runs Python 3.10/3.14 on Linux, macOS and Windows for the shared
-collectors and legacy web/CLI. Swift tests and app packaging run only on macOS. Python tests require
-loopback access and Node; CI rejects skipped tests. TLS tests use a public, untrusted
-fixture certificate without requiring an external OpenSSL executable. Swift tests cover
-process failures, reconnect races, targeted history refresh, exports and presentation.
-The bundle check uses temporary data and no external service by default. Add
-`--https` to check public HTTPS without credentials. Certificate verification stays enabled.
+For helper diagnostics, use `dist/Usage.app/Contents/Resources/helper/usage-helper` with `--check` for setup, `--check-tls` for offline CA validation or `--check-https` for public probes. Demo mode skips the helper and preserves preferences.
 
-For a built app, `Contents/Resources/helper/usage-helper --check` inspects setup,
-`--check-tls` checks CA loading offline, and `--check-https` probes public endpoints.
-Demo mode reads no account files, starts no helper and saves no preferences.
-UI checks should cover both languages, resizing, keyboard access, source switches,
-export and quit cleanup. The first downloadable build uses ad-hoc signing. Its release notes identify the architecture and notarization status.
+### Package and verify an Apple silicon release
+
+Build on Apple silicon. Preserve symlinks and check the extracted app with the same SDK used to build it.
+
+```sh
+source scripts/xcode_env.sh
+SDK="$(xcrun --sdk macosx --show-sdk-version)"
+ZIP=dist/Usage-macOS-arm64.zip
+ditto -c -k --norsrc --noextattr --noacl --keepParent dist/Usage.app "$ZIP"
+(cd dist && shasum -a 256 Usage-macOS-arm64.zip > Usage-macOS-arm64.zip.sha256)
+(cd dist && shasum -a 256 -c Usage-macOS-arm64.zip.sha256)
+CHECK_DIR="$(mktemp -d)"
+ditto -x -k "$ZIP" "$CHECK_DIR"
+codesign --verify --deep --strict "$CHECK_DIR/Usage.app"
+python3 -B scripts/check_bundle.py "$CHECK_DIR/Usage.app" --expect-sdk "$SDK"
+```
+
+Both READMEs use the stable [GitHub Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases) asset name `Usage-macOS-arm64.zip`. Publish `Usage-macOS-arm64.zip.sha256` alongside it. Write the archive basename into the checksum file so verification works after downloading. Confirm the tag resolves to the tested commit and download both published assets to verify the checksum again. Release notes should identify the architecture, SHA-256, ad-hoc signature and notarization status. Include the application license and the bundled helper’s third-party notices.
+
+### Release checklist
+
+- Match the version and build in [Info.plist](../macOS/Info.plist), both READMEs and the [changelog](../CHANGELOG.md).
+- Build the tagged source in a clean directory. Include [model-prices.json](../model-prices.json) and [third-party licenses](../macOS/ThirdParty/AgentSpeed.txt). Keep account data, user caches and signing credentials outside the archive.
+- Run both test suites, verify the extracted bundle, and check the release digest. Use a new version tag for each public build.
+
+### UI checks
+
+The SwiftUI Settings scene uses nine native toolbar tabs. [SettingsFormObserver](../macOS/Sources/UsageMac/SettingsFormObserver.swift) measures the outer form, resizes from the top edge within the current screen and restores its scroll offset. Check dynamic sections, rapid switches, long panes and Reduce Motion.
+
+- Use `--demo` for [screenshots](screenshots.md). Check both languages, keyboard access, dashboard resizing, source changes, close/reopen and quit cleanup. Test export separately with isolated fixtures.
+- Check menu open, rapid dismissal, chart hover, weekday resets, agent pinning and both price entry points.
+- Test day and night, 140 pt at 100% opacity, both source lights, hover, dragging, click-through recovery and independent fade/hide timers.
+- Preview all four intensities. Check rolling digits, lightning on a jump from 42 to 154 tok/s, quiet idle and Reduce Motion. Stop playback by switching settings pages or closing the window.
+- Verify that a network-only view leaves a paused log reader paused, process sampling can be disabled and idle network rows disappear.
 
 ## Memory checks
 
@@ -169,17 +173,65 @@ exercise highlights. Assess multi-day growth separately on a running app.
 
 ## Data boundaries
 
-Codex daily totals are grouped by session start date, not per-event consumption.
-Session totals use JSONL logs; model totals use SQLite threads and can differ.
-Local SQLite model lists show the top 20 entries. The share bars and table percentages use those displayed rows.
+### Dashboard history and SSH
 
-The overview and Codex detail pages share the scope saved in Settings. It defaults to all hosts and returns to that default when the selected SSH host is removed. The model overview shows the abbreviated local and additional SSH counts at the right of the combined header. The Tokens Used row below shows the full scoped count, including SQLite threads outside the local top-model display limit. The all-host model card keeps the local SQLite thread history and merges remote JSONL counters by thread UUID, retaining the larger cumulative count on overlap. If there is no usable thread database with identities, it falls back to session-log model totals. The separate token history, daily rows and host status counts are based on available session logs. The local and combined token history apply the same UUID deduplication to copied logs.
-The overview shows the last successful SSH sync for the selected host. All hosts shows the newest timestamp among local thread activity (or local log usage in log-only mode) and successful SSH syncs. Failed attempts keep the previous sync time.
-The Codex SSH worker scans `$CODEX_HOME/sessions` (default `~/.codex/sessions`) using Python 3.7+ and the standard library. Automatic SSH reads are cached per host for 60 seconds. Each file contributes its last recorded cumulative usage. When a UUID appears on several hosts, the snapshot with the newest usage event wins, with total tokens breaking ties. Legacy files without a recoverable UUID use a host-specific file identity. A host without a successful snapshot is marked unavailable and excluded from the combined total.
+**Codex.** Local daily totals group sessions by start date. Token history reads JSONL session logs. Model totals use SQLite threads when available, so the two views can differ. Local model lists show up to 20 entries and calculate percentages from those displayed rows. The full scoped total includes threads outside the displayed set.
 
-The independent `claude-host-usage` report uses the same selected SSH hosts and noninteractive transport. The low-priority Python worker scans `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`). Each changed file returns hashed request identities, timestamps, models and the four usage counters. The collector scopes ambiguous legacy keys to their original host and file when both IDs and a reliable session/timestamp pair are missing. Daily rows use the request timestamp in the dashboard’s local time zone. Offline data comes from the last successful per-host Claude snapshot.
+The shared scope in **Settings → Connections** defaults to All hosts. Removing the selected host restores that default. With no configured hosts the app uses local reports. For one host, the overview shows the last successful SSH sync. All hosts uses the newest available local activity or successful SSH timestamp. Failed attempts preserve the prior sync time. An unavailable host without a successful snapshot contributes no usage.
 
-Claude counts each message/request identity once across files, retaining the snapshot
-with the greatest total usage (latest timestamp breaks ties). Counters from duplicate
-snapshots are not added together. Project grouping uses complete paths. File caches
-track identity/change time as well as size/mtime; failed reads are retried, not cached.
+| Path | Merge rule |
+| --- | --- |
+| Codex token history | Each file contributes its last cumulative usage. For a repeated thread UUID, select the newest usage event, breaking ties by total tokens. Legacy files without a UUID have a host-specific file identity. |
+| Codex combined model card | Keep local SQLite history and merge remote JSONL counters by thread UUID, taking the larger cumulative count on overlap. Fall back to session-log models if usable thread identities are unavailable. The header separates local and additional SSH totals. |
+| Claude history | For each message/request identity, keep the record with the largest total usage, breaking ties by latest timestamp. Aggregate the winning input, output, cache-read and cache-write counters. Daily rows use the request timestamp in local time. Project grouping uses complete paths. |
+
+SSH workers use Python 3.7+ and the standard library. The Codex worker scans `$CODEX_HOME/sessions` and caches automatic reads per host for 60 seconds. The separate `claude-host-usage` worker scans `$CLAUDE_CONFIG_DIR/projects` with the same noninteractive transport. It returns hashed request identities, timestamps, models and counters for changed files. Ambiguous legacy keys stay scoped to their original host and file when neither IDs nor a reliable session/timestamp pair exist. The collectors track file identity and change time alongside size and modification time, retry failed reads and keep the last successful host snapshot.
+
+## Local meter
+
+The menu, status item and floating meter share a private `mac-live` request. Dashboard reports, SSH aggregation and JSON export have independent scopes. The menu’s History view reuses the existing local daily reports.
+
+| Consumer | Work requested |
+| --- | --- |
+| Open panel | Full snapshot with recent agents, performance details and 300 one-second chart buckets. CPU and memory are optional. |
+| Status readout or floating meter alone | Compact snapshot without agent rows, project names or chart history. An automatically hidden meter still listens for activity. |
+| Network settings alone | Interface samples with optional `trafficOnly` process calls. This mode bypasses log parsing when the live reader is paused. |
+| No active consumer | The monitor cancels polling and clears its displayed live snapshot. |
+
+The reader polls about every 500 ms during generation or nonzero speed and every second when idle. It discovers recently changed `.jsonl` and `.jsonl.zst` files every five seconds under Codex `sessions`, `archived_sessions` and Claude `projects`. It reads appended records, resets on file replacement or truncation, and rebuilds measured totals after changes. Python versions without `compression.zstd` skip compressed records and flag incomplete data.
+
+A shared response identity prevents copied logs from doubling totals. For a legacy Codex counter immediately preceding an ID-bearing usage record, identical input and output counts within one second and no intervening request boundary allow the precise record to replace the legacy one. Malformed complete lines flag incomplete files. A partial final line waits for another append. The latest state per session and agent prevents duplicate live readings during archive handoff. The panel shows up to 12 agents active in the last ten minutes. The floating meter’s hover count includes all matching active agents. Claude Desktop can have a distinct token row while sharing Claude’s light and process counter.
+
+### Timing and cost
+
+- The live reader assigns daily usage by local request end date. Claude local command wrappers never start a generation estimate. Expanded custom commands remain eligible even when marked as metadata. Chart buckets retain the rolling five-minute window across midnight. The daily peak excludes seconds before midnight. It distributes measured output across response intervals of up to 15 minutes, with a minimum duration of 0.5 seconds. Live speed sums each interval’s contribution over the last three seconds. Average and peak use measured intervals only.
+- For an in-flight estimate, try the latest three timed responses in the session within ten minutes. Fall back to up to ten responses in the last 30 minutes for the same model, then the same source. Dashed hatching marks estimated chart buckets. Relative speed compares up to three recent same-model responses with today’s source/model average, requiring at least three timed requests in the daily baseline.
+- [USD rates](../local_prices.py) use [bundled schema 2 data](../model-prices.json) from Agent Speed under its [MIT license](../macOS/ThirdParty/AgentSpeed.txt). The private `mac-prices` report runs separately from live sampling. The UI requests a due check after 60 seconds, then follows the stored 24-hour attempt deadline. Manual checks bypass the interval. Validation covers the schema, currency, model and alias IDs, required rates, thresholds, price periods and version. A validated update replaces the disk cache atomically. A failed update preserves the working table. A new version invalidates the live reader's cached totals.
+- Each response uses its model, service tier, UTC completion timestamp and input length including cache. Use a long-context price only above the stated threshold. A period includes its start and excludes its end. Cache writes can use distinct five-minute and one-hour rates. Missing Fast or Ultrafast rates remain unpriced.
+- Daily costs sum the unrounded categories after deduplication. Unknown prices increment the unpriced count. [CostDetails](../macOS/Sources/UsageMac/CostDetails.swift) distinguishes partial, unavailable and sub-cent estimates. The Admin API reports actual organization data separately.
+
+### Performance card
+
+The [local implementation](../local_performance.py) uses the most recent 20 timed responses per session within 30 minutes. It requires three valid responses. A weighted geometric mean of available ratios gives 1,000 at the reference level. Missing metrics contribute no weight. This score is independent of [Codex Radar](radar.md).
+
+| Metric | Reference | Weight |
+| --- | --- | --- |
+| Output throughput | 50 tok/s | 30% |
+| Median first-response latency | 5 seconds | 20% |
+| Tool calls per active minute | 3 | 15% |
+| Reasoning throughput | 20 tok/s | 10% |
+| Cache hit ratio | 95% | 10% |
+| Typical tool duration | 400 ms | 10% |
+| Tool success ratio | 95% | 5% |
+
+Overlapping tool intervals contribute once to active time. Tool duration uses a geometric mean with a 50 ms floor. Success requires at least three known outcomes. A paired Claude tool result without an error flag counts as success. Codex outputs without a recognized status remain unknown. Repeated actions use a process-local signature and successful retries count as recoveries. The comparison badge compares recent output to the same source and model today. See the [reference specification](https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9bafeb/spec/METRICS.md#69-performance-score).
+
+### Rendering and idle behavior
+
+[SpeedScale](../macOS/Sources/UsageMac/SpeedScale.swift) maps the 13 active tiers plus idle. Above the idle cutoff, the lit fraction is `min(1, (speed / fullScale)^0.6)`. A damped spring smooths the gauge. [RollingLabel](../macOS/Sources/UsageMac/RollingLabel.swift) rolls changed digit cells or the full label when its width changes.
+
+[OrbArtwork](../macOS/Sources/UsageMac/OrbArtwork.swift) uses the displayed speed change to trigger inner lightning in Vivid and Max, independently of the smoothed gauge. It suppresses small jitter and resets at idle. The high-speed rim discharge remains separate. [EffectsSettings](../macOS/Sources/UsageMac/EffectsSettings.swift) runs a local eight-second simulation at the configured scale. It writes no readings into the monitor.
+
+The floating meter starts disabled. Each display stores its own relative offset using a display UUID when available. The last saved display takes precedence on reconnect. An existing meter stays on its current screen while the preferred display is unavailable. Only initial placement and explicit reset use the keyboard-focused screen as a fallback. Fade and hide share the last activity timestamp. Defaults are two seconds to 35% of the configured opacity and four seconds to hide. Hovering restores opacity and leaving restarts both timers unless click-through is enabled. Reduce Motion and Off suppress animations.
+
+Network sampling uses interface deltas about once a second and process counters about every two seconds. The visible network page and menu can share samples. Each uninterrupted process-sampling period uses its own identifier, so resuming after a pause resets counters and discards stale replies. A meter waiting for traffic polls enabled processes without sampling all Mac interfaces. [Privacy and limitations](privacy.md) covers grouping, resets and data retention.

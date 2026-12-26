@@ -10,10 +10,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, TextIO
 
+import claude_usage
 from claude_host_usage import ClaudeHostUsage
 from codex_host_usage import HostUsage, host_list
 import codex_radar
 import codex_usage
+from local_activity import LocalActivity, ProcessTraffic
+from local_prices import PriceStore
 from usage_common import cache_directory, tls_diagnostics
 from usage_reports import MAX_HISTORY_DAYS, REPORTS, collect_report, report_has_error
 from usage_sources import SOURCES, SourceCache, check_environment, resolve_sources
@@ -27,6 +30,10 @@ class NativeBackend:
         self.sources = sources
         self.cache_dir = cache_dir
         self.hosts = ()
+        self.activity = LocalActivity(codex_usage.CODEX_HOME, claude_usage.CLAUDE_HOME)
+        self.prices = PriceStore(cache_dir)
+        self.traffic = ProcessTraffic()
+        self.traffic_session = None
         self.host_usage = HostUsage(cache_dir)
         self.claude_host_usage = ClaudeHostUsage(cache_dir)
         # Native reports are only inspected and serialized; immutable sharing avoids
@@ -66,6 +73,24 @@ class NativeBackend:
             if force:
                 self.radar.refresh_if_due(force=True, wait_for_active=True)
             return self.radar.snapshot()
+        if action == "report" and request.get("report") == "mac-prices":
+            return self.prices.report(refresh=request.get("refresh") is True, force=force)
+        if action == "report" and request.get("report") == "mac-live":
+            selected = enabled.intersection(s for s in ("codex", "claude") if request.get(s) is True)
+            # Viewing network counters alone must not start reading session logs.
+            snapshot = {} if request.get("trafficOnly") is True else self.activity.snapshot(
+                selected, compact=request.get("compact") is True, prices=self.prices.table)
+            sampling = selected and request.get("traffic") is True
+            session = request.get("trafficSession") if sampling else None
+            # The UI may pause all polls between disabling and re-enabling
+            # sampling. A new session then needs a fresh baseline even if the
+            # helper never saw a request with traffic disabled.
+            if session != self.traffic_session or (not sampling and self.traffic.selection):
+                self.traffic = ProcessTraffic()
+                self.traffic_session = session
+            if sampling:
+                snapshot["traffic"] = self.traffic.sample(selected)
+            return snapshot
         if action != "report" or request.get("report") not in REPORTS:
             raise ValueError("Unknown action or report")
         days = self.integer(request, "days", 30, 1, MAX_HISTORY_DAYS)
@@ -95,9 +120,9 @@ def serve(backend: NativeBackend, incoming: TextIO, outgoing: TextIO) -> None:
     running: set[str] = set()
     # Admit each report before submission. Repeated polls never occupy workers
     # waiting in SourceCache, and blocked reports cannot consume another's capacity.
-    # Reserve a separate slot for a forced Radar fetch. Ordinary snapshot reads
+    # Reserve slots for manual Radar, pricing and the local meter. Ordinary snapshot reads
     # and control requests still return immediately on the input thread.
-    pool = ThreadPoolExecutor(max_workers=len(REPORTS) + 1, thread_name_prefix="usage-source")
+    pool = ThreadPoolExecutor(max_workers=len(REPORTS) + 3, thread_name_prefix="usage-source")
 
     def reply(payload: dict[str, Any]) -> None:
         try:
@@ -142,7 +167,7 @@ def serve(backend: NativeBackend, incoming: TextIO, outgoing: TextIO) -> None:
                 manual_radar = request.get("action") == "radar" and request.get("force") is True
                 if request.get("action") == "report" or manual_radar:
                     report = "radar" if manual_radar else request.get("report")
-                    if not manual_radar and (not isinstance(report, str) or report not in REPORTS):
+                    if not manual_radar and (not isinstance(report, str) or (report not in REPORTS and report not in ("mac-live", "mac-prices"))):
                         raise ValueError("Unknown action or report")
                     with report_lock:
                         busy = report in running

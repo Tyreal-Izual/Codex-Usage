@@ -42,6 +42,10 @@ enum LimitFormatting {
     static let fiveHours: TimeInterval = 5 * 3600
     static let sevenDays: TimeInterval = 7 * 86400
 
+    static func resetWeekday(_ date: Date, language: Language, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        date.formatted(Date.FormatStyle(locale: language.locale, timeZone: timeZone).weekday(.abbreviated))
+    }
+
     /// The colored bar shows remaining quota, so the marker tracks remaining time.
     static func timeLeftFraction(resetAt: Date?, now: Date, windowSeconds: TimeInterval) -> Double? {
         guard let resetAt, windowSeconds.isFinite, windowSeconds > 0 else { return nil }

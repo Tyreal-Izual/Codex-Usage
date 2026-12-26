@@ -36,6 +36,16 @@ final class LimitDetailsTests: XCTestCase {
         }
     }
 
+    func testMenuResetWeekdayUsesSelectedLanguageAndLocalDay() throws {
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-25T23:30:00Z"))
+        let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let shanghai = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        XCTAssertEqual(LimitFormatting.resetWeekday(date, language: .zh, timeZone: utc), "周五")
+        XCTAssertEqual(LimitFormatting.resetWeekday(date, language: .en, timeZone: utc), "Fri")
+        XCTAssertEqual(LimitFormatting.resetWeekday(date, language: .zh, timeZone: shanghai), "周六")
+        XCTAssertEqual(LimitFormatting.resetWeekday(date, language: .en, timeZone: shanghai), "Sat")
+    }
+
     func testMenuShowsWeeklyOnlyAccountsForEitherPayloadShape() {
         let weekly: JSONValue = .object(["used_percent": .number(32)])
         for key in ["primary_window", "secondary_window"] {

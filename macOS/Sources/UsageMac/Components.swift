@@ -8,7 +8,7 @@ struct Panel<Header: View, Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             header
                 .padding(.horizontal, 20).padding(.vertical, 12)
-                .background(DashboardTheme.panelStrong)
+                .background(.white.opacity(0.042))
             DashboardDivider()
             VStack(alignment: .leading, spacing: 12) { content }
                 .padding(.horizontal, 20).padding(.vertical, 16)
@@ -16,9 +16,9 @@ struct Panel<Header: View, Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
         .foregroundStyle(DashboardTheme.ink)
-        .background(DashboardTheme.panel)
+        .background(DashboardTheme.panel.opacity(0.61))
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(DashboardTheme.line) }
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.105)) }
         .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
     }
 }

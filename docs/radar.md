@@ -1,48 +1,37 @@
 # Codex degradation radar
 
-[Quick start](../README.md) · [中文](radar.zh-CN.md)
+[Quick start](../README.md) · [中文](radar.zh-CN.md) · [Privacy](privacy.md)
 
-Radar reads the published total-score panel on the
-[Codex Radar homepage](https://codexradar.com/#stationmaster-round).
-It is enabled by default and can be paused in Settings.
+The dashboard reads the published total-score panel on the [Codex Radar homepage](https://codexradar.com/#stationmaster-round). Use **Settings → Data sources → Codex Radar** to pause the public feed. It starts enabled.
+
+| Where you see a number | Meaning |
+| --- | --- |
+| Codex Radar in the dashboard | Community assessment of a model configuration, displayed on a 150-point scale |
+| Score in the menu's Agent row | [Local response and tool measurements](development.md#performance-card) with 1,000 as the reference level |
+| Menu bar or floating meter | Local output in tok/s, summed across selected sources |
+
+The **Prices** pane has its own daily update switch. Pausing Radar leaves that switch unchanged. Radar requests do not upload your local sessions, speeds or agent scores.
 
 ## Data and display
 
-- The five-task board adds 奶龙. The adapter reads published totals, verifies
-  the configuration and grading counts, and skips the historical four-task
-  table inside the disclosure. The cache distinguishes the two benchmarks.
-- Cards use two decimals and a fixed **score / 150** bar, with gaps at 50 and 100.
-  A colored top edge becomes a full outline on hover. Zero is `0.00`; an unscored
-  configuration is `—`. Old IQ/RadarBench snapshots are not valid fallback data.
-- Only on a standalone four-task board missing GPT-6.3 Astra can the app show a newer round from the
-  [live feed](https://codexradar.com/api/iq-progress/results). This row is marked **Provisional**
-  with its observation time. The [site’s scoring rules](https://codexradar.com/assets/iq-live-results-contract.mjs)
-  require all four grades for a total. Missing grades display as `—`. The published row supersedes the preview.
-- When present, `persistent` appears before ultra → max → xhigh → high → medium → low.
-  Earlier boards keep six columns. Unsupported cells stay empty and narrow windows scroll all rows together.
-- Local sync time and the source test period are separate. The latter is converted
-  from Beijing time to the Mac's timezone; syncing does not imply a new test round.
+- The five-task board adds 奶龙. The adapter reads published totals, checks configuration and grading counts, and skips the historical four-task table in the disclosure. Separate cache identifiers distinguish the two benchmarks.
+- A card shows two decimals on a fixed **score / 150** bar, with gaps at 50 and 100. Its colored top edge becomes a full outline on hover. `0.00` means a recorded zero and `—` means an unscored configuration.
+- The standalone four-task board has one exception. When it omits GPT-6.3 Astra, the adapter can preview a newer round from the [live feed](https://codexradar.com/api/iq-progress/results). **Provisional** and the observation time identify it. The [scoring rules](https://codexradar.com/assets/iq-live-results-contract.mjs) require all four grades. Missing grades display as `—`. A published row supersedes the preview.
+- The order is `persistent → ultra → max → xhigh → high → medium → low` when the first tier exists. Earlier boards use six columns. Unsupported cells stay empty. Narrow windows scroll rows together.
+- The display separates local sync time from the source test period. Usage converts the latter from Beijing time to the Mac's time zone. A successful sync can return the same round.
 
 ## Refresh and cache
 
-The worker requests the homepage every four hours while the app and source are
-running. Automatic app polls read the snapshot. Manual refresh fetches the homepage immediately or waits for an ongoing fetch. It never postpones the next scheduled check. Each fetch has a 20-second
-socket timeout. The homepage is capped at 4 MiB and the provisional feed at 16 KiB. Transient errors (including HTTP 502/503/504) get
-at most two extra attempts after 1 and 3 seconds; certificate/parse errors do not.
+While the app runs with the source enabled, a dedicated worker checks every four hours. Routine dashboard polls read the snapshot. Press `⌘R` to fetch now or join a running fetch. Manual checks preserve the next automatic deadline.
 
-If the live feed fails while the published round stays the same, the last preview keeps its original timestamp.
-Failed homepage cycles retain the last valid snapshot and retry after 15, 30, 60, 120, then
-240 minutes. Invalid, incomplete or older panels cannot replace the cache. Pause/quit
-interrupts retry waits; sleep/offline time may delay work. Source HTML changes may
-require an adapter update.
+Each request has a 20-second socket timeout. The adapter caps homepage data at 4 MiB and provisional results at 16 KiB. Transient errors including HTTP 502, 503 and 504 allow two extra attempts after 1 and 3 seconds. Certificate and parsing errors skip these retries.
 
-The cache is `codex_radar_snapshot.json` under the [public cache directory](development.md#configuration).
-For a manual source-checkout update, quit Usage first, then reopen it afterward:
+If the public feed fails during the same published round, the preview retains its original timestamp. Failed homepage checks keep the last valid snapshot and retry after 15, 30, 60, 120 and then 240 minutes. Pausing or quitting interrupts retry waits. Sleep and offline periods can delay collection. The adapter rejects older, invalid and incomplete panels and retired IQ/RadarBench data. Site layout changes may require an adapter update.
+
+The snapshot lives at `codex_radar_snapshot.json` in the [cache directory](development.md#configuration). To refresh it from a checkout, quit Usage first and reopen it afterward. Choose one of the following commands.
 
 ```sh
 python3 codex_radar.py --force
-# Optional path override:
+# Or use a separate cache file
 python3 codex_radar.py --cache /tmp/radar.json --force
 ```
-
-These are community assessments, not account usage or official model ratings.
