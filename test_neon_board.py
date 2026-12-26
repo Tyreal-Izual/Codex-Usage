@@ -93,6 +93,57 @@ class NeonBoardTests(unittest.TestCase):
         self.assertGreater(active["speed"], 0)
         self.assertIsNone(active["spend"])
 
+    def test_partial_cost_in_a_single_session_keeps_the_priced_lower_bound(self):
+        events = []
+        for i, model in enumerate(("claude-opus-5", "unknown-model")):
+            events.append(self.event(2-i, "api-request", entrypoint="cli"))
+            events.append(self.event(1-i, "assistant", message=dict(id=str(i), model=model, stop_reason="end_turn",
+                                                                   usage=dict(output_tokens=90))))
+        (self.root / "projects" / "mixed.jsonl").write_text("".join(events))
+        data = self.reader.snapshot(self.sources, now=self.now, compact=True, orbs=["code"], orb_metrics=True)
+        row = data["sources"]["claude"]
+        self.assertTrue(row["unpricedRate"])
+        self.assertAlmostEqual(row["spend"], api_estimate("claude-opus-5", 0, 0, 90) / 3)
+
+    def test_only_requested_metrics_are_computed_and_shared_with_cockpit(self):
+        self.write_codex("root", 60)
+        (self.root / "projects" / "c.jsonl").write_text(
+            self.event(3, "api-request", entrypoint="cli") +
+            self.event(0, "assistant", message=dict(id="c", model="claude-opus-5",
+                                                   stop_reason="end_turn", usage=dict(output_tokens=90))))
+        with patch("local_activity.performance", wraps=performance) as score:
+            data = self.reader.snapshot(self.sources, now=self.now, compact=True,
+                                        orbs=["code", "codex"], orb_metrics={"cost": ["codex"]})
+            self.assertEqual(score.call_count, 0)
+            self.assertIn("spend", data["sources"]["codex"])
+            self.assertNotIn("spend", data["sources"]["claude"])
+            data = self.reader.snapshot(self.sources, now=self.now, board="codex", compact=True,
+                                        orbs=["code", "codex"], orb_metrics={"performance": ["codex"]})
+            self.assertEqual(score.call_count, 1)
+            self.assertEqual(data["sources"]["codex"]["thinking"], 10)
+            self.assertNotIn("spend", data["sources"]["codex"])
+            self.assertNotIn("thinking", data["sources"]["claude"])
+
+    def test_floating_scopes_have_independent_peaks_and_no_agent_payload(self):
+        self.write_codex("root", 60)
+        for i, entry in enumerate(("claude-desktop", "cli")):
+            (self.root / "projects" / f"{i}.jsonl").write_text(
+                self.event(3+10*i, "api-request", entrypoint=entry) +
+                self.event(10*i, "assistant", message=dict(id=str(i), model="claude-opus-5",
+                    stop_reason="end_turn", usage=dict(output_tokens=90+30*i))))
+        names = ["all","codex","code","desktop","codex+code","codex+desktop","claude"]
+        result = self.reader.snapshot(self.sources, now=self.now, compact=True, orbs=names, orb_metrics=True)
+        self.assertEqual(result["orbPeaks"], {"all":50,"codex":20,"code":40,"desktop":30,
+                                              "codex+code":40,"codex+desktop":50,"claude":40})
+        self.assertNotIn("agents", result)
+        self.assertNotIn("board", result)
+        self.assertNotIn("mock", result)
+        self.assertEqual(result["sources"]["codex"]["thinking"], 10)
+        self.assertGreater(result["sources"]["desktop"]["spend"], 0)
+        off = self.reader.snapshot(self.sources, now=self.now, compact=True)
+        self.assertNotIn("orbPeaks", off)
+        self.assertNotIn("spend", off["sources"]["codex"])
+
     def test_remote_links_are_opaque_and_only_requested_when_needed(self):
         self.write_codex("sensitive-parent",90)
         self.write_codex("child",30,"sensitive-parent")

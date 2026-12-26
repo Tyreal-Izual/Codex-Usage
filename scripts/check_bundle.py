@@ -209,6 +209,17 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
             '{"id":1,"action":"report","report":"mac-live","codex":true,"claude":true,"compact":true}\n'
         )))["result"]
         assert result["generating"] == 3 and result["speed"] == 60
+        meters = json.loads(run("--sources", "codex,claude", payload=(
+            '{"id":1,"action":"report","report":"mac-live","codex":true,"claude":true,'
+            '"compact":true,"orbScopes":["codex","code","desktop","claude","all"],'
+            '"orbMetrics":{"cost":["all"],"performance":["codex"]}}\n'
+        )))["result"]
+        assert meters["speed"] == result["speed"]
+        assert set(meters["orbPeaks"]) == {"codex", "code", "desktop", "claude", "all"}
+        assert all(k not in meters for k in ("agents", "board", "mock", "history"))
+        assert all("unpricedRate" in row for row in meters["sources"].values())
+        assert "thinking" in meters["sources"]["codex"] and "thinking" not in meters["sources"]["claude"]
+        assert "orbPeaks" not in result
         cockpit = json.loads(run("--sources", "codex,claude", payload=(
             '{"id":1,"action":"report","report":"mac-live","codex":true,"claude":true,'
             '"compact":true,"board":"claude"}\n'

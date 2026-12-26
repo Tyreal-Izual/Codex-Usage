@@ -106,6 +106,10 @@ struct OrbArtwork: View, Animatable {
     let floating: Bool
     let light: Bool
     var strike = DigitLightning()
+    var sweepAge = Double.infinity
+    var tierAge = Double.infinity
+    var sideReadout = false
+    var celebrating = false
 
     var animatableData: Double {
         get { heat }
@@ -154,12 +158,14 @@ struct OrbArtwork: View, Animatable {
     }
 
     private func draw(_ ctx: inout GraphicsContext) {
-        let h = max(0, min(1, heat))
+        let peakSweep = effects.hasLightning && (0..<0.5).contains(recordAge)
+        let h = max(0, min(1, heat)) * (peakSweep ? 1 - pow(1 - 2 * recordAge, 3) : 1)
         let moving = effects != .off && h > 0
         let tint = h > 0 ? (light ? MeterPalette.daySpectrum(h) : MeterPalette.spectrum(h)) : Color.gray
         let breath = moving ? 0.92 + 0.08 * sin(phase * 2 * .pi) : 1
         let wave = effects != .off && pulseAge >= 0 && pulseAge < 0.74
-        let flash = wave ? pow(1 - pulseAge / 0.74, 2) : 0
+        let promotion = effects.hasLightning && (0..<0.4).contains(tierAge) ? 0.55 * (1 - tierAge / 0.4) : 0
+        let flash = max(promotion, wave ? pow(1 - pulseAge / 0.74, 2) : 0)
         if light && floating {
             glow(&ctx, CGPoint(x: 0, y: 0.04), 0.65, .black, 0.16, from: 0.44)
         }
@@ -196,6 +202,20 @@ struct OrbArtwork: View, Animatable {
             } else {
                 glow(&ctx, .zero, 0.45, tint, 0.045 + 0.07 * breath * h)
             }
+        }
+        if floating && style == "pilot" && !celebrating { pilot(&ctx, h, tint) }
+        if floating && !["led", "ring", "vehicle", "pilot"].contains(style) {
+            switch style {
+            case "needle": needle(&ctx, h, tint)
+            case "liquid": liquid(&ctx, h, tint)
+            case "reactor": reactor(&ctx, h, tint)
+            default: minimal(&ctx, h, tint)
+            }
+            if moving && effects.hasLightning {
+                if style != "minimal", let p = strike.progress(at: time) { digitArcs(&ctx, progress: p) }
+                if (0..<0.95).contains(recordAge) { recordBurst(&ctx) }
+            }
+            return
         }
         let lit = h * Self.count
         let lead = max(0.5, lit - 0.5)
@@ -270,6 +290,10 @@ struct OrbArtwork: View, Animatable {
             var led = ctx
             led.rotate(by: .radians(Self.start + (Double(i) + 0.5) * step))
             led.fill(ink, with: .color(track))
+            if heat == 0 && (0..<1).contains(sweepAge) {
+                let delta = (sweepAge * 1.3 - 0.15) - Double(i) / Self.count
+                led.fill(ink, with: .color((light ? Color.blue : .cyan).opacity(0.21 * exp(-delta * delta * 110))))
+            }
             guard strength > 0 else { continue }
             let tint = light ? Self.dayLEDs[i] : Self.spectrum[i]
             if effects != .off {
@@ -478,6 +502,181 @@ struct OrbArtwork: View, Animatable {
             ray.move(to: point(a, 0.49 + t * 0.17))
             ray.addLine(to: point(a, 0.49 + t * 0.17 + 0.084 * sin(t * .pi)))
             ctx.stroke(ray, with: .color((light ? specular : .yellow).opacity(0.85 * (1 - t))), lineWidth: 0.007)
+        }
+    }
+}
+
+private extension OrbArtwork {
+    var dialInk: Color { light ? .black : .white }
+    var clock: Double { effects == .off ? 0 : time }
+
+    func stroke(_ c: inout GraphicsContext, _ r: Double, _ a: Double, _ b: Double, _ color: Color, _ w: Double) {
+        c.stroke(arc(r, a, b), with: .color(color), style: StrokeStyle(lineWidth: w, lineCap: .round))
+    }
+
+    func needle(_ c: inout GraphicsContext, _ h: Double, _ tint: Color) {
+        let zero = Self.start, sweep = Self.sweep
+        let red = Color(red: 1, green: 0.27, blue: 0.19)
+        stroke(&c, 0.455, zero, zero + sweep, track, 0.009)
+        stroke(&c, 0.455, zero + sweep * 0.77, zero + sweep, red.opacity(0.68), 0.014)
+        for i in 0...60 {
+            let f = Double(i) / 60
+            let major = i.isMultiple(of: 5)
+            let length = major ? 0.066 : 0.028
+            let a = zero + sweep * f
+            var line = Path()
+            line.move(to: point(a, 0.435))
+            line.addLine(to: point(a, 0.435 - length))
+            let ink = f >= 0.77 ? red : f <= h && h > 0 ? tint : dialInk.opacity(major ? 0.67 : 0.27)
+            c.stroke(line, with: .color(ink), lineWidth: major ? 0.012 : 0.005)
+            if major {
+                c.fill(disk(point(a, 0.348), 0.007), with: .color(ink))
+            }
+        }
+        if h > 0 { stroke(&c, 0.318, zero, zero + sweep * h, tint.opacity(0.72), 0.008) }
+        let angle = zero + sweep * h
+        var pointer = c
+        pointer.rotate(by: .radians(angle))
+        let hot = h >= 0.77 ? red : tint
+        if effects != .off { glow(&pointer, CGPoint(x: 0.387, y: 0), 0.116, hot, 0.72) }
+        var hand = Path()
+        hand.move(to: CGPoint(x: 0.25, y: -0.027))
+        hand.addLine(to: CGPoint(x: 0.47, y: 0))
+        hand.addLine(to: CGPoint(x: 0.25, y: 0.027))
+        hand.closeSubpath()
+        pointer.fill(hand, with: .linearGradient(Gradient(colors: [hot, .white, hot]),
+                         startPoint: CGPoint(x: 0, y: -0.019), endPoint: CGPoint(x: 0, y: 0.01)))
+        let hub = disk(.zero, 0.296)
+        c.fill(hub, with: .linearGradient(Gradient(colors: light ? [.white, Color(white: 0.89)] :
+                        [Color(white: 0.16), Color(white: 0.035)]),
+                        startPoint: CGPoint(x: 0, y: -0.3), endPoint: CGPoint(x: 0, y: 0.28)))
+        c.stroke(hub, with: .color(dialInk.opacity(0.25)), lineWidth: 0.007)
+        for i in -2...2 {
+            let center = CGPoint(x: Double(i) * 0.048, y: 0.321)
+            let lit = h > 0.68 + Double(i + 2) * 0.07
+            c.fill(disk(center, 0.012), with: .color(lit ? (i > 0 ? red : tint) : track))
+        }
+    }
+
+    func liquid(_ c: inout GraphicsContext, _ h: Double, _ tint: Color) {
+        var water = c
+        let wall = disk(.zero, 0.454)
+        water.clip(to: wall)
+        let level = 0.396 - h * 0.807
+        let amplitude = effects == .off ? 0 : (0.012 + h * 0.024)
+        let t = clock
+        for layer in 0...1 {
+            let sign = layer == 0 ? -1.0 : 1.0
+            var surface = Path()
+            for i in 0...60 {
+                let x = Double(i) / 60 - 0.5
+                let wave = sin(x * 9.2 + sign * t * 2.7) + 0.39 * sin(x * 14.1 - sign * t * 4.1)
+                let p = CGPoint(x: x, y: level + sign * 0.014 + amplitude * wave)
+                if i == 0 { surface.move(to: p) } else { surface.addLine(to: p) }
+            }
+            var body = surface
+            body.addLine(to: CGPoint(x: 0.5, y: 0.5))
+            body.addLine(to: CGPoint(x: -0.5, y: 0.5))
+            body.closeSubpath()
+            let top = tint.opacity(layer == 0 ? 0.36 : light ? 0.53 : 0.68)
+            let bottom = light ? tint.opacity(0.14) : Color(red: 0.03, green: 0.06, blue: 0.18)
+            water.fill(body, with: .linearGradient(Gradient(colors: [top, bottom]),
+                              startPoint: CGPoint(x: 0, y: level), endPoint: CGPoint(x: 0, y: 0.51)))
+            water.stroke(surface, with: .color((light ? tint : Color.white).opacity(layer == 0 ? 0.38 : 0.74)),
+                         lineWidth: layer == 0 ? 0.005 : 0.009)
+        }
+        if effects.hasLightning && h > 0 {
+            for i in 0..<(effects == .full ? 32 : 18) {
+                let k = Double(i)
+                let age = (t * (0.22 + 0.12 * h + 0.08 * cos(k)) + k * 0.618).truncatingRemainder(dividingBy: 1)
+                let pos = CGPoint(x: sin(k * 13) * 0.423 + 0.012 * sin(age * 14 + k),
+                                  y: 0.47 - age * (0.435 - level))
+                guard abs(pos.x) > 0.25 || pos.y > 0.32 || pos.y < -0.28 else { continue }
+                water.stroke(disk(pos, 0.005 + 0.006 * abs(sin(3 * k))),
+                             with: .color(Color.white.opacity(0.6 * sin(age * .pi))), lineWidth: 0.004)
+            }
+        }
+        c.stroke(wall, with: .color(dialInk.opacity(0.17)), lineWidth: 0.009)
+        stroke(&c, 0.427, 3.54, 4.13, .white.opacity(light ? 0.97 : 0.49), 0.014)
+        stroke(&c, 0.466, 1.02, 2.12, tint.opacity(0.57), 0.012)
+    }
+
+    func reactor(_ c: inout GraphicsContext, _ h: Double, _ tint: Color) {
+        let turn = effects == .off ? 0 : phase * .pi * 2
+        let inner = light ? MeterPalette.daySpectrum(0.32) : MeterPalette.sky
+        if effects != .off { glow(&c, .zero, 0.449, tint, h * 0.46, from: 0.277) }
+        for band in 0...2 {
+            let n = [6, 12, 32][band]
+            let r = 0.306 + Double(band) * 0.059
+            let theta = [turn, -turn, 0][band] + Self.start
+            let step = 2 * Double.pi / Double(n)
+            for i in 0..<n {
+                let a = theta + Double(i) * step
+                let gap = step * (band == 2 ? 0.28 : 0.17)
+                let fill = band == 2 ? Double(i) / Double(n) < h : h > 0
+                let color = band == 1 ? inner : tint
+                let opacity = band == 1 ? 0.4 + h * 0.4 : 0.92
+                stroke(&c, r, a, a + step - gap, fill ? color.opacity(opacity) : track, band == 1 ? 0.033 : 0.014)
+                if band == 0 {
+                    let center = point(a, r)
+                    c.fill(disk(center, 0.014), with: .color(fill ? dialInk : track))
+                    if fill && effects != .off { glow(&c, center, 0.043, tint, 0.8) }
+                }
+            }
+        }
+        c.stroke(disk(.zero, 0.46), with: .color(dialInk.opacity(0.13)), lineWidth: 0.005)
+    }
+
+    // An original miniature pressure helmet drawn on the dial's clock.
+    // The visor and neck share one transform, with a small trailing antenna.
+    func pilot(_ context: inout GraphicsContext, _ h: Double, _ tint: Color) {
+        var c = context
+        let t = effects == .off ? 0 : phase * 2 * .pi
+        let size = sideReadout ? 0.71 : 1.0
+        c.translateBy(x: sideReadout ? -0.163 : 0, y: -0.19 + 0.011 * sin(t * 3))
+        c.scaleBy(x: size, y: size)
+        c.rotate(by: .radians(0.075 * sin(t * 2)))
+        let shell = Color(red: 0.85, green: 0.91, blue: 1)
+        let base = Color(red: 0.035, green: 0.07, blue: 0.13)
+        let led = h > 0 ? MeterPalette.spectrum(h) : MeterPalette.sky
+        let antenna = CGPoint(x: 0.056 + 0.02 * sin(t * 3 - 0.6), y: -0.132)
+        var post = Path()
+        post.move(to: CGPoint(x: 0.03, y: -0.073))
+        post.addLine(to: antenna)
+        c.stroke(post, with: .color(dialInk.opacity(0.72)), lineWidth: 0.011)
+        c.fill(disk(antenna, 0.019), with: .color(led))
+        if h > 0 { glow(&c, antenna, 0.041, led, 0.72) }
+        for sign in [-1.0, 1.0] {
+            let ear = CGPoint(x: sign * 0.126, y: 0.012)
+            c.fill(disk(ear, 0.043), with: .color(base))
+            c.fill(disk(ear, 0.033), with: .color(led))
+        }
+        let helmet = Path(roundedRect: CGRect(x: -0.138, y: -0.088, width: 0.276, height: 0.20), cornerRadius: 0.085)
+        c.fill(helmet, with: .linearGradient(Gradient(colors: [.white, shell, tint]),
+            startPoint: CGPoint(x: 0, y: -0.088), endPoint: CGPoint(x: 0, y: 0.135)))
+        c.stroke(helmet, with: .color(base.opacity(0.52)), lineWidth: 0.006)
+        let visor = Path(roundedRect: CGRect(x: -0.115, y: -0.056, width: 0.23, height: 0.135), cornerRadius: 0.058)
+        c.fill(visor, with: .color(base))
+        let blink = pow(max(0.0, cos(t - 1.3)), 62)
+        for sign in [-1.0, 1.0] {
+            let x = sign * 0.05 + sin(t) * 0.01
+            let height = h > 0 ? 0.052 - 0.042 * blink : 0.01
+            let eye = Path(roundedRect: CGRect(x: x - 0.014, y: -height/2, width: 0.028, height: height), cornerRadius: 0.013)
+            c.fill(eye, with: .color(led))
+            glow(&c, .init(x: x, y: 0), 0.042, led, 0.38)
+        }
+        var smile = Path()
+        smile.move(to: CGPoint(x: -0.018, y: 0.038))
+        smile.addQuadCurve(to: CGPoint(x: 0.018, y: 0.038), control: CGPoint(x: 0, y: 0.049 + h * 0.016))
+        c.stroke(smile, with: .color(led), style: StrokeStyle(lineWidth: 0.008, lineCap: .round))
+    }
+
+    func minimal(_ c: inout GraphicsContext, _ h: Double, _ tint: Color) {
+        let end = Self.start + Self.sweep * h
+        stroke(&c, 0.425, Self.start, Self.start + Self.sweep, track, 0.017)
+        if h > 0 {
+            stroke(&c, 0.425, Self.start, end, tint, 0.017)
+            c.fill(disk(point(end, 0.425), 0.022), with: .color(tint))
         }
     }
 }

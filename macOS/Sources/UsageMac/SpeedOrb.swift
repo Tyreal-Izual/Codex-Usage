@@ -1,5 +1,4 @@
 import AppKit
-import ColorSync
 import SwiftUI
 
 enum MeterPalette {
@@ -43,6 +42,27 @@ struct OrbSummary: Equatable {
     }
 }
 
+enum OrbLayout {
+    static func candidate(speed: Double, scale: Double, held: SpeedScale.Tier?) -> SpeedScale.Tier {
+        let next = SpeedScale.tier(speed, scale: scale)
+        guard let held, next != .idle, next.rawValue < held.rawValue else { return next }
+        return speed >= 0.90 * held.fraction * scale ? held : next
+    }
+
+    static func fitsAuxiliary(_ diameter: CGFloat, style: String) -> Bool {
+        diameter >= minimumAuxiliaryDiameter(style)
+    }
+
+    static func minimumAuxiliaryDiameter(_ style: String) -> CGFloat {
+        ["needle", "reactor", "vehicle", "pilot"].contains(style) ? 96 : 80
+    }
+    static func unitY(style: String, auxiliary: Bool) -> Double {
+        if style == "vehicle" || style == "pilot" { return 0.185 }
+        if style == "reactor" || style == "needle" { return 0.127 }
+        return auxiliary ? 0.174 : 0.141
+    }
+}
+
 struct SpeedOrb: View {
     let speed: Double
     let scale: Double
@@ -57,6 +77,19 @@ struct SpeedOrb: View {
     var traffic = Transfer()
     var completion: TimeInterval?
     var record: TimeInterval?
+    var information = OrbInformation()
+    var auxiliary: OrbAuxiliary = .sources
+    var costUnit = false
+    var available = true
+    var theme: OrbTitles = .vehicles
+    var customTitles: [String] = []
+    var estimated = false
+    private var titleLabel: String { theme.label(tier, language, custom: customTitles) }
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var showingRecord = false
+    @State private var sweepStart: TimeInterval?
+    @State private var tierFlash: TimeInterval?
+    @State private var heldTitle: SpeedScale.Tier?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var orbit = OrbitPhase()
     @State private var gauge = GaugeMotion()
@@ -70,10 +103,25 @@ struct SpeedOrb: View {
     }
     private var ink: Color { light ? Color(red: 0.07, green: 0.079, blue: 0.103) : .white }
     private var shadow: Color { light ? .white : .black }
-    private var animated: Bool { !reduceMotion && effects != .off }
+    private var animated: Bool { !reduceMotion && effects != .off && contrast != .increased }
+    private var illustrated: Bool { style == "vehicle" || style == "pilot" }
+    private var compact: Bool { style == "needle" || style == "reactor" }
+    private var showInfo: Bool { available && (traffic.active || auxiliary == .performance) }
+    private var valueLabel: String {
+        guard available else { return "—" }
+        return costUnit ? information.rateLabel : MeterPalette.speed(speed)
+    }
+    private var unit: String { costUnit ? "$/s" : "tok/s" }
+    private var idleSweep: Bool { animated && available && floating && style == "led" && heat == 0 && !coasting }
     private var allowsLightning: Bool { floating && !hero && !reduceMotion && effects.hasLightning }
-    private var moving: Bool { animated && (heat > 0 || coasting) }
-    private var tier: SpeedScale.Tier { SpeedScale.tier(speed, scale: scale) }
+    private var moving: Bool { animated && (heat > 0 || coasting || showingRecord || sweepStart != nil) }
+    private var proposed: SpeedScale.Tier {
+        OrbLayout.candidate(speed: speed, scale: scale, held: heldTitle)
+    }
+    private var tier: SpeedScale.Tier {
+        if floating && animated, let heldTitle { return heldTitle }
+        return SpeedScale.tier(speed, scale: scale)
+    }
 
     var body: some View {
         GeometryReader { box in
@@ -85,7 +133,9 @@ struct SpeedOrb: View {
                     OrbArtwork(heat: moving ? gauge.sample(at: t).value : heat, style: style,
                                effects: moving ? effects : .off, time: t, phase: orbit.phase(at: t),
                                pulseAge: t - (completion ?? 0), recordAge: t - (record ?? 0), floating: floating,
-                               light: light, strike: strike)
+                               light: light, strike: strike,
+                               sweepAge: t - (sweepStart ?? 0), tierAge: t - (tierFlash ?? 0),
+                               sideReadout: showInfo && OrbLayout.fitsAuxiliary(d, style: style), celebrating: showingRecord)
                 }
                 .frame(width: extent, height: extent)
                 .onChange(of: speed) { old, new in
@@ -101,6 +151,28 @@ struct SpeedOrb: View {
                     orbit.setHeat(new, at: t)
                     gauge.set(new, at: t, animated: animated)
                     coasting = animated && old > 0 && new == 0
+                }
+                .onChange(of: tier) {
+                    if animated && speed > 0 { tierFlash = Date.timeIntervalSinceReferenceDate }
+                }
+                .task(id: idleSweep) {
+                    sweepStart = nil
+                    guard idleSweep else { return }
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                        sweepStart = Date.timeIntervalSinceReferenceDate
+                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                        sweepStart = nil
+                    }
+                }
+                .task(id: animated && floating && effects.hasLightning ? record : nil) {
+                    showingRecord = false
+                    guard let record, animated, floating, effects.hasLightning else { return }
+                    let remaining = 1.8 - (Date.timeIntervalSinceReferenceDate - record)
+                    guard remaining > 0 else { return }
+                    showingRecord = true
+                    do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                    showingRecord = false
                 }
                 .task(id: coasting) {
                     guard coasting else { return }
@@ -123,77 +195,159 @@ struct SpeedOrb: View {
                     readout(d)
                 }
                 AgentActivityLights(sources: dots, diameter: d, light: light, animated: animated)
-                    .offset(y: d * 0.374)
+                    .padding(.horizontal, d * 0.025)
+                    .frame(height: d * 0.064)
+                    .background((light ? Color.white : Color.black).opacity(style == "reactor" && !dots.isEmpty ? 0.9 : 0), in: Capsule())
+                    .offset(y: d * (style == "reactor" ? 0.362 : 0.374))
             }.frame(width: d, height: d)
         }
         .aspectRatio(1, contentMode: .fit)
+        .task(id: floating && animated && available ? proposed : nil) {
+            guard floating && animated && available else { heldTitle = nil; return }
+            let candidate = proposed
+            if let heldTitle, heldTitle != .idle, heldTitle != candidate {
+                // Only the title waits for a sustained change. Digits and heat remain live.
+                do { try await Task.sleep(for: .milliseconds(candidate == .idle ? 3000 : 800)) } catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            heldTitle = candidate
+        }
+        .onChange(of: scale) { heldTitle = SpeedScale.tier(speed, scale: scale) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([MeterPalette.speed(speed) + " tok/s", summary?.text(language) ?? tier.name(language)]
-                             + dots.map(\.name)).joined(separator: " · "))
+        .accessibilityLabel(accessibleReading)
+    }
+
+    private var accessibleReading: String {
+        guard available else { return language.text("Source unavailable", "来源不可用") }
+        var labels = [valueLabel + " " + unit, summaryText ?? titleLabel] + dots.map(\.name)
+        if estimated { labels.append(language.text("Includes estimated output", "含估算输出")) }
+        if auxiliary == .performance {
+            if let score = information.score { labels.append(language.text("Performance ", "性能 ") + String(Int(score.rounded()))) }
+            labels.append(language.text("Thinking ", "思考 ") + MeterPalette.speed(information.thinking) + " tok/s")
+        } else if traffic.active {
+            labels.append(language.text("Download ", "下载 ") + TransferFormat.compact(traffic.down))
+            labels.append(language.text("Upload ", "上传 ") + TransferFormat.compact(traffic.up))
+        }
+        return labels.joined(separator: " · ")
+    }
+
+    private var summaryText: String? {
+        guard let summary else { return nil }
+        if costUnit {
+            let today = language.text("Today ", "今日 ")
+            return today + (information.today ?? "—") + " · \(summary.agents)" + language.text(" agents", " 个 agent")
+        }
+        return summary.text(language)
+    }
+
+    @ViewBuilder private func upper(_ d: CGFloat) -> some View {
+        if showingRecord {
+            Label(language.text("NEW PEAK", "新峰值"), systemImage: "flag.checkered")
+                .font(.system(size: max(7, d * 0.053), weight: .bold))
+                .lineLimit(1).minimumScaleFactor(0.65)
+                .foregroundStyle(.black).padding(.horizontal, d * 0.042).padding(.vertical, d * 0.015)
+                .background(.yellow.gradient, in: Capsule())
+                .transition(.scale(scale: 0.7).combined(with: .opacity))
+        } else if showInfo, auxiliary == .performance, OrbLayout.fitsAuxiliary(d, style: style) {
+            let score = information.score.map { Int($0.rounded()).formatted(.number.locale(Locale(identifier:"en_US"))) } ?? "—"
+            let thinking = MeterPalette.speed(information.thinking)
+            VStack(spacing: 0) {
+                Text(language.text("PERF ", "性能 ") + score)
+                    .font(.system(size: max(7, d * 0.061), weight: .semibold))
+                Text(language.text("TH ", "思考 ") + thinking + " tok/s")
+                    .font(.system(size: max(6, d * 0.048), weight: .medium))
+                    .opacity(0.8)
+            }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.64).foregroundStyle(ink)
+        } else if showInfo, traffic.active, OrbLayout.fitsAuxiliary(d, style: style) {
+            VStack(spacing: 0) {
+                transfer(traffic.down, arrow: "↓", diameter: d)
+                transfer(traffic.up, arrow: "↑", diameter: d)
+            }.transition(.opacity)
+        }
     }
 
     private func readout(_ d: CGFloat) -> some View {
-        ZStack {
-            if traffic.active {
-                VStack(spacing: 0) {
-                    transfer(traffic.down, arrow: "↓", diameter: d)
-                    transfer(traffic.up, arrow: "↑", diameter: d)
-                }
-                .offset(y: -d * 0.207)
-                .transition(.opacity)
+        let elevated = (showInfo && OrbLayout.fitsAuxiliary(d, style: style)) || showingRecord
+        let vehicle = illustrated
+        let valueSize = compact ? 0.183 : vehicle ? 0.196 : 0.246
+        let y = compact ? 0.009 : vehicle ? 0.043 : elevated ? 0.012 : -0.018
+        let lean = animated && effects.hasLightning && heat > 0.67 ? -0.095 * heat : 0
+        return ZStack {
+            if style == "vehicle" && !showingRecord {
+                let span = d * (elevated ? 0.32 : 0.45)
+                MeterVehicle(tier: tier, speed: speed, scale: scale, color: color, light: light,
+                             effects: animated ? effects : .off)
+                    .id(tier).frame(width: span, height: span)
+                    .offset(x: elevated ? -d * 0.17 : 0, y: -d * 0.192)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
+            upper(d)
+                .frame(width: d * (vehicle ? 0.34 : compact ? 0.39 : 0.49))
+                .offset(x: vehicle && !showingRecord ? d * 0.119 : 0)
+                .padding(.vertical, 1)
+                .background((light ? Color.white : Color.black).opacity(style == "liquid" && elevated && !showingRecord ? 0.57 : 0),
+                            in: RoundedRectangle(cornerRadius: d * 0.056))
+                .offset(y: -d * (compact ? 0.155 : vehicle ? 0.195 : 0.213))
                 .shadow(color: shadow, radius: 1.4)
-            }
-            RollingLabel(text: MeterPalette.speed(speed), value: speed, size: d * 0.246,
-                         color: ink.opacity(speed < 0.5 ? 0.68 : 1), animated: animated)
-                .frame(width: d * 0.67)
-                .shadow(color: shadow.opacity(0.96), radius: d * 0.027, y: 1.2)
+                .animation(animated ? .easeOut(duration: 0.2) : nil, value: tier)
+            RollingLabel(text: valueLabel, value: costUnit ? information.spend ?? 0 : speed,
+                         size: d * valueSize, color: ink.opacity(speed < 0.5 ? 0.68 : 1), animated: animated)
+                .frame(width: d * (compact ? 0.52 : 0.67))
+                .shadow(color: shadow.opacity(0.94), radius: d * 0.027, y: 1.2)
                 .shadow(color: color.opacity(moving ? max(0, heat - 0.38) * (light ? 0.18 : 1) : 0), radius: d * 0.032)
-                .offset(y: traffic.active ? d * 0.012 : -d * 0.018)
-            Text("tok/s")
-                .font(.system(size: max(7, d * 0.073), weight: .medium))
-                .tracking(d * 0.003).foregroundStyle(ink.opacity(light ? 0.61 : 0.62))
+                .transformEffect(CGAffineTransform(a: 1, b: 0, c: lean, d: 1,
+                                                   tx: -lean * d * valueSize / 2, ty: 0))
+                .offset(y: y * d)
+            Text(unit)
+                .font(.system(size: max(6.5, d * (compact ? 0.06 : 0.073)), weight: .medium))
+                .tracking(d * 0.003).foregroundStyle(ink.opacity(light ? 0.65 : 0.7))
                 .shadow(color: shadow, radius: 1.6)
-                .offset(y: traffic.active ? d * 0.174 : d * 0.141)
-            ZStack {
-                if let summary {
-                    Group {
-                        if d >= 110 {
-                            Text(summary.text(language)).allowsTightening(true)
-                        } else {
-                            HStack(spacing: 2) {
-                                Text(summary.tokens)
-                                Image(systemName: "cpu").imageScale(.small)
-                                Text(String(summary.agents))
-                            }
-                        }
-                    }
-                    .font(.system(size: max(6.5, d * 0.054), weight: .medium))
-                    .monospacedDigit().foregroundStyle(ink.opacity(0.79))
-                    .lineLimit(1).minimumScaleFactor(0.65)
-                    .frame(width: d * 0.547)
-                    .transition(.opacity)
+                .contentTransition(.opacity)
+                .offset(y: d * OrbLayout.unitY(style: style, auxiliary: elevated))
+            title(d)
+                .frame(width: d * (compact ? 0.47 : 0.55))
+                .shadow(color: shadow, radius: 1.4)
+                .offset(y: d * (compact ? 0.22 : vehicle ? 0.281 : summary != nil ? 0.278 : elevated ? 0.264 : 0.236))
+        }
+        .animation(animated ? .smooth(duration: 0.27) : nil, value: elevated)
+        .animation(animated ? .easeOut(duration: 0.2) : nil, value: costUnit)
+        .animation(animated ? .easeInOut(duration: 0.19) : nil, value: summary != nil)
+    }
+
+    @ViewBuilder private func title(_ d: CGFloat) -> some View {
+        if let summary, let text = summaryText {
+            let amount = costUnit ? information.today ?? "—" : summary.tokens
+            Group {
+                if d >= 110 && !compact {
+                    Text(text).allowsTightening(true)
                 } else {
-                    RollingLabel(text: tier.name(language).uppercased(), value: Double(tier.rawValue),
-                                 size: max(7, d * 0.067), weight: .semibold, color: color,
-                                 digits: false, animated: animated)
-                        .frame(width: d * 0.52)
-                        .transition(.opacity)
+                    HStack(spacing: 2) {
+                        Text(amount)
+                        Image(systemName: "cpu").imageScale(.small)
+                        Text(String(summary.agents))
+                    }
                 }
             }
-            .animation(animated ? .easeInOut(duration: 0.19) : nil, value: summary != nil)
-            .shadow(color: shadow, radius: 1.4)
-            .offset(y: summary != nil ? d * 0.278 : (traffic.active ? d * 0.264 : d * 0.236))
+            .font(.system(size: max(6.5, d * 0.054), weight: .medium))
+            .monospacedDigit().foregroundStyle(ink.opacity(0.86))
+            .lineLimit(1).minimumScaleFactor(0.60)
+            .transition(.opacity)
+        } else {
+            let label = available ? titleLabel.uppercased() : language.text("Unavailable", "暂无数据")
+            RollingLabel(text: label, value: Double(tier.rawValue), size: max(7, d * (compact ? 0.057 : 0.067)),
+                         weight: .semibold, color: style == "liquid" && heat > 0.18 ? ink : color,
+                         digits: false, animated: animated)
+                .transition(.opacity)
         }
-        .animation(animated ? .smooth(duration: 0.27) : nil, value: traffic.active)
     }
 
     private func transfer(_ rate: Double, arrow: String, diameter d: Double) -> some View {
-        let size = max(6.4, d * 0.05)
+        let size = max(5.8, d * (compact ? 0.044 : 0.05))
         return HStack(spacing: d * 0.01) {
             Text(arrow).font(.system(size: size, weight: .bold))
             RollingLabel(text: TransferFormat.compact(rate), value: rate, size: size, weight: .semibold,
                          color: ink, animated: animated, align: .trailing)
-                .frame(width: max(32, d * 0.26))
+                .frame(width: max(20, d * (compact ? 0.255 : 0.29)))
         }
         .foregroundStyle(ink).opacity(rate >= 1 ? (light ? 0.78 : 0.88) : 0.54)
     }
@@ -205,255 +359,5 @@ enum TransferFormat {
         let amount = rate >= 1e9 ? rate / 1e9 : rate >= 1e6 ? rate / 1e6 : rate / 1e3
         return String(format: amount < 10 ? "%.2f" : amount < 100 ? "%.1f" : "%.0f", amount)
             + (rate >= 1e9 ? " GB/s" : rate >= 1e6 ? " MB/s" : " KB/s")
-    }
-}
-
-private struct FloatingMeter: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let monitor: LocalMonitor
-
-    var body: some View {
-        let options = monitor.options
-        let d = options.diameter
-        let reading = monitor.orbReading
-        let appearance = options.style + (monitor.lightDial ? "-day" : "-night")
-        ZStack {
-            SpeedOrb(speed: reading.speed, scale: options.redline, style: options.style,
-                     light: monitor.lightDial, summary: monitor.orbHovered ? reading.summary : nil,
-                     floating: true, effects: options.effects, language: monitor.model.language,
-                     dots: reading.lights, traffic: reading.transfer,
-                     completion: monitor.lastCompletion, record: monitor.lastRecord)
-                .id(appearance)
-                .transition(.opacity)
-        }
-            .animation(reduceMotion || options.effects == .off ? nil : .easeInOut(duration: 0.22), value: appearance)
-            .frame(width: d, height: d)
-            .background {
-                GlassBackdrop(radius: d / 2, light: monitor.lightDial)
-                    .frame(width: d * 0.984, height: d * 0.984)
-            }
-            .modifier(DialHover(hovering: monitor.orbHovered, effects: options.effects))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-private final class OrbSurface: NSHostingView<FloatingMeter> {
-    private var grabPoint: CGPoint?
-    private var tracking: NSTrackingArea?
-    var dragging: Bool { grabPoint != nil }
-
-    private func inside(_ point: NSPoint) -> Bool {
-        let monitor = rootView.monitor
-        let expands = monitor.orbHovered && monitor.options.effects != .off &&
-            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let radius = monitor.options.diameter * (expands ? DialHover.magnification : 1) / 2
-        return hypot(point.x - bounds.midX, point.y - bounds.midY) <= radius
-    }
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        inside(point) ? self : nil
-    }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeAlways, .mouseMoved,
-                                                        .mouseEnteredAndExited, .enabledDuringMouseDrag],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        tracking = area
-    }
-    private func hover(_ entered: Bool) {
-        let monitor = rootView.monitor
-        let active = (entered || dragging) && !monitor.options.ignoreClicks && window?.isVisible == true
-        guard monitor.orbHovered != active else { return }
-        monitor.setOrbHovered(active)
-        window?.invalidateCursorRects(for: self)
-    }
-    override func resetCursorRects() {
-        super.resetCursorRects()
-        if rootView.monitor.orbHovered { addCursorRect(bounds, cursor: .openHand) }
-    }
-    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    override func mouseExited(with event: NSEvent) { hover(false) }
-    override func mouseMoved(with event: NSEvent) {
-        hover(inside(convert(event.locationInWindow, from: nil)))
-    }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func mouseDown(with event: NSEvent) {
-        grabPoint = event.locationInWindow
-        hover(true)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let grabPoint, let window else { return }
-        let cursor = window.convertPoint(toScreen: event.locationInWindow)
-        window.setFrameOrigin(CGPoint(x: cursor.x - grabPoint.x, y: cursor.y - grabPoint.y))
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        grabPoint = nil
-        moved?()
-        mouseMoved(with: event)
-    }
-
-    var moved: (() -> Void)?
-    override func rightMouseDown(with event: NSEvent) {
-        let monitor = rootView.monitor
-        let menu = NSMenu()
-        let language = monitor.model.language
-        for mode in OrbAppearance.allCases {
-            let choice = menu.addItem(withTitle: mode.title(language), action: #selector(selectAppearance(_:)),
-                                      keyEquivalent: "")
-            choice.target = self
-            choice.representedObject = mode.rawValue
-            choice.state = mode == monitor.options.appearance ? .on : .off
-        }
-        menu.addItem(.separator())
-        let item = menu.addItem(withTitle: language.text("Hide floating meter", "隐藏悬浮球"),
-                                action: #selector(hideMeter), keyEquivalent: "")
-        item.target = self
-        NSMenu.popUpContextMenu(menu, with: event, for: self)
-        if let window { hover(inside(convert(window.mouseLocationOutsideOfEventStream, from: nil))) }
-    }
-    @objc private func selectAppearance(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let mode = OrbAppearance(rawValue: raw) else { return }
-        rootView.monitor.options.appearance = mode
-    }
-    @objc private func hideMeter() { rootView.monitor.options.floating = false }
-}
-
-/// A nonactivating utility surface, entirely independent of the dashboard window.
-@MainActor
-final class OrbController: NSObject {
-    private unowned let monitor: LocalMonitor
-    private var panel: NSPanel?
-    private var targetOpacity = 0.0
-    private var transition = 0
-
-    init(monitor: LocalMonitor) {
-        self.monitor = monitor
-        super.init()
-        NotificationCenter.default.addObserver(self, selector: #selector(screenChanged(_:)),
-            name: NSApplication.didChangeScreenParametersNotification, object: nil)
-    }
-
-    func close() {
-        transition += 1
-        targetOpacity = 0
-        panel?.orderOut(nil)
-        panel?.contentView = nil
-        panel = nil
-    }
-
-    private func makePanel() -> NSPanel {
-        let window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                             backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.acceptsMouseMovedEvents = true
-        window.level = .floating
-        window.hasShadow = false
-        window.hidesOnDeactivate = false
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let view = OrbSurface(rootView: FloatingMeter(monitor: monitor))
-        view.sizingOptions = []
-        view.moved = { [weak self] in self?.savePosition() }
-        window.contentView = view
-        return window
-    }
-
-    static func placement(origin: CGPoint, size: CGFloat, screen: CGRect, snap: Bool) -> CGRect {
-        let bounds = screen.insetBy(dx: 6, dy: 6)
-        func fit(_ x: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
-            if snap && x < low + 16 { return low }
-            if snap && x > high - 16 { return high }
-            return max(low, min(x, high))
-        }
-        return CGRect(x: fit(origin.x, bounds.minX, bounds.maxX - size),
-                      y: fit(origin.y, bounds.minY, bounds.maxY - size), width: size, height: size)
-    }
-
-    var visibleFrame: CGRect? { panel?.frame }
-
-    static func displayID(_ screen: NSScreen) -> String {
-        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
-            return screen.localizedName
-        }
-        guard let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue() else {
-            return "display-\(number.uint32Value)"
-        }
-        return CFUUIDCreateString(nil, uuid) as String
-    }
-
-    private func savePosition() {
-        guard let panel, let screen = panel.screen else { return }
-        let frame = Self.placement(origin: panel.frame.origin, size: panel.frame.width,
-                                   screen: screen.visibleFrame, snap: monitor.options.snap)
-        let offset = CGPoint(x: frame.minX - screen.frame.minX, y: frame.minY - screen.frame.minY)
-        monitor.options.rememberPosition(offset, on: Self.displayID(screen))
-    }
-
-    @objc private func screenChanged(_ notification: Notification) { update() }
-
-    func update(resetPosition: Bool = false) {
-        let options = monitor.options
-        guard options.floating else { close(); return }
-        // A newly allocated zero-frame panel has no meaningful screen yet.
-        let useMain = panel == nil || resetPosition
-        let reference = useMain ? NSScreen.main : panel?.screen
-        let window = panel ?? makePanel()
-        panel = window
-        let screens = NSScreen.screens
-        // Name-only positions came from older builds. Never guess between two
-        // displays with the same name when no stable identifier is available.
-        let ids = screens.map { screen -> String in
-            let id = Self.displayID(screen)
-            let name = screen.localizedName
-            if options.positions[id] == nil, options.positions[name] != nil,
-               screens.filter({ $0.localizedName == name }).count == 1 { return name }
-            return id
-        }
-        let referenceID = screens.firstIndex { $0 == reference }.map { ids[$0] }
-        guard let preferred = options.displayID(available: ids, main: useMain ? referenceID : nil,
-                                               current: useMain ? nil : referenceID),
-              let index = ids.firstIndex(of: preferred) else { return }
-        let screen = screens[index]
-        let size = MeterOptions.panelSide(options.diameter)
-        let saved = options.positions[preferred]
-        // Leave space for the largest dial, even before a position is saved.
-        let inset = (MeterOptions.panelSide(192) + size) / 2
-        var origin = CGPoint(x: screen.visibleFrame.maxX - inset - 20, y: screen.visibleFrame.maxY - inset - 30)
-        if let saved, saved.count == 2 {
-            origin = CGPoint(x: screen.frame.minX + saved[0], y: screen.frame.minY + saved[1])
-        }
-        window.ignoresMouseEvents = targetOpacity == 0 || options.ignoreClicks
-        // Snap when a drag ends. Reapplying snap while resizing moves the centre.
-        let target = Self.placement(origin: origin, size: size, screen: screen.visibleFrame, snap: false)
-        if window.frame != target { window.setFrame(target, display: true) }
-    }
-
-    func present(opacity target: Double) {
-        guard let panel, target != targetOpacity else { return }
-        let brightening = target > targetOpacity
-        transition += 1
-        let ticket = transition
-        targetOpacity = target
-        panel.ignoresMouseEvents = target == 0 || monitor.options.ignoreClicks
-        if target > 0 && !panel.isVisible {
-            panel.alphaValue = 0
-            panel.orderFrontRegardless()
-        }
-        let animated = monitor.options.effects != .off && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        NSAnimationContext.runAnimationGroup { animation in
-            animation.duration = animated ? (brightening ? 0.16 : 0.42) : 0
-            animation.timingFunction = CAMediaTimingFunction(name: brightening ? .easeOut : .easeInEaseOut)
-            panel.animator().alphaValue = target
-        } completionHandler: { [weak self] in
-            Task { @MainActor in
-                guard let self, self.transition == ticket, self.targetOpacity == 0 else { return }
-                self.panel?.orderOut(nil)
-            }
-        }
     }
 }

@@ -6,6 +6,7 @@ from datetime import datetime
 from itertools import islice
 import math
 import time
+from typing import NamedTuple
 
 from activity_reader import Response, Session, TranscriptReader, zstd
 from local_performance import performance
@@ -57,8 +58,13 @@ def recent_responses(rows, recent=None):
     return recent
 
 
+ORB_SOURCES = {"codex": ("codex",), "code": ("claude",), "desktop": ("desktop",),
+               "claude": ("claude", "desktop"), "codex+code": ("codex", "claude"),
+               "codex+desktop": ("codex", "desktop"), "all": ("codex", "claude", "desktop")}
+
+
 def matches_board(selection, source):
-    return selection == "all" or selection == source or (selection == "claude" and source == "desktop")
+    return source in ORB_SOURCES.get(selection, ())
 
 
 def daily_peak(buckets, midnight, touched=None):
@@ -82,7 +88,8 @@ class LiveDay:
         self.seconds = self.measured = 0
         self.baseline = defaultdict(lambda: [0, 0., 0])
         self.buckets = defaultdict(float)
-        self.scoped = defaultdict(float)
+        self.scoped = {}
+        self.peaks = {}
         self.peak = (0, 0)
         self.board_peak = 0
         self.seen = set()
@@ -105,14 +112,16 @@ class LiveDay:
                 additions[identity] = session, session.responses[key]
         return additions
 
-    def update(self, sessions, midnight, prices, offline, board, now):
-        scope = (midnight, prices.version, offline, board)
+    def update(self, sessions, midnight, prices, offline, board, now, orbs=()):
+        subsets = (set(orbs) | {board}) - {None, "all"}
+        scope = (midnight, prices.version, offline, subsets)
         positions = {s.key: ((s.epoch, s.identity, s.source, s.child, s.created, s.chatgpt_review,
                               len(s.replaced_legacy)), len(s.responses)) for s in sessions}
         rows = self.additions(sessions, positions) if scope == self.scope else None
         incremental = rows is not None
         if not incremental:
             self.reset()
+            self.scoped = {key: defaultdict(float) for key in subsets}
             rows = indexed_responses(sessions)
             # Never resurrect a legacy counter when its precise copy arrived first.
             self.seen.update((True, s.response_key(k)) for s in sessions for k in s.replaced_legacy)
@@ -136,7 +145,7 @@ class LiveDay:
         touched = set() if incremental else None
         totals, baseline, buckets = self.totals, self.baseline, self.buckets
         seconds, measured = self.seconds, self.measured
-        scoped = self.scoped if board in ("codex", "claude") else None
+        targets = {s: [v for key, v in self.scoped.items() if matches_board(key, s)] for s in ORB_SOURCES["all"]}
         for session, r in measured_rows:
             duration = r.duration
             if duration:
@@ -148,7 +157,7 @@ class LiveDay:
                     buckets[second] += contribution
                     if touched is not None:
                         touched.update((second, second+1, second+2))
-                    if scoped is not None and matches_board(board, session.source):
+                    for scoped in targets[session.source]:
                         scoped[second] += contribution
             if r.end < midnight:
                 continue
@@ -189,7 +198,9 @@ class LiveDay:
         self.seconds, self.measured = seconds, measured
         self.peak = max(self.peak, daily_peak(buckets, midnight, touched))
         peak, at = self.peak
-        self.board_peak = peak if scoped is None else max(self.board_peak, daily_peak(scoped, midnight, touched)[0])
+        for key, series in self.scoped.items():
+            self.peaks[key] = max(self.peaks.get(key, 0), daily_peak(series, midnight, touched)[0])
+        self.board_peak = self.peaks.get(board, peak)
         return totals, measured / seconds if seconds else None, self.recent, buckets, peak, at, baseline, self.board_peak
 
 
@@ -235,10 +246,17 @@ def live_sessions(files, now):
     return (session for _, session in latest.values())
 
 
-def cockpit_row(session, rows, phase, rate, now, metrics, estimating=False, detail=None):
+class LiveRates(NamedTuple):
+    thinking: float
+    spend: float | None
+    partial: bool
+
+
+def live_rates(rows, now, estimating):
     # Only timed responses can contribute a measured reasoning or cost rate.
     reasoning = spend = 0.
-    priced = not estimating
+    partial = estimating
+    priced = False
     for r in rows:
         if r.end <= now - 3:
             break
@@ -248,13 +266,19 @@ def cockpit_row(session, rows, phase, rate, now, metrics, estimating=False, deta
         weight = overlap / (3 * r.duration)
         reasoning += r.reasoning * weight
         if getattr(r, "_cost", None) is None:
-            priced = False
+            partial = True
         else:
+            priced = True
             spend += sum(r._cost) * weight
+    return LiveRates(reasoning, spend if priced or not partial else None, partial)
+
+
+def cockpit_row(session, rows, phase, rate, now, metrics, estimating=False, detail=None, rates=None):
+    rates = rates if rates is not None else live_rates(rows, now, estimating)
     row = dict(id=session.identity, parent=session.parent_identity, source=session.source,
                 host=session.host, project=session.project, model=session.model, effort=session.effort,
                 tier=session.request_tier or session.tier, phase=phase, speed=rate, last=session.last,
-                thinking=reasoning, spend=spend if priced else None,
+                thinking=rates.thinking, spend=None if rates.partial else rates.spend,
                 score=metrics.get("score"))
     if session.identity == detail:
         row["performance"] = metrics
@@ -281,6 +305,17 @@ def cockpit_snapshot(board, agents, active, sources, peak, recent, now, midnight
                 spend=None if any(a["spend"] is None for a in agents) else sum(a["spend"] for a in agents))
 
 
+def meter_sources(scopes, metrics, field):
+    """Resolve only requested readouts, intersecting them with visible scopes."""
+    if metrics is True:  # Initial preview protocol requested both readouts.
+        wanted = scopes
+    elif isinstance(metrics, dict) and isinstance(metrics.get(field), list):
+        wanted = (k for k in metrics[field][:8] if isinstance(k, str) and k in scopes)
+    else:
+        return set()
+    return {source for choice in wanted for source in ORB_SOURCES[choice]}
+
+
 class LocalActivity(TranscriptReader):
     def __init__(self, codex, claude, namespace=""):
         super().__init__(codex, claude, namespace)
@@ -288,7 +323,10 @@ class LocalActivity(TranscriptReader):
         self.remote_revision = self.shared_scope = None
 
     def snapshot(self, enabled, now=None, compact=False, prices=BUNDLED, remote=None, local=True, scan_for_mock=False,
-                 board=None, detail=None):
+                 board=None, detail=None, orbs=(), orb_metrics=False):
+        orbs = frozenset(k for k in orbs if isinstance(k, str) and k in ORB_SOURCES)
+        costs = meter_sources(orbs, orb_metrics, "cost")
+        scores_needed = meter_sources(orbs, orb_metrics, "performance")
         now = time.time() if now is None else now
         midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         selected = frozenset(enabled).intersection(self.roots)
@@ -308,9 +346,9 @@ class LocalActivity(TranscriptReader):
             if state.status == "online":
                 active.extend(state.files.values())
         offline = frozenset(host for host, info in status.items() if info["state"] != "online")
-        revision = (prices.version, tuple(revisions), offline, local, board)
+        revision = (prices.version, tuple(revisions), offline, local, board, orbs)
         if self.summary is None or self.remote_revision != revision:
-            self.summary = self.day.update(sessions, midnight, prices, offline, board, now)
+            self.summary = self.day.update(sessions, midnight, prices, offline, board, now, orbs)
             self.remote_revision = revision
         totals, daily_average, recent, buckets, peak, at, baseline, board_peak = self.summary
         sources = {name: dict(totals[name], speed=0.) for name in ("codex", "claude", "desktop")
@@ -346,11 +384,29 @@ class LocalActivity(TranscriptReader):
                 device["phase"] = phase
             if phase == "generating":
                 sources[s.source]["generating"] = sources[s.source].get("generating", 0) + 1
-            if board and matches_board(board, s.source):
-                metrics = performance(rows, s.tools, now)
-                board_rows.append(cockpit_row(s, rows, phase, rate, now, metrics, guess > 0, detail))
-                if not compact:
-                    scores[s.key] = metrics
+            show_board = board and matches_board(board, s.source)
+            if show_board or s.source in costs or s.source in scores_needed:
+                source = sources[s.source]
+                rates = live_rates(rows, now, guess > 0)
+                if show_board or s.source in scores_needed:
+                    metrics = performance(rows, s.tools, now)
+                    if not compact:
+                        scores[s.key] = metrics
+                if show_board:
+                    board_rows.append(cockpit_row(s, rows, phase, rate, now, metrics, detail=detail, rates=rates))
+                if s.source in costs:
+                    if rates.partial:
+                        source["unpricedRate"] = True
+                    if rates.spend is not None and (rate > 0 or rates.spend > 0):
+                        source["spend"] = source.get("spend", 0.) + rates.spend
+                if s.source in scores_needed:
+                    source["thinking"] = source.get("thinking", 0.) + rates.thinking
+                    working = phase != "idle" or rate > 0
+                    if working:
+                        source["working"] = True
+                    if "score" in metrics:
+                        key = "runningScore" if working else "restingScore"
+                        source[key] = max(source.get(key, 0), metrics["score"])
             if compact:
                 continue
             average = ref if rows and rows[0].end >= now - 600 else None
@@ -371,6 +427,11 @@ class LocalActivity(TranscriptReader):
         snapshot["localPhase"] = local_device["phase"]
         if status:
             snapshot["devices"] = status
+        if orbs:
+            snapshot["orbPeaks"] = {key: self.day.peaks.get(key, peak) for key in orbs}
+            snapshot["orbAvailable"] = [s for s in selected if
+                (local and any(p.is_dir() for p in self.roots[s])) or
+                any(state.status == "online" and s not in state.missing_sources for state in (remote or {}).values())]
         if board:
             snapshot["board"] = cockpit_snapshot(board, board_rows, active, sources, board_peak, recent, now, midnight, detail)
         if compact:

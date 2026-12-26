@@ -17,118 +17,6 @@ enum OrbAppearance: String, CaseIterable, Codable {
     }
 }
 
-struct MeterOptions: Codable, Equatable {
-    var floating = false
-    var appearance: OrbAppearance = .system
-    var showBarSpeed = true
-    var autoFade = true { didSet { normalizeIdleTiming() } }
-    var fadeDelay = 2.0
-    var fadeFraction = 0.35
-    var autoHide = true { didSet { normalizeIdleTiming() } }
-    var hideDelay = 4.0
-    var fadedOpacity: Double { opacity * fadeFraction }
-    var maximumFadeDelay: Double { autoHide ? max(1, hideDelay - 1) : 59 }
-    var minimumHideDelay: Double { autoFade ? fadeDelay + 1 : 1 }
-
-    private mutating func normalizeIdleTiming() {
-        hideDelay = min(60, max(autoHide && autoFade ? 2 : 1, hideDelay.rounded()))
-        fadeDelay = min(autoFade ? maximumFadeDelay : 59, max(1, fadeDelay.rounded()))
-    }
-    var orbNetwork = true
-    var effects: OrbEffects = .vivid
-    var diameter = 140.0 {
-        didSet {
-            // Offsets include the halo. Keep the centre fixed as the slider moves.
-            let shift = (Self.panelSide(oldValue) - Self.panelSide(diameter)) / 2
-            guard shift != 0 else { return }
-            positions = positions.mapValues { point in
-                point.count == 2 ? [point[0] + shift, point[1] + shift] : point
-            }
-        }
-    }
-    static func panelSide(_ diameter: Double) -> CGFloat { ceil(diameter * 1.4) }
-    var opacity = 1.0
-    var ignoreClicks = false
-    var snap = true
-    var style = "led"
-    var orbSource = "all"
-    var scaleVersion = 3
-    var redline = SpeedScale.standard
-    var minutes = 2
-    var showGraph = true
-    var showAgents = true
-    var showScore = true
-    var relativePerformance = true
-    var agentColumn: String {
-        get { showScore ? "score" : relativePerformance ? "relative" : "avg" }
-        set {
-            showScore = newValue == "score"
-            if !showScore { relativePerformance = newValue == "relative" }
-        }
-    }
-    var showTotals = true
-    var showNetwork = true
-    var processTraffic = true
-    var agentNetworkEnabled: Bool { showNetwork && processTraffic }
-    var orbTrafficEnabled: Bool { agentNetworkEnabled && orbNetwork }
-    var showSystem = true
-    var showCost = true
-    var showProjects = true
-    var positions: [String: [Double]] = [:]
-    var lastDisplay: String?
-
-    mutating func rememberPosition(_ offset: CGPoint, on display: String) {
-        positions[display] = [offset.x, offset.y]
-        lastDisplay = display
-    }
-
-    func displayID(available: [String], main: String?, current: String? = nil) -> String? {
-        if let lastDisplay, available.contains(lastDisplay) { return lastDisplay }
-        if let current, available.contains(current) { return current }
-        if let main, available.contains(main), positions[main] != nil { return main }
-        return available.first { positions[$0] != nil } ?? main ?? available.first
-    }
-
-    // Merge missing fields with their defaults so a new control never resets
-    // an older installation's saved dial, position or privacy preferences.
-    static func load(_ data: Data?) -> Self {
-        guard let data,
-              let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let encoded = try? JSONEncoder().encode(Self()),
-              var fields = try? JSONSerialization.jsonObject(with: encoded) as? [String: Any] else { return Self() }
-        fields.merge(saved) { _, saved in saved }
-        guard let merged = try? JSONSerialization.data(withJSONObject: fields),
-              var options = try? JSONDecoder().decode(Self.self, from: merged) else { return Self() }
-        // Earlier builds saved the whole dial even when only unrelated options changed.
-        let version = saved["scaleVersion"] as? Int ?? 1
-        if version == 1 && options.redline == 200 { options.redline = SpeedScale.standard }
-        if version < 3 {
-            let defaults = Self()
-            let oldSize = version == 1 ? 116.0 : 148.0
-            if (options.diameter == oldSize || saved["diameter"] == nil) &&
-                (options.opacity == 0.96 || saved["opacity"] == nil) {
-                options.diameter = defaults.diameter
-                options.opacity = defaults.opacity
-            }
-            options.scaleVersion = defaults.scaleVersion
-        }
-        options.redline = min(2000, max(50, options.redline))
-        // Preserve always-on meters and the existing one-second hide option.
-        if saved["autoFade"] == nil && (!options.autoHide || options.hideDelay < 2) {
-            options.autoFade = false
-        }
-        options.normalizeIdleTiming()
-        options.fadeFraction = min(0.9, max(0.1, options.fadeFraction))
-        options.diameter = min(192, max(80, options.diameter))
-        options.opacity = min(1, max(0.3, options.opacity))
-        // The chart uses this value as the suffix length of an array.
-        if ![1, 2, 5].contains(options.minutes) { options.minutes = 2 }
-        if !["all", "codex", "claude"].contains(options.orbSource) { options.orbSource = "all" }
-        if !["led", "ring"].contains(options.style) { options.style = "led" }
-        return options
-    }
-}
-
 /// Settings can show interface counters even when the log reader is paused.
 struct MeterDemand: Equatable {
     let activity: Bool
@@ -138,8 +26,8 @@ struct MeterDemand: Equatable {
 
     init(_ options: MeterOptions, panel: Bool, networkPage: Bool, started: Bool, mock: Bool = false, board: Bool = false) {
         activity = board || mock || panel || options.floating || (started && options.showBarSpeed)
-        interfaces = options.showNetwork && (panel || networkPage)
-        processes = (interfaces && options.processTraffic) || (options.floating && options.orbTrafficEnabled)
+        interfaces = options.showNetwork && (panel || networkPage || options.visibleOrbs.contains { $0.auxiliary == .machine })
+        processes = options.agentNetworkEnabled && (panel || networkPage || options.visibleOrbs.contains { $0.auxiliary == .sources })
         system = panel && options.showSystem
     }
 }
@@ -166,11 +54,23 @@ struct TrafficVisibility {
         last = last.filter { samples[$0.key] != nil && now - $0.value.time < 2.5 }
         current = last.mapValues(\.rate)
     }
+
+    // A rate may still be fading out on screen. Only real traffic resets an idle timer.
+    func wakes(_ readout: OrbAuxiliary, sources: [String]) -> Bool {
+        switch readout {
+        case .machine: activeSources.contains("mac")
+        case .sources: sources.contains { activeSources.contains($0 == "desktop" ? "claude" : $0) }
+        case .performance, .off: false
+        }
+    }
 }
 
 struct OrbVisibility {
     private var lastActivity: Double?
     mutating func opacity(active: Bool, now: Double, options: MeterOptions) -> Double {
+        opacity(active: active, now: now, profile: options.primary)
+    }
+    mutating func opacity(active: Bool, now: Double, profile options: OrbProfile) -> Double {
         if active { lastActivity = now }
         let idle = lastActivity.map { max(0, now - $0) } ?? .infinity
         if options.autoHide && idle >= options.hideDelay { return 0 }
@@ -294,15 +194,50 @@ final class LocalMonitor {
     @ObservationIgnored private var appearanceObserver: NSKeyValueObservation?
     private var systemIsLight = false
     var lightDial: Bool { options.appearance.isLight(systemIsLight: systemIsLight) }
-    private(set) var orbHovered = false
+    var editingOrbID = ""
+    var orbSettingsRequest = 0
+    @ObservationIgnored var navigate: ((StatusMenuController.Destination) -> Void)?
+    func light(_ profile: OrbProfile) -> Bool { profile.appearance.isLight(systemIsLight: systemIsLight) }
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var sampler = MacSampler()
     @ObservationIgnored private var lastSystemTick = -Double.infinity
-    @ObservationIgnored private var orb: OrbController?
+    @ObservationIgnored private var orbs: [String: OrbController] = [:]
     @ObservationIgnored private var neonPanel: NeonController?
     @ObservationIgnored var boardDetail: String?
-    var orbFrame: CGRect? { orb?.visibleFrame }
+    var orbFrames: [CGRect] { options.profiles.compactMap { orbs[$0.id]?.visibleFrame } }
+    func otherDiscs(_ id: String) -> [CGRect] {
+        options.visibleOrbs.filter { $0.id != id }.compactMap { p in
+            orbs[p.id]?.visibleFrame.map { OrbController.footprint($0, profile: p) }
+        }
+    }
+
+    func placeNewMeters(_ next: inout MeterOptions, beside id: String) {
+        guard let anchor = orbs[id], let screen = anchor.screen, let frame = anchor.visibleFrame else { return }
+        var occupied = next.visibleOrbs.compactMap { p in
+            orbs[p.id]?.visibleFrame.map { OrbController.footprint($0, profile: p) }
+        }
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        for var p in next.visibleOrbs where options.profile(p.id) == nil {
+            let target = OrbController.arrange(center: center, profile: p, screen: screen.visibleFrame, occupied: occupied)
+            occupied.append(OrbController.footprint(target, profile: p))
+            let offset = CGPoint(x: target.minX - screen.frame.minX, y: target.minY - screen.frame.minY)
+            p.rememberPosition(offset, on: OrbController.displayID(screen))
+            next.replace(p)
+        }
+    }
+
+    func editOrb(_ id: String, change: (inout OrbProfile) -> Void) {
+        guard var profile = options.profile(id) else { return }
+        change(&profile)
+        options.replace(profile)
+    }
+
+    func showOrbSettings(_ id: String) {
+        editingOrbID = id
+        orbSettingsRequest += 1
+        navigate?(.settings)
+    }
     var neonLight: Bool { neon.appearance.isLight(systemIsLight: systemIsLight) }
     private static let neonKey = "neonCockpit.v1"
     var neon: NeonOptions {
@@ -323,12 +258,10 @@ final class LocalMonitor {
         neonPanel?.update(reset: true)
     }
     @ObservationIgnored private var started = false
-    @ObservationIgnored private var orbVisibility = OrbVisibility()
     @ObservationIgnored private var previousRequests: Double?
-    @ObservationIgnored private var previousPeak: Double?
     @ObservationIgnored private var sampledDevices: [UsageScope] = []
+    @ObservationIgnored private var sampledSources: Set<String> = []
     private(set) var lastCompletion: TimeInterval?
-    private(set) var lastRecord: TimeInterval?
     private(set) var traffic = TrafficVisibility()
     private(set) var processSample: JSONValue = .null
     @ObservationIgnored private(set) var trafficSession: UUID?
@@ -347,35 +280,22 @@ final class LocalMonitor {
     var options: MeterOptions {
         didSet {
             guard oldValue != options else { return }
-            if !model.demo { defaults.set(try? JSONEncoder().encode(options), forKey: Self.key) }
+            if !model.demo, let data = try? options.preferences() { defaults.set(data, forKey: Self.key) }
             if oldValue.showSystem != options.showSystem || oldValue.showNetwork != options.showNetwork {
                 samples = []
                 sampler = MacSampler()
                 lastSystemTick = -.infinity
             }
-            if oldValue.showNetwork != options.showNetwork || oldValue.orbNetwork != options.orbNetwork
+            if oldValue.showNetwork != options.showNetwork
                 || oldValue.processTraffic != options.processTraffic {
                 traffic = TrafficVisibility()
                 processSample = .null
             }
-            let changedSource = options.orbSource != oldValue.orbSource
-            if changedSource || options.floating != oldValue.floating {
-                previousRequests = nil
-                orbVisibility = OrbVisibility()
-            }
-            if !options.floating || options.ignoreClicks { orbHovered = false }
             updateDemand()
             updateBadge()
-            if options.floating || oldValue.floating {
-                let reset = options.positions.isEmpty && options.lastDisplay == nil &&
-                    (!oldValue.positions.isEmpty || oldValue.lastDisplay != nil)
-                orb?.update(resetPosition: reset)
-                if neon.enabled && (oldValue.floating != options.floating || oldValue.positions != options.positions ||
-                                     oldValue.diameter != options.diameter || reset) {
-                    neonPanel?.update()
-                }
-                updateOrb(preview: !oldValue.floating || changedSource || oldValue.appearance != options.appearance
-                          || reset)
+            if started && (options.floating || oldValue.floating) {
+                syncOrbs(previous: oldValue)
+                if neon.enabled && oldValue.visibleOrbs != options.visibleOrbs { neonPanel?.update() }
             }
         }
     }
@@ -406,8 +326,7 @@ final class LocalMonitor {
             }
         }
         prices.start()
-        orb = OrbController(monitor: self)
-        orb?.update()
+        syncOrbs()
         neonPanel = NeonController(monitor: self)
         neonPanel?.update()
         updateOrb()
@@ -420,14 +339,13 @@ final class LocalMonitor {
         prices.stop()
         started = false
         appearanceObserver = nil
-        orbHovered = false
         panelVisible = false
         networkPageVisible = false
         trafficSession = nil
         ticker?.cancel()
         ticker = nil
-        orb?.close()
-        orb = nil
+        for orb in orbs.values { orb.close() }
+        orbs.removeAll()
         neonPanel?.close()
         neonPanel = nil
     }
@@ -468,7 +386,7 @@ final class LocalMonitor {
         if !request.activity {
             data = .null
             previousRequests = nil
-            previousPeak = nil
+            for orb in orbs.values { orb.resetBaseline() }
         }
         updateTraffic()
         guard request.activity || request.interfaces else {
@@ -493,6 +411,7 @@ final class LocalMonitor {
         let configuredHosts = model.sshHosts
         let previewID = reportingRun
         let board = neon.enabled ? neon.source : nil
+        let query = options.orbQuery
         let request = demand
         let session = trafficSession
         let now = ProcessInfo.processInfo.systemUptime
@@ -511,7 +430,8 @@ final class LocalMonitor {
                 value = try await model.localActivity(traffic: request.processes, compact: !panelVisible,
                                                       trafficOnly: !request.activity, trafficSession: session, mockRun: previewID,
                                                       schedule: uploader.runID == nil ? nil : uploader.schedule, board: board,
-                                                      boardDetail: board == nil ? nil : boardDetail)
+                                                      boardDetail: board == nil ? nil : boardDetail,
+                                                      orbs: query)
             }
             guard !Task.isCancelled, previewID == reportingRun, selection == model.sources,
                   configuredHosts == model.sshHosts else { return }
@@ -521,23 +441,27 @@ final class LocalMonitor {
                 else if uploader.runID == previewID { uploader.consume(value["mock"]) }
                 else { simulation.consume(value["mock"]) }
             }
-            guard board == (neon.enabled ? neon.source : nil), devices == model.liveDevices,
+            guard query == options.orbQuery,
+                  board == (neon.enabled ? neon.source : nil), devices == model.liveDevices,
                   request == demand, session == trafficSession else { return }
-            if sampledDevices != devices || devices.contains(where: { device in
+            if sampledDevices != devices || sampledSources != selection || devices.contains(where: { device in
                 guard let host = device.remoteHost else { return false }
                 return data["devices"][host]["state"].text != "online" &&
                     value["devices"][host]["state"].text == "online"
             }) {
                 // Adding a device's existing history isn't a new completion.
                 previousRequests = nil
-                previousPeak = nil
+                lastCompletion = nil
+                for orb in orbs.values { orb.resetBaseline() }
                 sampledDevices = devices
+                sampledSources = selection
             }
             data = request.activity ? value : .null
             processSample = request.processes ? value["traffic"] : .null
             failed = false
         } catch {
-            guard board == (neon.enabled ? neon.source : nil), !Task.isCancelled, previewID == reportingRun, selection == model.sources, devices == model.liveDevices,
+            guard query == options.orbQuery, configuredHosts == model.sshHosts,
+                  board == (neon.enabled ? neon.source : nil), !Task.isCancelled, previewID == reportingRun, selection == model.sources, devices == model.liveDevices,
                   request == demand, session == trafficSession else { return }
             data = .null
             processSample = .null
@@ -570,43 +494,35 @@ final class LocalMonitor {
         traffic.update(rates, now: ProcessInfo.processInfo.systemUptime)
     }
 
-    func setOrbHovered(_ hovered: Bool) {
-        guard orbHovered != hovered else { return }
-        orbHovered = hovered
-        // Wake immediately on entry and start a fresh idle interval on exit.
-        updateOrb(preview: true)
-    }
-
-    private func updateOrb(preview: Bool = false) {
-        guard options.floating else { return }
-        let now = Date.timeIntervalSinceReferenceDate
-        let reading = orbReading
-        let requests = reading.requests
-        let peak = data["peak"].number
-        let completed = previousRequests.map { requests > $0 } ?? false
-        if completed { lastCompletion = now }
-        if let peak, let previousPeak, peak > max(previousPeak, 10), options.orbSource == "all",
-           now - (lastRecord ?? 0) > 60, completed { lastRecord = now }
-        previousRequests = data == .null ? nil : requests
-        previousPeak = peak
-        let networkActive = options.orbTrafficEnabled &&
-            !traffic.activeSources.isDisjoint(with: reading.sources)
-        let active = preview || orbHovered || completed || !reading.lights.isEmpty || reading.speed >= 0.5 || networkActive
-        let opacity = orbVisibility.opacity(active: active, now: ProcessInfo.processInfo.systemUptime, options: options)
-        orb?.present(opacity: opacity)
-    }
-
-    func resetPosition() {
-        var reset = options
-        reset.positions = [:]
-        reset.lastDisplay = nil
-        if reset != options {
-            options = reset
-        } else {
-            // Even an unmoved orb can be reset to the focused display.
-            orb?.update(resetPosition: true)
-            updateOrb(preview: true)
+    private func syncOrbs(previous: MeterOptions? = nil) {
+        let wanted = options.visibleOrbs
+        let ids = Set(wanted.map(\.id))
+        for id in Array(orbs.keys) where !ids.contains(id) { orbs.removeValue(forKey: id)?.close() }
+        for profile in wanted {
+            let old = previous?.profile(profile.id)
+            let created = orbs[profile.id] == nil
+            let controller = orbs[profile.id] ?? OrbController(monitor: self, profile: profile)
+            orbs[profile.id] = controller
+            if created || profile != old {
+                let reset = profile.positions.isEmpty && old?.lastDisplay != nil
+                controller.configure(profile, reset: reset)
+            }
+            controller.refresh(preview: previous != nil && (created || old != profile))
         }
+    }
+
+    private func updateOrb() {
+        let count = total("requests")
+        if let previousRequests, count > previousRequests { lastCompletion = Date.timeIntervalSinceReferenceDate }
+        previousRequests = data == .null ? nil : count
+        for orb in orbs.values { orb.refresh() }
+    }
+
+    func resetPosition(_ id: String? = nil) {
+        let key = id ?? options.primary.id
+        editOrb(key) { $0.positions = [:]; $0.lastDisplay = nil }
+        orbs[key]?.update(resetPosition: true)
+        orbs[key]?.refresh(preview: true)
     }
 
     var sources: [String] {
@@ -623,13 +539,16 @@ final class LocalMonitor {
         sources.reduce(0) { $0 + (data["sources"][$1][key].number ?? 0) }
     }
 
-    var orbReading: OrbReadout {
-        OrbReadout(data: data, enabled: sources, selection: options.orbSource,
-                   rates: options.orbTrafficEnabled ? traffic.current : [:])
+    var orbReading: OrbReadout { reading(for: options.primary) }
+
+    func reading(for profile: OrbProfile) -> OrbReadout {
+        OrbReadout(data: data, enabled: sources, selection: profile.orbSource,
+                   rates: traffic.current, auxiliary: profile.auxiliary, online: onlineDeviceCount > 0,
+                   includeCost: options.showCost && profile.costUnit)
     }
 
     var panelReading: OrbReadout {
-        OrbReadout(data: data, enabled: sources, selection: "all")
+        OrbReadout(data: data, enabled: sources, selection: "all", includeCost: false)
     }
 
     private static let demoPerformance: JSONValue = {
@@ -660,6 +579,8 @@ final class LocalMonitor {
                                         .object(["requests": .integer(key == "codex" ? 42 : 17), "cost": .number(7.46 * factor)])]),
                                     "costParts": .object(["input": .number(5.52 * factor), "cacheRead": .number(1.26 * factor),
                                                           "cacheWrite": .number(0.39 * factor), "output": .number(0.29 * factor)]),
+                                    "thinking": .number(speed * factor * 0.2), "spend": .number(speed * factor * 0.00019),
+                                    "runningScore": .integer(key == "codex" ? 866 : 925),
                                     "speed": .number(speed * factor)])
             agents.append(.object(["id": .string(key), "source": .string(key), "project": .string(project),
                                    "model": .string(key == "codex" ? "gpt-6.1-sol" : "claude-opus-5"),

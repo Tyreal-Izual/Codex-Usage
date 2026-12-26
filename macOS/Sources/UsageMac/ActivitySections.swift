@@ -16,7 +16,7 @@ struct ActivityHero: View {
         let value = monitor.onlineDeviceCount == 0 ? "—" : MeterPalette.speed(speed)
         let tools = data["tools"].number ?? 0
         HStack(spacing: 20) {
-            SpeedOrb(speed: speed, scale: monitor.options.redline, style: monitor.options.style,
+            SpeedOrb(speed: speed, scale: monitor.options.redline, style: monitor.options.menuStyle,
                      light: monitor.lightDial, hero: true, effects: monitor.options.effects,
                      language: lang, dots: reading.lights, completion: monitor.lastCompletion)
                 .frame(width: 106, height: 106)

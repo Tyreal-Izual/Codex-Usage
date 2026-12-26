@@ -90,7 +90,7 @@ struct UsageMenu: View {
 
     private var controls: some View {
         HStack(spacing: 5) {
-            Button { monitor.options.floating.toggle() } label: {
+            Button { monitor.options.showMeters(!monitor.options.floating) } label: {
                 Label(l.text("Floating meter", "悬浮球"), systemImage: monitor.options.floating ? "circle.inset.filled" : "circle")
                     .font(.callout.weight(.semibold))
                     .padding(.horizontal, 10).frame(height: 29)

@@ -10,6 +10,8 @@ See how fast Codex and Claude are writing in the menu bar. Open the dashboard fo
 
 > **[v0.3.1 · Build 24](CHANGELOG.md#v031)** improves [usage history](#usage-history) retention, model pricing, SSH clock alignment and [Neon cockpit](#neon-cockpit) overtakes. Public speed sharing starts off on every launch. [Data and privacy](docs/privacy.md)
 
+The [multi-meter preview](#live-activity-and-floating-meter) is available in source builds from this branch. The download above is v0.3.1 (Build 24).
+
 ## Download
 
 To verify a release, download `Usage-macOS-arm64.zip` and `Usage-macOS-arm64.zip.sha256` from the same [release page](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest). Run `shasum -a 256 -c Usage-macOS-arm64.zip.sha256` in the download directory. Check that the result ends in `OK`. If you are upgrading, quit the previous version with `⌘Q` before replacing it.
@@ -67,18 +69,25 @@ A badge like `▲2` shows places gained. Large subagent groups open in a scrolla
 
 ## Live activity and floating meter
 
+**Source preview · Build 26.** In **Settings → Floating windows → Floating meter**, choose from [eight dials](img/macos/orb-styles.png). Add up to eight meters, or use the actions menu to duplicate, split by source, merge or remove. Right-click a meter for quick controls. Each tracks its own combination of Codex, Claude Code and Claude Desktop across the devices in Connections. Adding meters never multiplies the menu total.
+
+- Choose LED, Spectrum, Needle, Liquid, Reactor, Minimal, Vehicle or Pilot. Both animated illustrations run locally. Pick one of nine title themes or customize all 14 labels per meter.
+- When splitting Codex and Claude before Desktop activity appears, the Claude meter continues to include both clients. Once Desktop has data, split the Claude meter again for separate readings. Merging keeps the chosen meter’s settings and restores all enabled sources.
+- Click the unit to switch between tok/s and API-equivalent dollars per second. Hiding costs in Menu bar settings also hides them on the meters. A dash indicates missing rate data and a lower bound marks partial pricing. Double-click to open Usage.
+- The upper readout can show local agent traffic, all Mac traffic, performance and thinking speed, or nothing. Traffic fades out when quiet. Mac traffic can wake a meter for unrelated downloads. Claude Code and Desktop share a process counter. Small dials hide the upper readout if the two lines would overlap.
+
 | Setting | Default behavior |
 | --- | --- |
 | Visibility and source | The meter starts off. When enabled it combines Codex and Claude. Green indicates Codex, purple covers Claude Code and Claude Desktop. Each family shares one light that pulses during generation and recent output. |
-| Appearance | Both dials follow macOS. Choose Day or Night to override them. The dashboard keeps its own colors. |
-| Size and scale | 140 pt, 100% opacity and 2,000 tok/s full scale. Choose a 36-segment LED dial or a ring. The dial has 13 active speed tiers. At 154 tok/s it lights about eight segments and reads Car. |
+| Appearance | Each meter can follow macOS or use Day or Night. The menu dial follows the primary meter. |
+| Size and scale | 140 pt, 100% opacity and 2,000 tok/s full scale. The default is a 36-segment LED dial. Size ranges from 64 to 240 pt. The dial has 13 active speed tiers. At 154 tok/s it lights about eight segments and reads Car. |
 | Idle behavior | Both timers start together. After two seconds the meter fades to 35% of its normal opacity. After four it hides. Set either timer independently or disable both to keep it visible. |
 | Wake-up | Generation and enabled process traffic from selected sources wake the meter. The two transfer rows disappear when traffic stops. |
 | Effects | Vivid is the default. Fast changes send arcs from the digits to the rim. Max adds branches. Soft keeps rolling digits without lightning. Off and Reduce Motion use static readings. |
 
 - **Settings → Effects → Preview effects** plays an eight-second simulation of the floating meter and menu dial side by side. Set **Vehicle** to **Automatic** for a speed sweep, or pick a model to watch it in motion at a steady rate. The preview works with the meter disabled and leaves usage totals unchanged.
 - Hover to restore a faded meter, enlarge it by 5% and see today's output and agents active in the last ten minutes. Moving away restarts the idle timers. With motion disabled, the size stays fixed.
-- Drag to reposition or right-click to change appearance or turn the meter off. Usage remembers positions separately for each display. Changing keyboard focus leaves the meter in place. **Reset position** moves it to the focused display. Click-through disables hovering and dragging. Use **Settings → Floating meter** to turn off click-through or reset the position.
+- Drag to reposition or right-click to change appearance or turn the meter off. Usage remembers positions separately for each display. Changing keyboard focus leaves the meter in place. **Reset position** moves it to the focused display. Click-through disables hovering and dragging. Use **Settings → Floating windows → Floating meter** to turn off click-through or reset the position.
 
 Existing settings keep custom size and opacity pairs. Older default pairs migrate to 140 pt and 100%. A meter previously set to stay visible keeps that behavior.
 
@@ -148,7 +157,7 @@ Local history comes directly from session files. Online Codex limits require an 
 
 1. Verify the SSH host key and configure noninteractive key or agent authentication. The remote worker requires Python 3.7 or later.
 2. Add an SSH alias or `user@host` under **Settings → Connections → SSH hosts**. For LAN access, allow Usage under **System Settings → Privacy & Security → Local Network**.
-3. Under **Live token speed**, include this Mac and any combination of SSH hosts. All devices start enabled. At least one must stay selected. The menu and floating meter show the combined output rate for the selected devices, subject to the existing provider filter.
+3. Under **Live token speed**, include this Mac and any combination of SSH hosts. All devices start enabled. At least one must stay selected. The menu combines enabled providers on those devices. Each meter can narrow the set of providers.
 4. **History scope** controls the dashboard independently. Account limits, CPU, memory and network sampling stay local.
 
 Under **Settings → Connections**, hover over a device’s round-trip time for the last sync, clock offset and missing log directories. The estimate excludes remote scan time. File updates, discovery and screen polling add latency. The live rate compensates for clock drift. History keeps original event timestamps.

@@ -85,35 +85,43 @@ struct EffectsSettings: View {
         .onDisappear { playback.stop() }
     }
 
-    private var speed: Double {
-        previewTier?.previewRate(scale: options.redline) ?? playback.speed(scale: options.redline)
+    private var profile: OrbProfile { options.profile(monitor.editingOrbID) ?? options.primary }
+    private func previewSpeed(scale: Double) -> Double {
+        previewTier?.previewRate(scale: scale) ?? playback.speed(scale: scale)
     }
 
     private func dial(floating: Bool) -> some View {
-        let agents = MeterAgent.allCases.filter { !floating || options.orbSource == "all" || options.orbSource == $0.rawValue }
-        let traffic = floating && options.orbTrafficEnabled && speed > 0
-            ? Transfer(down: 1670 + 28 * speed, up: 4 * speed) : Transfer()
+        let scale = floating ? profile.redline : options.redline
+        let speed = previewSpeed(scale: scale)
+        let preview = OrbPreview(profile: profile, options: options, speed: speed)
         let size: CGFloat = floating ? 156 : 132
         return VStack(spacing: 0) {
-            SpeedOrb(speed: speed, scale: options.redline, style: options.style, light: monitor.lightDial,
+            SpeedOrb(speed: speed, scale: scale, style: floating ? profile.style : options.menuStyle,
+                     light: floating ? monitor.light(profile) : monitor.lightDial,
                      hero: !floating, floating: floating, effects: playback.playing ? options.effects : .off,
-                     language: language, dots: speed > 0 ? agents : [], traffic: traffic,
-                     completion: playback.completion, record: previewTier == nil || previewTier == .rocket ? playback.record : nil)
+                     language: language, dots: floating ? preview.agents : speed > 0 ? MeterAgent.allCases : [], traffic: floating ? preview.traffic : Transfer(),
+                     completion: playback.completion, record: previewTier == nil || previewTier == .rocket ? playback.record : nil,
+                     information: preview.information, auxiliary: profile.auxiliary,
+                     costUnit: floating && options.showCost && profile.costUnit,
+                     theme: profile.titles, customTitles: profile.customTitles)
                 .frame(width: size, height: size)
-                .opacity(floating ? options.opacity : 1)
+                .opacity(floating ? profile.opacity : 1)
                 .frame(height: 218)
-            Text(floating ? language.text("Floating meter", "悬浮球") : language.text("Menu dial", "菜单栏仪表"))
-                .font(.callout.weight(.medium)).foregroundStyle(.secondary)
+            Text(floating ? (options.additional.isEmpty ? language.text("Floating meter", "悬浮球") : profile.title)
+                         : language.text("Menu dial", "菜单栏仪表"))
+                .lineLimit(1).truncationMode(.middle).font(.callout.weight(.medium)).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity)
     }
 
     private var controls: some View {
-        HStack(spacing: 18) {
+        let speed = previewSpeed(scale: profile.redline)
+        let tier = SpeedScale.tier(speed, scale: profile.redline)
+        return HStack(spacing: 18) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(MeterPalette.speed(speed)).font(.system(.title2, design: .rounded, weight: .bold))
                     Text("tok/s").font(.callout).foregroundStyle(.secondary)
-                    Text(SpeedScale.tier(speed, scale: options.redline).name(language))
+                    Text(profile.titles.label(tier, language, custom: profile.customTitles))
                         .font(.callout).foregroundStyle(.tint)
                 }.monospacedDigit().lineLimit(1)
                 ProgressView(value: playback.progress)

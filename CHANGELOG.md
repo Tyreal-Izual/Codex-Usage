@@ -2,6 +2,13 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## Unreleased · Build 26 / 未发布 · 构建 26
+
+- [Floating meters](README.md#live-activity-and-floating-meter) support up to eight windows, independent source selection, names, idle timers, appearance, scale and nine title themes. Click the unit to switch between tok/s and API-equivalent cost. Double-click to open Usage.
+- Split and duplicate place new meters near the original on its display. All meters reuse one collector. Charge estimates retain known subtotals for partially priced windows. Traffic that is fading out no longer extends idle timers.
+- [悬浮球](README.zh-CN.md#悬浮球与特效)支持最多八个独立窗口，可分别设置来源、名称、空闲行为、外观、量程和称号。单击单位切换速度与每秒 API 等值费用，双击打开 Usage。
+- 拆分和复制会优先把新球放在原球所在的显示器。同一来源复用采集结果。部分请求未定价时保留已知金额，已停止的流量不再延长唤醒时间。
+
 ## v0.3.1
 
 **Apple silicon · macOS 14.4+ · Build 24** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.1)

@@ -119,6 +119,10 @@ final class NeonController: NSObject {
     @objc private func screensChanged(_ note: Notification) { update() }
 
     static func fit(center: CGPoint, side: CGFloat, screen: CGRect, avoid: CGRect?, snap: Bool) -> CGRect {
+        fit(center: center, side: side, screen: screen, obstacles: avoid.map { [$0] } ?? [], snap: snap)
+    }
+
+    static func fit(center: CGPoint, side: CGFloat, screen: CGRect, obstacles: [CGRect], snap: Bool) -> CGRect {
         let usable = screen.insetBy(dx:12,dy:12)
         func clamp(_ origin: CGPoint) -> CGRect {
             var x = max(usable.minX,min(usable.maxX-side,origin.x))
@@ -132,18 +136,21 @@ final class NeonController: NSObject {
             return CGRect(x:x,y:y,width:side,height:side)
         }
         let first = clamp(CGPoint(x:center.x-side/2,y:center.y-side/2))
-        guard let avoid, first.intersects(avoid) else { return first }
-        let choices = [CGPoint(x:avoid.minX-side-12,y:first.minY),CGPoint(x:avoid.maxX+12,y:first.minY),
-                       CGPoint(x:first.minX,y:avoid.minY-side-12),CGPoint(x:first.minX,y:avoid.maxY+12)]
+        let nearby = obstacles.filter { screen.intersects($0) }
+        guard nearby.contains(where: first.intersects) else { return first }
+        let xs = [first.minX] + nearby.flatMap { [$0.minX - side - 12, $0.maxX + 12] }
+        let ys = [first.minY] + nearby.flatMap { [$0.minY - side - 12, $0.maxY + 12] }
+        let choices = xs.flatMap { x in ys.map { y in clamp(CGPoint(x: x, y: y)) } }
         func distance(_ rect: CGRect) -> CGFloat { hypot(rect.midX-center.x, rect.midY-center.y) }
-        return choices.map(clamp).filter { !$0.intersects(avoid) }.min { distance($0)<distance($1) } ?? first
+        return choices.filter { frame in !nearby.contains(where: frame.intersects) }
+            .min { distance($0) < distance($1) } ?? first
     }
 
     private func save() {
         guard let panel, let screen = panel.screen else { return }
         let id = OrbController.displayID(screen)
         let frame = Self.fit(center:CGPoint(x:panel.frame.midX,y:panel.frame.midY),
-                             side:monitor.neon.size.side,screen:screen.visibleFrame,avoid:monitor.orbFrame,snap:true)
+                             side:monitor.neon.size.side,screen:screen.visibleFrame,obstacles:monitor.orbFrames,snap:true)
         var updated = monitor.neon
         updated.display = id
         updated.positions[id] = CGPoint(x:frame.midX-screen.frame.minX, y:frame.midY-screen.frame.minY)
@@ -162,7 +169,7 @@ final class NeonController: NSObject {
         let center = options.positions[screenID].map {
             CGPoint(x:screen.frame.minX+$0.x,y:screen.frame.minY+$0.y)
         } ?? CGPoint(x:screen.visibleFrame.maxX-side/2-17, y:screen.visibleFrame.maxY-side/2-24)
-        let board = Self.fit(center:center,side:side,screen:screen.visibleFrame,avoid:monitor.orbFrame,snap:false)
+        let board = Self.fit(center:center,side:side,screen:screen.visibleFrame,obstacles:monitor.orbFrames,snap:false)
         let rect = board.insetBy(dx:-NeonBoard.margin, dy:-NeonBoard.margin)
         let window: CockpitPanel
         if let panel { window = panel }

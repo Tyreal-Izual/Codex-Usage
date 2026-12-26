@@ -2,6 +2,12 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## Source preview · 源码预览
+
+![Eight floating dials using simulated data / 八种悬浮球的模拟读数](../img/macos/orb-styles.png)
+
+[Choose and manage meters](../README.md#live-activity-and-floating-meter) · [选择与管理悬浮球](../README.zh-CN.md#悬浮球与特效)
+
 ## v0.3.1
 
 ![A new leader gains one rank in Neon cockpit / 坐舱模拟超车与领跑提示](../img/macos/neon-overtake.jpg)

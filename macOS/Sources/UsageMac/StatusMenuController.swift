@@ -81,6 +81,11 @@ final class StatusMenuController: NSObject, NSWindowDelegate {
 
     func install(navigate: @escaping (Destination) -> Void) {
         destination = navigate
+        monitor.navigate = { [weak self] target in
+            self?.dismiss()
+            NSApp.activate()
+            self?.destination?(target)
+        }
         guard item == nil else { return }
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item = status
@@ -103,6 +108,7 @@ final class StatusMenuController: NSObject, NSWindowDelegate {
         panel?.orderOut(nil)
         panel = nil
         destination = nil
+        monitor.navigate = nil
         if let item { NSStatusBar.system.removeStatusItem(item) }
         item = nil
     }

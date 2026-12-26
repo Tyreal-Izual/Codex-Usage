@@ -12,9 +12,9 @@ struct TrafficSettings: View {
                 Toggle(l.text("Sample Codex and Claude processes", "采样 Codex 和 Claude 进程流量"),
                        isOn: $monitor.options.processTraffic)
                     .disabled(!monitor.options.showNetwork)
-                Toggle(l.text("Show agent traffic and wake the floating meter", "在悬浮球上显示 Agent 网速并唤醒"),
-                       isOn: $monitor.options.orbNetwork)
-                    .disabled(!monitor.options.agentNetworkEnabled)
+                Button(l.text("Configure meter readouts…", "设置悬浮球读数…")) {
+                    monitor.showOrbSettings(monitor.options.primary.id)
+                }.buttonStyle(.link)
             }
             if monitor.options.showNetwork {
                 Section(monitor.model.demo ? l.text("This Mac · Demo", "此 Mac · 演示") : l.text("This Mac", "此 Mac")) {

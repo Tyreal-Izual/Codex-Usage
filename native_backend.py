@@ -136,7 +136,9 @@ class NativeBackend:
                 selected, compact=request.get("compact") is True, prices=self.prices.table,
                 remote={h: s for h, s in remote.items() if h in live_hosts},
                 local=request.get("live_local") is not False, scan_for_mock=preview is not None, board=board,
-                detail=request.get("boardDetail") if board else None)
+                detail=request.get("boardDetail") if board else None,
+                orbs=request["orbScopes"][:8] if isinstance(request.get("orbScopes"), list) else (),
+                orb_metrics=request.get("orbMetrics"))
             if preview is not None:
                 snapshot["mock"] = preview.sample(self.activity, remote, snapshot["timestamp"],
                     interval=self.integer(request, "reportInterval", 5, 5, 300),

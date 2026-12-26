@@ -39,17 +39,16 @@ struct SettingsView: View {
     @Bindable var model: DashboardModel
     @Bindable var monitor: LocalMonitor
     private var language: Language { model.language }
-    @Environment(\.colorScheme) private var colorScheme
     @State private var page: SettingsPage = .general
     @State private var showCockpit = false
     @State private var sshDraft = ""
     @State private var scrollOffsets = SettingsScrollOffsets()
     @State private var windowVisible = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         tabs
-            .frame(width: 704)
+            // Keep About visible alongside the longer English toolbar labels.
+            .frame(width: language == .en ? 780 : 704)
             .frame(minHeight: 96, idealHeight: 417, maxHeight: .infinity)
             .environment(\.locale, language.locale)
             .background(SettingsWindowObserver { visible in
@@ -57,6 +56,12 @@ struct SettingsView: View {
                 // A retained, hidden settings scene may defer its next SwiftUI update.
                 monitor.showNetworkPage(visible && page == .network)
             })
+            .onChange(of: monitor.orbSettingsRequest, initial: true) {
+                guard monitor.orbSettingsRequest > 0 else { return }
+                page = .orb
+                showCockpit = false
+                monitor.orbSettingsRequest = 0
+            }
             .onChange(of: page) {
                 monitor.showNetworkPage(windowVisible && page == .network)
             }
@@ -198,92 +203,9 @@ struct SettingsView: View {
             if showCockpit {
                 NeonSettings(monitor: monitor, active: windowVisible && page == .orb)
             } else {
-                orbControls
+                OrbEditor(monitor: monitor, active: windowVisible && page == .orb)
             }
         }.settingsForm()
-    }
-
-    @ViewBuilder private var orbControls: some View {
-            Section {
-                HStack(spacing: 20) {
-                    DialPreview(options: monitor.options, language: language, light: monitor.lightDial,
-                                isActive: windowVisible && page == .orb)
-                        .frame(width: 112, height: 112)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Toggle(language.text("Show floating meter", "显示悬浮球"), isOn: $monitor.options.floating)
-                            .toggleStyle(.switch)
-                        Text(language.text("Hover to see today’s output and recent agents. Drag to move. Right-click to change appearance or hide.",
-                                           "左侧为模拟速度。悬停查看今日输出与最近活跃的 Agent 数。拖动可移动，右键可切换外观或隐藏。"))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Picker(language.text("Appearance", "外观模式"), selection: $monitor.options.appearance) {
-                    ForEach(OrbAppearance.allCases, id: \.self) { mode in
-                        Text(mode.title(language)).tag(mode)
-                    }
-                }.pickerStyle(.segmented)
-            }
-            Section(language.text("Idle behavior", "空闲行为")) {
-                idleAction(language.text("Fade when idle", "空闲时淡出"), enabled: $monitor.options.autoFade,
-                           delay: $monitor.options.fadeDelay, range: 1...monitor.options.maximumFadeDelay)
-                if monitor.options.autoFade {
-                    Slider(value: $monitor.options.fadeFraction, in: 0.1...0.9, step: 0.05) {
-                        Text(language.text("Keep", "淡出后保留") + "  \(Int((monitor.options.fadeFraction * 100).rounded()))%")
-                    }
-                }
-                idleAction(language.text("Hide when idle", "空闲时隐藏"), enabled: $monitor.options.autoHide,
-                           delay: $monitor.options.hideDelay, range: monitor.options.minimumHideDelay...60)
-                Text(idleHint).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Section(language.text("Network wake-up", "流量唤醒")) {
-                Toggle(language.text("Show and wake on agent traffic", "有 Agent 网络流量时唤醒并显示网速"),
-                       isOn: $monitor.options.orbNetwork).disabled(!monitor.options.agentNetworkEnabled)
-                Text(monitor.options.agentNetworkEnabled
-                     ? language.text("Only the selected agents can wake the meter. Unrelated downloads are ignored.",
-                                     "仅所选来源的 token 和启用的进程流量会唤醒悬浮球，其他应用的下载不影响它。")
-                     : language.text("Enable agent sampling in Network traffic first.", "请先在「网络流量」中开启 Agent 进程采样。"))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section(language.text("Dial and size", "表盘与尺寸")) {
-                Picker(language.text("Meter source", "悬浮球来源"), selection: $monitor.options.orbSource) {
-                    Text(language.text("Codex + Claude", "Codex + Claude")).tag("all")
-                    Text("Codex").tag("codex")
-                    Text("Claude").tag("claude")
-                }
-                HStack(spacing: 6) {
-                    ForEach(MeterAgent.allCases) { source in
-                        Circle().fill(source.ink(light: colorScheme == .light)).frame(width: 7, height: 7)
-                        Text(source.name)
-                    }
-                    Text(language.text("· Active rates add up", "· 同时工作时速度相加"))
-                }.font(.caption).foregroundStyle(.secondary)
-                Picker(language.text("Dial", "表盘样式"), selection: $monitor.options.style) {
-                    Text(language.text("LED", "LED 仪表")).tag("led")
-                    Text(language.text("Ring", "圆环")).tag("ring")
-                }.pickerStyle(.segmented)
-                stepper(language.text("Full scale", "表盘量程"), value: $monitor.options.redline,
-                        range: 50...2000, step: 50, display: "\(Int(monitor.options.redline)) tok/s")
-                HStack {
-                    Text("154 tok/s · " + SpeedScale.tier(154, scale: monitor.options.redline).name(language))
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button(language.text("Use 2,000 tok/s", "恢复 2,000 tok/s")) {
-                        monitor.options.redline = SpeedScale.standard
-                    }.disabled(monitor.options.redline == SpeedScale.standard)
-                }
-                Slider(value: $monitor.options.diameter, in: 80...192, step: 4) {
-                    Text(language.text("Size", "大小") + "  \(Int(monitor.options.diameter)) pt")
-                }
-                Slider(value: $monitor.options.opacity, in: 0.3...1, step: 0.01) {
-                    Text(language.text("Opacity", "不透明度") + "  \(Int((monitor.options.opacity * 100).rounded()))%")
-                }
-            }
-            Section {
-                Toggle(language.text("Snap to screen edges", "靠近屏幕边缘时吸附"), isOn: $monitor.options.snap)
-                Toggle(language.text("Click through (disables dragging)", "鼠标穿透（同时禁用拖动）"), isOn: $monitor.options.ignoreClicks)
-                Button(language.text("Reset position", "重置位置")) { monitor.resetPosition() }
-            }
     }
 
     private func stepper<Value: Strideable>(_ title: String, value: Binding<Value>, range: ClosedRange<Value>,
@@ -296,37 +218,6 @@ struct SettingsView: View {
         }
     }
 
-    private func idleAction(_ title: String, enabled: Binding<Bool>, delay: Binding<Double>,
-                            range: ClosedRange<Double>) -> some View {
-        HStack(spacing: 12) {
-            Text(title)
-            Spacer()
-            if enabled.wrappedValue {
-                let seconds = Int(delay.wrappedValue)
-                Text(language.text("After \(seconds) s", "\(seconds) 秒后")).monospacedDigit()
-                Stepper(title, value: delay, in: range, step: 1)
-                    .labelsHidden().accessibilityValue("\(seconds) s")
-            }
-            Toggle(title, isOn: enabled.animation(reduceMotion ? nil : .default)).labelsHidden().toggleStyle(.switch)
-        }
-    }
-
-    private var idleHint: String {
-        let options = monitor.options
-        let faded = Int((options.fadedOpacity * 100).rounded())
-        if options.autoFade && options.autoHide {
-            return language.text("Both timers start together. Opacity drops to \(faded)% before the meter hides.",
-                                 "两项都从空闲开始计时。悬浮球先淡至 \(faded)% 不透明度，再完全隐藏。")
-        }
-        if options.autoFade {
-            return language.text("The meter stays visible at \(faded)% opacity until activity resumes.",
-                                 "空闲时保持 \(faded)% 不透明度，有活动时恢复。")
-        }
-        if options.autoHide {
-            return language.text("The meter hides completely until activity resumes.", "空闲后完全隐藏，有活动时重新出现。")
-        }
-        return language.text("The meter stays at its normal opacity.", "空闲时保持正常不透明度。")
-    }
 }
 
 private struct SettingsPaneReveal: ViewModifier {
@@ -427,34 +318,5 @@ private struct SSHHostSettings: View {
         guard valid, !model.sshHosts.contains(host) else { return }
         model.sshHosts.append(host)
         draft = ""
-    }
-}
-
-private struct DialPreview: View {
-    let options: MeterOptions
-    let language: Language
-    let light: Bool
-    let isActive: Bool
-    @State private var speed = 41.0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let moving = isActive && !reduceMotion && options.effects != .off
-        SpeedOrb(speed: speed, scale: options.redline, style: options.style, light: light, floating: true,
-                 effects: moving ? options.effects : .off, language: language,
-                 dots: MeterAgent.allCases.filter { options.orbSource == "all" || options.orbSource == $0.rawValue },
-                 traffic: options.orbTrafficEnabled ? Transfer(down: 1670, up: 0) : Transfer())
-            .opacity(options.opacity)
-            .task(id: moving) {
-                speed = 41
-                guard moving else { return }
-                let rates = [154.0, 168, 242, 496, 128, 41]
-                var index = 0
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(2.2)) } catch { return }
-                    speed = rates[index]
-                    index = (index + 1) % rates.count
-                }
-            }
     }
 }

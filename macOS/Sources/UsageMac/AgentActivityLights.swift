@@ -28,7 +28,7 @@ enum MeterAgent: String, CaseIterable, Identifiable {
     }
 }
 
-struct OrbReadout {
+struct OrbReadout: Equatable {
     let sources: [String]
     let lights: [MeterAgent]
     let speed: Double
@@ -36,12 +36,16 @@ struct OrbReadout {
     let summary: OrbSummary?
     let transfer: Transfer
 
-    init(data: JSONValue, enabled: [String], selection: String, rates: [String: Transfer] = [:]) {
+    let peak: Double?
+    let information: OrbInformation
+    let available: Bool
+    let estimated: Bool
+
+    init(data: JSONValue, enabled: [String], selection: String, rates: [String: Transfer] = [:],
+         auxiliary: OrbAuxiliary = .sources, online: Bool = true, includeCost: Bool = true) {
         let rows = data["sources"]
-        let families = MeterAgent.allCases.filter { family in
-            (selection == "all" || selection == family.rawValue) && enabled.contains(where: family.contains)
-        }
-        let selected = enabled.filter { id in families.contains { $0.contains(id) } }
+        let selected = enabled.filter { OrbSource.ids(selection).contains($0) }
+        let families = MeterAgent.allCases.filter { family in selected.contains(where: family.contains) }
         sources = selected
         lights = families.filter { family in
             selected.contains { id in
@@ -50,8 +54,58 @@ struct OrbReadout {
         }
         speed = selected.reduce(0) { $0 + (rows[$1]["speed"].number ?? 0) }
         requests = selected.reduce(0) { $0 + (rows[$1]["requests"].number ?? 0) }
-        summary = data == .null ? nil : OrbSummary(sources: selected, data: rows)
-        transfer = families.compactMap { rates[$0.rawValue] }.reduce(Transfer(), +)
+        peak = selection == "all" ? data["peak"].number : data["orbPeaks"][selection].number
+        estimated = selected.contains { rows[$0]["estimated"].flag == true }
+        let detected = Set(data["orbAvailable"].items.map(\.text))
+        available = online && data != .null && !selected.isEmpty &&
+            (data["orbAvailable"] == .null || families.contains { detected.contains($0.rawValue) } ||
+             selected.contains { (rows[$0]["recentAgents"].number ?? 0) > 0 })
+        summary = available ? OrbSummary(sources: selected, data: rows) : nil
+        switch auxiliary {
+        case .sources: transfer = families.compactMap { rates[$0.rawValue] }.reduce(Transfer(), +)
+        case .machine: transfer = rates["mac"] ?? Transfer()
+        case .performance, .off: transfer = Transfer()
+        }
+        information = (includeCost || auxiliary == .performance)
+            ? OrbInformation(rows: selected.map { rows[$0] }, speed: speed, includeCost: includeCost)
+            : OrbInformation()
+    }
+}
+
+struct OrbInformation: Equatable {
+    var score: Double?
+    var thinking = 0.0
+    var spend: Double?
+    var partial = false
+    var today: String?
+
+    init(score: Double? = nil, thinking: Double = 0, spend: Double? = nil, today: String? = nil) {
+        self.score = score
+        self.thinking = thinking
+        self.spend = spend
+        self.today = today
+    }
+
+    init(rows: [JSONValue], speed: Double, includeCost: Bool = true) {
+        let running = rows.compactMap { $0["runningScore"].number }.max()
+        let active = rows.contains { $0["working"].flag == true || ($0["speed"].number ?? 0) > 0 }
+        score = active ? running : running ?? rows.compactMap { $0["restingScore"].number }.max()
+        thinking = rows.reduce(0) { $0 + ($1["thinking"].number ?? 0) }
+        guard includeCost else { return }
+        let priced = rows.compactMap { $0["spend"].number }
+        partial = rows.contains { $0["unpricedRate"].flag == true }
+        if !priced.isEmpty { spend = priced.reduce(0, +) }
+        else if !partial && speed <= 0 { spend = 0 }
+        today = CostSummary(rows: rows).label(compact: true)
+    }
+
+    var rateLabel: String {
+        guard let spend else { return "—" }
+        if spend == 0 { return partial ? "—" : "0" }
+        if spend < 0.001 { return partial ? ">0" : "<0.001" }
+        let factor = spend < 1 ? 1000.0 : 100.0
+        let amount = String(format: spend < 1 ? "%.3f" : "%.2f", partial ? floor(spend * factor) / factor : spend)
+        return (partial ? "≥" : "") + amount
     }
 }
 

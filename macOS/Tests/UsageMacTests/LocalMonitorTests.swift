@@ -157,14 +157,14 @@ final class LocalMonitorTests: XCTestCase {
         XCTAssertTrue(demand().interfaces)
         XCTAssertFalse(demand().processes)
         options.floating = true
-        XCTAssertFalse(options.orbTrafficEnabled)
+        XCTAssertFalse(demand(page: false).processes)
         options.processTraffic = true
         XCTAssertTrue(demand(page: false).processes)
         XCTAssertFalse(demand(page: false).interfaces)
         options.showNetwork = false
         XCTAssertFalse(demand().interfaces)
         XCTAssertFalse(demand().processes)
-        XCTAssertFalse(options.orbTrafficEnabled)
+        XCTAssertFalse(demand(page: false).processes)
     }
 
     func testPriceSummaryKeepsUnpricedAndTinyAmountsSeparateFromZero() {
