@@ -50,24 +50,44 @@ final class ScrollingTests: XCTestCase {
             }
             return nil
         }
-        host.layoutSubtreeIfNeeded()
-        let scroll = try XCTUnwrap(findScroll(in: host))
-        let document = try XCTUnwrap(scroll.documentView)
+        // SwiftUI can finish fitting table columns on a later main-loop pass.
+        // Wait for the document to overflow before delivering any input.
         let vertical = axis == .vertical
         let extent: KeyPath<CGSize, CGFloat> = vertical ? \.height : \.width
+        var previous: CGSize?
+        let limit = ContinuousClock.now.advanced(by: .seconds(2))
+        repeat {
+            host.layoutSubtreeIfNeeded()
+            if let scroll = findScroll(in: host), let size = scroll.documentView?.bounds.size,
+               scroll.contentSize[keyPath: extent] > 0, size[keyPath: extent] > scroll.contentSize[keyPath: extent] {
+                if previous == size { break }
+                previous = size
+            } else {
+                previous = nil
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        } while ContinuousClock.now < limit
+        let scroll = try XCTUnwrap(findScroll(in: host))
+        let document = try XCTUnwrap(scroll.documentView)
         XCTAssertGreaterThan(document.bounds.size[keyPath: extent], scroll.contentSize[keyPath: extent])
         func offset() -> CGFloat {
             let bounds = scroll.contentView.bounds
             return vertical ? bounds.minY : bounds.minX
         }
         let start = offset()
-        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
-                                         wheelCount: vertical ? 1 : 2, wheel1: vertical ? -150 : 0,
-                                         wheel2: vertical ? 0 : -150, wheel3: 0))
-        document.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
-        for _ in 0..<30 where offset() <= start {
-            try await Task.sleep(for: .milliseconds(10))
+        // Give each axis an independent input source and send a short gesture.
+        let source = try XCTUnwrap(CGEventSource(stateID: .privateState))
+        for _ in 0..<3 {
+            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: source, units: .pixel,
+                                             wheelCount: vertical ? 1 : 2, wheel1: vertical ? -50 : 0,
+                                             wheel2: vertical ? 0 : -50, wheel3: 0))
+            document.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+            try await Task.sleep(for: .milliseconds(40))
         }
-        XCTAssertGreaterThan(offset(), start, "The \(axis) wheel event did not move the document.")
+        let end = ContinuousClock.now.advanced(by: .seconds(1))
+        while offset() <= start && ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertGreaterThan(offset(), start, "No \(axis) scroll in \(scroll.contentSize) for \(document.bounds.size)")
     }
 }
