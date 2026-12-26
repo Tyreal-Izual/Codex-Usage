@@ -25,11 +25,12 @@ enum Report: String, CaseIterable, Identifiable {
 }
 
 enum Destination: String, CaseIterable, Identifiable {
-    case overview, codex, claude, radar, isambard, api
+    case overview, history, codex, claude, radar, isambard, api
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .overview: return "square.grid.2x2"
+        case .history: return "clock.arrow.circlepath"
         case .codex: return "terminal"
         case .claude: return "sparkle"
         case .radar: return "chart.bar.xaxis"
@@ -40,6 +41,7 @@ enum Destination: String, CaseIterable, Identifiable {
     func title(_ language: Language) -> String {
         switch self {
         case .overview: return language.text("Overview", "总览")
+        case .history: return language.text("Usage history", "用量历史")
         case .codex: return "Codex"
         case .claude: return "Claude Code"
         case .radar: return "Codex Radar"
@@ -74,6 +76,28 @@ final class DashboardModel {
     }
     var usageScope: UsageScope { sshHosts.isEmpty ? .local : selectedUsageScope }
 
+    // Live devices are independent of the dashboard's single history scope.
+    // UsageScope.id namespaces SSH aliases such as "local" and "all".
+    private(set) var excludedLiveDevices: Set<String> = [] {
+        didSet { save(excludedLiveDevices.sorted(), "excludedLiveDevices") }
+    }
+    var liveDevices: [UsageScope] {
+        ([UsageScope.local] + sshHosts.map(UsageScope.remote)).filter { !excludedLiveDevices.contains($0.id) }
+    }
+
+    func setLiveDevice(_ device: UsageScope, enabled: Bool) {
+        guard device == .local || device.remoteHost.map(sshHosts.contains) == true else { return }
+        if enabled { excludedLiveDevices.remove(device.id) }
+        else if liveDevices.count > 1 { excludedLiveDevices.insert(device.id) }
+    }
+
+    private func repairLiveDevices() {
+        let available = Set(([UsageScope.local] + sshHosts.map(UsageScope.remote)).map(\.id))
+        var excluded = excludedLiveDevices.intersection(available)
+        if excluded == available { excluded.remove(UsageScope.local.id) }
+        if excluded != excludedLiveDevices { excludedLiveDevices = excluded }
+    }
+
     var sshHosts: [String] {
         didSet {
             guard oldValue != sshHosts else { return }
@@ -81,6 +105,7 @@ final class DashboardModel {
                 selectedUsageScope = .combined
             }
             save(sshHosts, "sshHosts")
+            repairLiveDevices()
             configurationChanged(affecting: [.hosts, .claudeHosts])
         }
     }
@@ -140,6 +165,10 @@ final class DashboardModel {
         automatic = defaults.object(forKey: "automatic") as? Bool ?? true
         sshHosts = demo ? [] : (defaults.stringArray(forKey: "sshHosts") ?? [])
         sources = Set(defaults.stringArray(forKey: "sources") ?? ["codex", "claude", "radar", "isambard"])
+        if !demo {
+            excludedLiveDevices = Set(defaults.stringArray(forKey: "excludedLiveDevices") ?? [])
+            repairLiveDevices()
+        }
         if !demo, let saved = defaults.string(forKey: "codexUsageScope") {
             if let scope = UsageScope.options(hosts: sshHosts).first(where: { $0.id == saved }) {
                 selectedUsageScope = scope
@@ -161,13 +190,44 @@ final class DashboardModel {
         ])
     }
 
+    var canReadHistory: Bool { connected && !connecting && deferredReports == nil }
+
+    func dailyHistory(first: String, scope: UsageScope, force: Bool, cached: Bool = false) async throws -> JSONValue {
+        guard canReadHistory, !demo else { throw CancellationError() }
+        return try await client.request("report", values: [
+            "report": .string("mac-history"), "first": .string(first), "scope": .string(scope.id),
+            "force": .bool(force), "cached": .bool(cached)
+        ])
+    }
+
+    func quotaUsage(_ windows: [JSONValue]) async throws -> JSONValue {
+        guard connected, !demo, !connecting, liveDevices.contains(.local) else { throw CancellationError() }
+        return try await client.request("report", values: [
+            "report": .string("mac-quota"), "windows": .array(windows)
+        ])
+    }
+
+    func stopPreview(_ runID: String, keepLive: Bool) async {
+        guard connected, !demo else { return }
+        let keep = keepLive ? liveDevices.compactMap(\.remoteHost) : []
+        _ = try? await client.request("stop-preview", values: [
+            "mock_run": .string(runID), "live_hosts": .array(keep.map(JSONValue.string))
+        ])
+    }
+
     func localActivity(traffic: Bool, compact: Bool, trafficOnly: Bool = false,
-                       trafficSession: UUID? = nil) async throws -> JSONValue {
+                       trafficSession: UUID? = nil, mockRun: String? = nil,
+                       schedule: ReportSchedule? = nil, board: String? = nil) async throws -> JSONValue {
         guard connected, !demo, !connecting, deferredReports == nil else { throw CancellationError() }
         return try await client.request("report", values: [
             "report": .string("mac-live"), "codex": .bool(codexEnabled),
+            "board": board.map(JSONValue.string) ?? .null,
+            "live_hosts": .array(trafficOnly ? [] : liveDevices.compactMap(\.remoteHost).map(JSONValue.string)),
+            "live_local": .bool(liveDevices.contains(.local)),
             "claude": .bool(claudeEnabled), "traffic": .bool(traffic), "compact": .bool(compact),
-            "trafficOnly": .bool(trafficOnly),
+            "trafficOnly": .bool(trafficOnly), "mock_run": mockRun.map(JSONValue.string) ?? .null,
+            "reportInterval": .integer(schedule?.interval ?? 5),
+            "reportHeartbeat": .integer(schedule?.heartbeat ?? 50),
             "trafficSession": trafficSession.map { .string($0.uuidString) } ?? .null
         ])
     }

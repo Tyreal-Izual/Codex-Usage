@@ -8,9 +8,11 @@ The dashboard reads the published total-score panel on the [Codex Radar homepage
 | --- | --- |
 | Codex Radar in the dashboard | Community assessment of a model configuration, displayed on a 150-point scale |
 | Score in the menu's Agent row | [Local response and tool measurements](development.md#performance-card) with 1,000 as the reference level |
-| Menu bar or floating meter | Local output in tok/s, summed across selected sources |
+| Menu bar, floating meter or Neon cockpit | Output in tok/s across the selected live devices and sources |
 
 The **Prices** pane has its own daily update switch. Pausing Radar leaves that switch unchanged. Radar requests do not upload your local sessions, speeds or agent scores.
+
+The separate [API pane](../README.md#api-reporting-and-previews) controls opt-in speed sharing. It starts off on every launch. Reading the public feed never opts you in.
 
 ## Data and display
 

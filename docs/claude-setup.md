@@ -31,6 +31,8 @@ For a local build, replace `/Applications/Usage.app` with the actual bundle path
 
 ## Optional scheduled refresh
 
+The refresher respects an explicit year in a reset date such as `Jan 1, 2027 at 4pm`. The compact menu row shows the weekday. Hover over the bar to inspect the full reset time.
+
 This method runs the signed-in Claude CLI's `/usage` screen without sending a prompt or resuming a conversation. It requires `expect` and a project you already trust in Claude. Startup hooks may run. The helper never accepts trust prompts automatically.
 
 In the same terminal, change into that trusted project before running these commands. The first checks a single capture. Install the schedule only if you want recurring checks.

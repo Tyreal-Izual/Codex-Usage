@@ -5,6 +5,7 @@ struct DashboardView: View {
     @Bindable var model: DashboardModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: Destination? = .overview
+    @State private var history = HistoryBook()
     @State private var initialLimitsPositionPending = true
     @State private var exporting = false
     @State private var exportDocument: SnapshotDocument?
@@ -20,7 +21,7 @@ struct DashboardView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 Section(language.text("Usage", "用量")) {
-                    ForEach([Destination.overview, .codex, .claude]) { destination in
+                    ForEach([Destination.overview, .codex, .claude, .history]) { destination in
                         Label(destination.title(language), systemImage: destination.symbol).tag(destination)
                     }
                 }
@@ -45,62 +46,10 @@ struct DashboardView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding().background(DashboardTheme.background.opacity(0.24))
             }
         } detail: {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        DashboardHeading(model: model, destination: selection ?? .overview)
-                        if let error = model.connectionError {
-                            Panel(title: language.text("Connection needs attention", "采集连接需要处理")) {
-                                Notice(text: error)
-                                Button(language.text("Reconnect", "重新连接")) { Task { await model.reconnect() } }
-                                    .disabled(model.connecting)
-                            }
-                        }
-                        if model.connecting {
-                            ProgressView(language.text("Starting collectors…", "正在启动采集器…")).padding()
-                        }
-                        content
-                    }
-                    .padding(.horizontal, 24).padding(.vertical, 20)
-                    .padding(.bottom, hasCodexLimits ? 64 : 0)
-                    .frame(maxWidth: 1300, alignment: .leading).frame(maxWidth: .infinity)
-                }
-                .id(selection ?? .overview)
-                .overlay(alignment: .bottomTrailing) {
-                    if hasCodexLimits {
-                        Button {
-                            initialLimitsPositionPending = false
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
-                                proxy.scrollTo(codexLimitsID, anchor: .top)
-                            }
-                        } label: {
-                            Label(language.text("Back to limits", "回到额度"), systemImage: "arrow.up.to.line")
-                        }
-                        .buttonStyle(LimitsNavigationButtonStyle())
-                        .help(language.text("Align Codex limits with the top of the page", "将 Codex 额度对齐到页面顶部"))
-                        .padding(20)
-                    }
-                }
-                .task(id: hasCodexLimits && !model.connecting) {
-                    guard initialLimitsPositionPending, hasCodexLimits, !model.connecting else { return }
-                    // Let the newly loaded panel enter the scroll layout before positioning it.
-                    await Task.yield()
-                    guard !Task.isCancelled, initialLimitsPositionPending else { return }
-                    initialLimitsPositionPending = false
-                    proxy.scrollTo(codexLimitsID, anchor: .top)
-                }
-                .onChange(of: selection) { initialLimitsPositionPending = false }
-                .onChange(of: model.sources) {
-                    if !model.sources.contains("codex") { initialLimitsPositionPending = false }
-                }
-            }
-            .background(DashboardTheme.background.opacity(0.24))
-            .navigationTitle((selection ?? .overview).title(language))
-            .toolbar {
-                DashboardToolbar(model: model) {
-                    do { exportDocument = SnapshotDocument(data: try model.exportData()); exporting = true }
-                    catch { exportError = error.localizedDescription }
-                }
+            if selection == .history {
+                UsageHistoryPage(model: model, book: history)
+            } else {
+                dashboardDetail
             }
         }
         .frame(minWidth: 760, minHeight: 560)
@@ -117,6 +66,66 @@ struct DashboardView: View {
         } message: { Text(exportError ?? "") }
     }
 
+    private var dashboardDetail: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    DashboardHeading(model: model, destination: selection ?? .overview)
+                    if let error = model.connectionError {
+                        Panel(title: language.text("Connection needs attention", "采集连接需要处理")) {
+                            Notice(text: error)
+                            Button(language.text("Reconnect", "重新连接")) { Task { await model.reconnect() } }
+                                .disabled(model.connecting)
+                        }
+                    }
+                    if model.connecting {
+                        ProgressView(language.text("Starting collectors…", "正在启动采集器…")).padding()
+                    }
+                    content
+                }
+                .padding(.horizontal, 24).padding(.vertical, 20)
+                .padding(.bottom, hasCodexLimits ? 64 : 0)
+                .frame(maxWidth: 1300, alignment: .leading).frame(maxWidth: .infinity)
+            }
+            .id(selection ?? .overview)
+            .overlay(alignment: .bottomTrailing) {
+                if hasCodexLimits {
+                    Button {
+                        initialLimitsPositionPending = false
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                            proxy.scrollTo(codexLimitsID, anchor: .top)
+                        }
+                    } label: {
+                        Label(language.text("Back to limits", "回到额度"), systemImage: "arrow.up.to.line")
+                    }
+                    .buttonStyle(LimitsNavigationButtonStyle())
+                    .help(language.text("Align Codex limits with the top of the page", "将 Codex 额度对齐到页面顶部"))
+                    .padding(20)
+                }
+            }
+            .task(id: hasCodexLimits && !model.connecting) {
+                guard initialLimitsPositionPending, hasCodexLimits, !model.connecting else { return }
+                // Let the newly loaded panel enter the scroll layout before positioning it.
+                await Task.yield()
+                guard !Task.isCancelled, initialLimitsPositionPending else { return }
+                initialLimitsPositionPending = false
+                proxy.scrollTo(codexLimitsID, anchor: .top)
+            }
+            .onChange(of: selection) { initialLimitsPositionPending = false }
+            .onChange(of: model.sources) {
+                if !model.sources.contains("codex") { initialLimitsPositionPending = false }
+            }
+        }
+        .background(DashboardTheme.background.opacity(0.24))
+        .navigationTitle((selection ?? .overview).title(language))
+        .toolbar {
+            DashboardToolbar(model: model) {
+                do { exportDocument = SnapshotDocument(data: try model.exportData()); exporting = true }
+                catch { exportError = error.localizedDescription }
+            }
+        }
+    }
+
     @ViewBuilder private var content: some View {
         let destination = selection ?? .overview
         if destination != .overview && !model.sources.contains(destination == .api ? "codex" : destination.rawValue) {
@@ -126,6 +135,8 @@ struct DashboardView: View {
             actions: { SettingsLink { Text(language.text("Open Settings", "打开设置")) } }
         } else {
             switch destination {
+            case .history:
+                EmptyView() // Owns its own controls and scroll position in the split view.
             case .overview:
                 overview
             case .codex:

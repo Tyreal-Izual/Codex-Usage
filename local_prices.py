@@ -149,6 +149,18 @@ _directory = Path(sys.executable).resolve().parents[1] if getattr(sys, "frozen",
 BUNDLED = PriceTable(json.loads((_directory / "model-prices.json").read_text(encoding="utf-8")))
 
 
+# Use the UTC announcement date for ChatGPT safety reviews, not a global API rate.
+# https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan
+# https://community.openai.com/t/28-days-of-quality-of-life-improvements-and-or-a-full-reset/1403525/17
+FREE_REVIEW_FROM = instant("2026-10-06")
+
+
+def review_period(model: str, stamp: float, chatgpt_review: bool) -> str:
+    if not chatgpt_review or model not in ("codex-auto-review", "openai/codex-auto-review"):
+        return ""
+    return "before" if stamp < FREE_REVIEW_FROM else "free"
+
+
 class CostParts(NamedTuple):
     input: float
     cacheRead: float
@@ -158,9 +170,15 @@ class CostParts(NamedTuple):
 
 def api_cost_parts(model: str, inputs: int, cached: int, output: int,
                    writes: int = 0, hour: int = 0, fast: bool = False, *,
-                   tier: str = "", stamp: float | None = None, table: PriceTable = BUNDLED) -> CostParts | None:
+                   tier: str = "", stamp: float | None = None, table: PriceTable = BUNDLED,
+                   chatgpt_review: bool = False) -> CostParts | None:
+    stamp = time.time() if stamp is None else stamp
+    period = review_period(model, stamp, chatgpt_review)
+    if period:
+        # A later catalogue price cannot establish the cost of older checks.
+        return None if period == "before" else CostParts(0., 0., 0., 0.)
     mode = price_mode(model, tier or ("fast" if fast else ""))
-    rates = table.rates(model, mode, inputs, time.time() if stamp is None else stamp)
+    rates = table.rates(model, mode, inputs, stamp)
     if rates is None:
         return None
     cached = min(cached, inputs)

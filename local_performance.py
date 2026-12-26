@@ -9,7 +9,7 @@ from statistics import median
 import json
 
 
-@dataclass(slots=True)
+@dataclass
 class Tool:
     start: float
     signature: int

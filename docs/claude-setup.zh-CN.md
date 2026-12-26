@@ -31,6 +31,8 @@ HELPER="/Applications/Usage.app/Contents/Resources/helper/usage-helper"
 
 ## 可选后台刷新
 
+刷新器会保留跨年重置日期中的年份，例如 `Jan 1, 2027 at 4pm`。菜单额度条只显示星期，悬停可查看完整重置时间。
+
 此方式启动已登录的 Claude CLI，读取 `/usage` 画面，不发送提示词或恢复会话。需要 `expect` 和一个已在 Claude 中信任的项目。启动时可能运行客户端钩子。采集器不会自动确认信任提示。
 
 在同一终端先切换到可信项目的目录。第一条命令测试单次采集，需要定时检查时再执行安装和状态查询。

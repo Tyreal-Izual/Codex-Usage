@@ -30,7 +30,7 @@ struct CostSummary {
     static func dollars(_ amount: Double, compact: Bool = false) -> String {
         let unit = compact ? "$" : "US$"
         if amount > 0 && amount < 0.01 { return "<" + unit + "0.01" }
-        return unit + String(format: "%.2f", amount)
+        return unit + amount.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "en_US")))
     }
 
     func label(compact: Bool = false) -> String {
@@ -45,6 +45,7 @@ struct CostSummary {
 struct CostButton: View {
     let monitor: LocalMonitor
     var source: String?
+    var beforeOpen: (() -> Void)?
     @State private var presented = false
 
     var body: some View {
@@ -52,7 +53,10 @@ struct CostButton: View {
         let keys = source.map { [$0] } ?? monitor.sources
         let summary = CostSummary(rows: keys.map { monitor.data["sources"][$0] })
         let title = l.text("API equivalent", "API 等值费用")
-        Button { presented.toggle() } label: {
+        Button {
+            if !presented { beforeOpen?() }
+            presented.toggle()
+        } label: {
             if source != nil {
                 Text(summary.label(compact: true))
                     .font(.caption).foregroundStyle(.secondary)
@@ -72,7 +76,7 @@ struct CostButton: View {
         .lineLimit(1).minimumScaleFactor(0.8)
         .buttonStyle(.plain)
         .accessibilityLabel(title + " " + summary.label())
-        .help(l.text("View today’s estimated API costs in USD", "查看今日 API 等值费用明细（美元）"))
+        .accessibilityHint(l.text("View today’s estimated API costs in USD", "查看今日 API 等值费用明细（美元）"))
         .popover(isPresented: $presented) {
             CostDetails(summary: summary, source: source, language: l,
                         priceDate: monitor.data["priceDate"].text, demo: monitor.model.demo)
@@ -90,7 +94,7 @@ struct CostDetails: View {
     var body: some View {
         let l = language
         VStack(alignment: .leading, spacing: 11) {
-            Text(l.text("Today · ", "今天 · ") + (source.map(MeterPalette.name) ?? l.text("This Mac", "此 Mac")))
+            Text(l.text("Today · ", "今天 · ") + (source.map(MeterPalette.name) ?? l.text("Selected devices", "所选设备")))
                 .font(.headline)
             HStack(alignment: .firstTextBaseline) {
                 Text(summary.label()).font(.system(.title, design: .rounded, weight: .bold))

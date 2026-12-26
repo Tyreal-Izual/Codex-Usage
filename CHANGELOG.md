@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.0
+
+**Apple silicon · macOS 14.4+ · Build 23** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.0)
+
+### English
+
+- **[Neon cockpit](README.md#neon-cockpit)** is a separate, optional floating panel. Preview three sizes under **Settings → Floating windows**. Smooth cornering lights, a 24-segment strip and a gold peak marker track speed. The ranking highlights overtakes and groups subagents. Spare space shows up to 30 seconds of activity.
+- **Live devices.** Select this Mac and SSH hosts in **Connections**. Temporary workers stream incremental changes over persistent SSH sessions. Duplicate responses count once. Offline devices drop out of the live rate without interrupting other hosts. System and traffic monitoring remain local.
+- **[Usage history](README.md#usage-history)** opens on all devices. Filter by host, provider and date, inspect daily output and costs, or export the current scope to CSV. Offline indicators distinguish cached and missing results. The overview remains the startup page.
+- **Limits and costs.** Hover over a 5h or 7d bar to inspect local spend and estimated capacity. Click to pin. Claude reset dates retain explicit years. Identified ChatGPT guardian reviews follow a separate [pricing rule](README.md#costs-and-network-traffic).
+- **[Settings → API](README.md#api-reporting-and-previews)** separates local simulation from public sharing. Both start off every launch. Edit the public name, copy the device ID and inspect the required fields. Confirmed public reports use all configured devices regardless of the live meter filter.
+
+### 简体中文
+
+- **[霓虹坐舱](README.zh-CN.md#霓虹坐舱)** 是默认关闭的独立悬浮窗。在「设置 → 悬浮窗」预览三种尺寸。边框流光沿圆角平滑变速，24 段灯条显示速度，金色标记指示实测峰值。排行支持超车高亮和展开子任务，空间充足时显示近 30 秒曲线。
+- **实时汇总**　在「连接」选择本机和 SSH 主机。临时采集器通过长连接增量传输，重复请求只计一次。掉线设备退出实时速度合计，其他主机继续工作。系统和流量监控仍限本机。
+- **[用量历史](README.zh-CN.md#用量历史副页)** 默认汇总全部设备，可按主机、来源和日期筛选，查看每日输出和费用，按当前范围导出 CSV。离线时区分缓存数据和缺失数据。启动仍进入总览。
+- **额度与估价**　悬停 5h 或 7d 额度条查看本机已用金额和预计额度，单击可固定详情。Claude 跨年重置时间保留年份。可识别的 ChatGPT 安全审核请求采用单独的[估价规则](README.zh-CN.md#费用与网络流量)。
+- **[设置 → API](README.zh-CN.md#api-上报与预览)** 分开提供本机模拟和公开上报，两者每次启动都关闭。可编辑昵称、复制设备 ID、查看必填字段。确认启用公开上报后，范围覆盖全部配置设备，独立于实时仪表筛选。
+
 ## v0.2.1
 
 **Apple silicon · macOS 14.4+ · Build 13**

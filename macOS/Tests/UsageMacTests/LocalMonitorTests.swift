@@ -4,6 +4,21 @@ import XCTest
 @testable import UsageMac
 
 final class LocalMonitorTests: XCTestCase {
+    func testSelectedDeviceHealthDoesNotTreatDisconnectionAsIdle() {
+        let data = JSONValue.object(["devices": .object([
+            "lab": .object(["state": .string("online")]),
+            "pc": .object(["state": .string("offline")]),
+            "other": .object(["state": .string("delayed")])
+        ])])
+        XCTAssertEqual(LiveDeviceStatus.onlineCount(devices: [.local], data: .null), 0)
+        XCTAssertEqual(LiveDeviceStatus.onlineCount(devices: [.remote("pc"), .remote("other")], data: data), 0)
+        XCTAssertEqual(LiveDeviceStatus.onlineCount(devices: [.local, .remote("lab"), .remote("pc")], data: data), 2)
+        XCTAssertEqual(LiveDeviceStatus.reading(speed: 0, phase: "generating", language: .zh), "生成中")
+        XCTAssertEqual(LiveDeviceStatus.reading(speed: 0, phase: "tools", language: .zh), "工具执行中")
+        XCTAssertEqual(LiveDeviceStatus.reading(speed: 0, phase: "idle", language: .en), "Online · idle")
+        XCTAssertEqual(LiveDeviceStatus.reading(speed: 34, phase: "tools", language: .en), "34 tok/s")
+    }
+
     @MainActor
     func testSettingsWindowFitsContentAndOnlyMovesItsTopToStayOnScreen() {
         let screen = CGRect(x: -1500, y: 30, width: 1500, height: 900)
@@ -60,7 +75,7 @@ final class LocalMonitorTests: XCTestCase {
     @MainActor
     func testSettingsToolbarHasDistinctLocalizedPanesAndSymbols() {
         let pages = SettingsPage.allCases
-        XCTAssertEqual(pages, [.general, .sources, .connections, .panel, .orb, .effects, .network, .prices, .about])
+        XCTAssertEqual(pages, [.general, .sources, .connections, .panel, .orb, .effects, .network, .prices, .api, .about])
         for language in Language.allCases {
             let titles = pages.map { $0.title(language) }
             XCTAssertEqual(Set(titles).count, pages.count)
@@ -213,13 +228,13 @@ final class LocalMonitorTests: XCTestCase {
         let row = CGRect(x: -400, y: 90, width: 308, height: 28)
         let leftMenu = CGRect(x: -980, y: 55, width: 366, height: 782)
         let rightMenu = CGRect(x: -380, y: 55, width: 366, height: 782)
-        let right = AgentInspector.frame(menu: leftMenu, row: row, screen: screen)
-        let left = AgentInspector.frame(menu: rightMenu, row: row, screen: screen)
+        let right = MenuInspector.frame(menu: leftMenu, row: row, screen: screen)
+        let left = MenuInspector.frame(menu: rightMenu, row: row, screen: screen)
         XCTAssertTrue(screen.contains(right) && screen.contains(left))
         XCTAssertGreaterThan(right.minX, leftMenu.maxX)
         XCTAssertLessThan(left.maxX, rightMenu.minX)
         let small = CGRect(x: 0, y: 0, width: 820, height: 550)
-        XCTAssertTrue(small.contains(AgentInspector.frame(menu: .zero, row: row, screen: small)))
+        XCTAssertTrue(small.contains(MenuInspector.frame(menu: .zero, row: row, screen: small)))
         XCTAssertEqual(PerformanceScale.fraction(500), 0.25)
         XCTAssertEqual(PerformanceScale.fraction(1000), 0.5)
         XCTAssertEqual(PerformanceScale.fraction(2000), 0.75)

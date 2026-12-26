@@ -2,7 +2,7 @@
 
 [Native Mac app](README.md) · [中文指南](README.zh-CN.md) · [CLI](README_OLD.md) · [Historical screenshots](docs/screenshots.md#historical-screenshots)
 
-The browser dashboard runs as a separate Python process. Its settings apply to its own tabs. The native app uses private pipes for the Mac live meter. The `mac-live` and `mac-prices` requests, floating meter, SSH scope picker and effect previews belong to the native app.
+The browser dashboard runs as a separate Python process. Its settings apply to its own tabs. The native app uses private pipes for the Mac live meter. Live multi-device sampling, subscription estimates, [usage history](README.md#usage-history), [Neon cockpit](README.md#neon-cockpit) and optional API reporting belong to the native app. The web interface does not expose the private Mac reports.
 
 ## Start
 

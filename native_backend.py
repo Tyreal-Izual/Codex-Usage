@@ -17,7 +17,11 @@ import codex_radar
 import codex_usage
 from local_activity import LocalActivity, ProcessTraffic
 from local_prices import PriceStore
+from quota_usage import QuotaUsage
+from report_preview import PreviewWindow
+from ssh_live import LiveHosts
 from usage_common import cache_directory, tls_diagnostics
+from usage_history import UsageHistory
 from usage_reports import MAX_HISTORY_DAYS, REPORTS, collect_report, report_has_error
 from usage_sources import SOURCES, SourceCache, check_environment, resolve_sources
 
@@ -30,8 +34,12 @@ class NativeBackend:
         self.sources = sources
         self.cache_dir = cache_dir
         self.hosts = ()
+        self.live = LiveHosts()
         self.activity = LocalActivity(codex_usage.CODEX_HOME, claude_usage.CLAUDE_HOME)
+        self.quotas = QuotaUsage(codex_usage.CODEX_HOME, claude_usage.CLAUDE_HOME)
         self.prices = PriceStore(cache_dir)
+        self.history = UsageHistory(codex_usage.CODEX_HOME, claude_usage.CLAUDE_HOME, cache_dir)
+        self.preview = None
         self.traffic = ProcessTraffic()
         self.traffic_session = None
         self.host_usage = HostUsage(cache_dir)
@@ -53,12 +61,41 @@ class NativeBackend:
                 if (not isinstance(sources, list) or
                         any(not isinstance(s, str) or s not in SOURCES for s in sources)):
                     raise ValueError("sources must contain only codex, claude, isambard, radar")
-                self.hosts = host_list(request.get("ssh_hosts", []))
+                configured = host_list(request.get("ssh_hosts", []))
+                if configured != self.hosts or self.sources != frozenset(sources):
+                    self.preview = None
+                self.hosts = configured
                 self.sources = frozenset(sources)
+                self.live.configure(configured, self.sources.intersection(("codex", "claude")))
                 self.radar.set_enabled("radar" in self.sources)
                 if "radar" in self.sources:
                     self.radar.start()
             enabled, hosts = self.sources, self.hosts
+            if action == "stop-preview":
+                if self.preview is not None and self.preview.run == request.get("mock_run"):
+                    self.preview = None
+                    keep = set(host_list(request.get("live_hosts", []))).intersection(hosts)
+                    self.live.configure(keep, enabled.intersection(("codex", "claude")))
+                return {}
+            if action == "report" and request.get("report") == "mac-live":
+                selected = enabled.intersection(s for s in ("codex", "claude") if request.get(s) is True)
+                live_hosts = host_list(request.get("live_hosts", []))
+                if not set(live_hosts).issubset(hosts):
+                    raise ValueError("Live devices must be configured SSH hosts")
+                traffic_only = request.get("trafficOnly") is True
+                run_id = request.get("mock_run")
+                if not traffic_only and isinstance(run_id, str) and 0 < len(run_id) <= 64:
+                    if self.preview is None or self.preview.run != run_id:
+                        self.preview = PreviewWindow(run_id)
+                else:
+                    self.preview = None
+                preview = self.preview
+                requested = hosts if preview is not None else live_hosts
+                board = request.get("board") if not traffic_only else None
+                if board not in ("all", "codex", "claude"):
+                    board = None
+                remote = self.live.sample(() if traffic_only else requested, selected, pause=traffic_only,
+                                          board=board is not None)
         if action in {"hello", "configure"}:
             return {"protocol": 1, "sources": sorted(enabled),
                     "bundled_python": bool(getattr(sys, "frozen", False)),
@@ -75,11 +112,33 @@ class NativeBackend:
             return self.radar.snapshot()
         if action == "report" and request.get("report") == "mac-prices":
             return self.prices.report(refresh=request.get("refresh") is True, force=force)
+        if action == "report" and request.get("report") == "mac-history":
+            scope = request.get("scope", "all")
+            if scope in ("all", "local"):
+                selected_hosts = hosts if scope == "all" else ()
+                local = True
+            elif isinstance(scope, str) and scope.startswith("ssh:") and scope[4:] in hosts:
+                selected_hosts = (scope[4:],)
+                local = False
+            else:
+                raise ValueError("Unknown history device")
+            if request.get("cached") is True:
+                return self.history.cached(enabled, request.get("first"), hosts=selected_hosts, local=local)
+            return self.history.report(enabled, self.prices.table, request.get("first"), force=force,
+                                       hosts=selected_hosts, local=local, configured=hosts,
+                                       offline=self.live.offline_hosts() if selected_hosts else ())
+        if action == "report" and request.get("report") == "mac-quota":
+            return self.quotas.report(request.get("windows", []), enabled, self.prices.table)
         if action == "report" and request.get("report") == "mac-live":
-            selected = enabled.intersection(s for s in ("codex", "claude") if request.get(s) is True)
             # Viewing network counters alone must not start reading session logs.
             snapshot = {} if request.get("trafficOnly") is True else self.activity.snapshot(
-                selected, compact=request.get("compact") is True, prices=self.prices.table)
+                selected, compact=request.get("compact") is True, prices=self.prices.table,
+                remote={h: s for h, s in remote.items() if h in live_hosts},
+                local=request.get("live_local") is not False, scan_for_mock=preview is not None, board=board)
+            if preview is not None:
+                snapshot["mock"] = preview.sample(self.activity, remote, snapshot["timestamp"],
+                    interval=self.integer(request, "reportInterval", 5, 5, 300),
+                    heartbeat=self.integer(request, "reportHeartbeat", 50, 30, 900))
             sampling = selected and request.get("traffic") is True
             session = request.get("trafficSession") if sampling else None
             # The UI may pause all polls between disabling and re-enabling
@@ -89,6 +148,7 @@ class NativeBackend:
                 self.traffic = ProcessTraffic()
                 self.traffic_session = session
             if sampling:
+                self.traffic.on_sample = self.history.traffic.record
                 snapshot["traffic"] = self.traffic.sample(selected)
             return snapshot
         if action != "report" or request.get("report") not in REPORTS:
@@ -110,6 +170,9 @@ class NativeBackend:
         return min(high, max(low, value))
 
     def close(self) -> None:
+        self.preview = None
+        self.live.close()
+        self.history.traffic.flush()
         self.radar.close()
 
 
@@ -120,9 +183,9 @@ def serve(backend: NativeBackend, incoming: TextIO, outgoing: TextIO) -> None:
     running: set[str] = set()
     # Admit each report before submission. Repeated polls never occupy workers
     # waiting in SourceCache, and blocked reports cannot consume another's capacity.
-    # Reserve slots for manual Radar, pricing and the local meter. Ordinary snapshot reads
+    # Reserve slots for manual Radar, pricing, subscription windows, history and the local meter. Ordinary snapshot reads
     # and control requests still return immediately on the input thread.
-    pool = ThreadPoolExecutor(max_workers=len(REPORTS) + 3, thread_name_prefix="usage-source")
+    pool = ThreadPoolExecutor(max_workers=len(REPORTS) + 5, thread_name_prefix="usage-source")
 
     def reply(payload: dict[str, Any]) -> None:
         try:
@@ -167,7 +230,7 @@ def serve(backend: NativeBackend, incoming: TextIO, outgoing: TextIO) -> None:
                 manual_radar = request.get("action") == "radar" and request.get("force") is True
                 if request.get("action") == "report" or manual_radar:
                     report = "radar" if manual_radar else request.get("report")
-                    if not manual_radar and (not isinstance(report, str) or (report not in REPORTS and report not in ("mac-live", "mac-prices"))):
+                    if not manual_radar and (not isinstance(report, str) or (report not in REPORTS and report not in ("mac-live", "mac-prices", "mac-quota", "mac-history"))):
                         raise ValueError("Unknown action or report")
                     with report_lock:
                         busy = report in running
@@ -190,6 +253,7 @@ def serve(backend: NativeBackend, incoming: TextIO, outgoing: TextIO) -> None:
     finally:
         backend.close()
         pool.shutdown(wait=True, cancel_futures=True)
+        backend.history.traffic.flush()
 
 
 def main() -> None:

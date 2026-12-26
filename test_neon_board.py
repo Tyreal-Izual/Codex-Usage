@@ -1,0 +1,98 @@
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from unittest.mock import patch
+
+from live_worker import Stream
+from local_performance import performance
+from local_activity import LocalActivity
+from local_prices import api_estimate
+from ssh_live import Snapshot
+
+
+class NeonBoardTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.now = (datetime.now() - timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+        (self.root/"sessions").mkdir()
+        (self.root/"projects").mkdir()
+        self.reader = LocalActivity(self.root,self.root)
+        self.sources = {"codex","claude"}
+
+    def event(self, lag, kind, **fields):
+        timestamp = datetime.fromtimestamp(self.now-lag,timezone.utc).isoformat()
+        return json.dumps(dict(timestamp=timestamp,type=kind,**fields)) + "\n"
+
+    def write_codex(self, name, tokens, parent=None):
+        u = dict(output_tokens=tokens,reasoning_output_tokens=30,input_tokens=100)
+        (self.root/"sessions"/(name+".jsonl")).write_text(
+            self.event(4,"session_meta",payload=dict(id=name,parent_thread_id=parent,cwd="/private/test"))+
+            self.event(4,"turn_context",payload=dict(model="gpt-6.1-sol"))+
+            self.event(3,"event_msg",payload=dict(type="task_started"))+
+            self.event(0,"token_usage_record",payload=dict(response_id=name,usage=u)))
+
+    def test_off_by_default_compact_board_scope_and_dedup(self):
+        self.write_codex("root",60)
+        self.write_codex("child",30,"root")
+        (self.root/"projects"/"d.jsonl").write_text(
+            self.event(3,"api-request",entrypoint="claude-desktop")+
+            self.event(0,"assistant",message=dict(id="c",model="claude-opus-5",stop_reason="end_turn",
+                                                 usage=dict(output_tokens=90))))
+        plain = self.reader.snapshot(self.sources,now=self.now,compact=True)
+        self.assertNotIn("board",plain)
+        self.assertNotIn("agents",plain)
+        all_data = self.reader.snapshot(self.sources,now=self.now,board="all",compact=True)
+        self.assertNotIn("history",all_data)
+        self.assertEqual(plain["sources"],all_data["sources"])
+        board=all_data["board"]
+        self.assertEqual(board["peak"],60)
+        self.assertEqual(board["speed"],60)
+        self.assertEqual(board["thinking"],20)
+        self.assertEqual(len(board["agents"]),3)
+        cx = self.reader.snapshot(self.sources,now=self.now,board="codex")["board"]
+        self.assertEqual(cx["speed"],30)
+        self.assertEqual(cx["peak"],30)
+        self.assertAlmostEqual(cx["spend"],(api_estimate("gpt-6.1-sol",100,0,60)+api_estimate("gpt-6.1-sol",100,0,30))/3)
+        parent=next(a for a in cx["agents"] if not a["parent"])
+        child=next(a for a in cx["agents"] if a["parent"])
+        self.assertEqual(parent["id"],child["parent"])
+        cc=self.reader.snapshot(self.sources,now=self.now,board="claude")["board"]
+        self.assertEqual(cc["speed"],30)
+        self.assertEqual(cc["agents"][0]["source"],"desktop")
+        rest=self.reader.snapshot(self.sources,now=self.now+610, board="codex")["board"]
+        self.assertEqual(rest["speed"],0)
+        self.assertEqual(len(rest["agents"]),1)
+        self.assertEqual(rest["agents"][0]["phase"],"idle")
+
+    def test_menu_and_cockpit_share_one_score_per_agent_per_snapshot(self):
+        self.write_codex("root", 60)
+        with patch("local_activity.performance", wraps=performance) as measure:
+            for tick in range(2):
+                sample = self.reader.snapshot(self.sources, now=self.now + tick, board="all")
+                self.assertEqual(measure.call_count, tick + 1)
+                self.assertEqual(sample["agents"][0]["performance"].get("score"),
+                                 sample["board"]["agents"][0]["score"])
+
+    def test_remote_links_are_opaque_and_only_requested_when_needed(self):
+        self.write_codex("sensitive-parent",90)
+        self.write_codex("child",30,"sensitive-parent")
+        stream=Stream(self.root,self.root,"lab")
+        first=stream.read(self.sources,self.now-3600)
+        self.assertNotIn('"parent"',json.dumps(first))
+        state=Snapshot().apply("lab",self.sources,first,self.now)
+        diff=stream.read(self.sources,self.now-3600,board=True)
+        self.assertEqual(len(diff["files"]),1)
+        self.assertIn('"parent"',json.dumps(diff))
+        self.assertNotIn("sensitive-parent",json.dumps(diff))
+        state=state.apply("lab",self.sources,diff,self.now)
+        mixed=self.reader.snapshot(self.sources,now=self.now,remote={"lab":state},board="all")
+        self.assertEqual(mixed["speed"],40)
+        self.assertEqual(mixed["board"]["speed"],40)
+        self.assertEqual(len(mixed["board"]["agents"]),2)
+        disabled=stream.read(self.sources,self.now-3600,board=False)
+        self.assertNotIn('"parent"',json.dumps(disabled))

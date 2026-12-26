@@ -13,7 +13,7 @@ struct ActivityHero: View {
         let color = MeterPalette.spectrum(MeterPalette.heat(speed, scale: monitor.options.redline))
         let tier = SpeedScale.tier(speed, scale: monitor.options.redline)
         let animated = !reduceMotion && monitor.options.effects != .off
-        let value = data == .null ? "—" : MeterPalette.speed(speed)
+        let value = monitor.onlineDeviceCount == 0 ? "—" : MeterPalette.speed(speed)
         let tools = data["tools"].number ?? 0
         HStack(spacing: 20) {
             SpeedOrb(speed: speed, scale: monitor.options.redline, style: monitor.options.style,
@@ -46,6 +46,12 @@ struct ActivityHero: View {
         if monitor.sources.isEmpty { return l.text("Sources off", "来源已关闭") }
         if monitor.data == .null { return monitor.failed || monitor.model.needsReconnect ?
             l.text("Unavailable", "暂不可用") : l.text("Reading logs…", "正在读取日志…") }
+        if monitor.onlineDeviceCount == 0 {
+            let connecting = monitor.model.liveDevices.compactMap(\.remoteHost).contains {
+                ["", "connecting"].contains(monitor.data["devices"][$0]["state"].text)
+            }
+            return connecting ? l.text("Connecting…", "正在连接…") : l.text("No live data", "暂无实时数据")
+        }
         if rate == 0 {
             if running > 0 { return l.text("Generating", "生成中") }
             return tools > 0 ? l.text("Using tools", "工具执行中") : l.text("Idle", "待机")
@@ -54,87 +60,9 @@ struct ActivityHero: View {
     }
 }
 
-struct ActivitySources: View {
-    let monitor: LocalMonitor
-    private var model: DashboardModel { monitor.model }
-    private var lang: Language { model.language }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack {
-                Text(lang.text("Sources", "来源")).fontWeight(.semibold)
-                Spacer()
-                Text(lang.text("Output today", "今日输出"))
-                Text("tok/s").frame(width: 54, alignment: .trailing)
-            }.foregroundStyle(.secondary)
-            if monitor.sources.isEmpty {
-                Text(lang.text("Enable Codex or Claude in Settings.", "请在设置中启用 Codex 或 Claude。"))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            ForEach(monitor.sources, id: \.self) { source in
-                let value = monitor.data["sources"][source]
-                let tint = MeterPalette.source(source)
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        Circle().fill(tint).frame(width: 8, height: 8)
-                        Text(MeterPalette.name(source)).fontWeight(.semibold)
-                        Spacer()
-                        if monitor.options.showCost, (value["requests"].number ?? 0) > 0 {
-                            CostButton(monitor: monitor, source: source)
-                        }
-                        Text(value["output"].number.map(MeterFormat.tokens) ?? "—")
-                            .foregroundStyle(.secondary)
-                        Text(value["speed"].number.map(MeterPalette.speed) ?? "—")
-                            .fontWeight(.semibold).frame(width: 54, alignment: .trailing)
-                    }
-                    if source == "codex" {
-                        let report = model.reportState(.online).data ?? .null
-                        let windows = LimitWindows(report["endpoints"]["rate_limit_status"]["data"]["rate_limit"])
-                        let date = LimitFormatting.retrievedAt(report)
-                        limit(windows.primary, weekly: false, date: date, tint: tint)
-                        limit(windows.weekly, weekly: true, date: date, tint: tint)
-                    } else if source == "claude" {
-                        let rate = model.reportState(.claude).data?["rate_limits"] ?? .null
-                        let info = ClaudeLimitDetails(rate: rate, now: Date.now)
-                        limit(rate["five_hour"], weekly: false, date: info.capturedAt, tint: tint, stale: info.stale == true)
-                        limit(rate["seven_day"], weekly: true, date: info.capturedAt, tint: tint, stale: info.stale == true)
-                    }
-                }
-            }
-        }.monospacedDigit()
-    }
-
-    @ViewBuilder private func limit(_ window: JSONValue, weekly: Bool, date: Date?, tint: Color,
-                                    stale: Bool = false) -> some View {
-        if let used = window["used_percent"].number ?? window["used_percentage"].number {
-            let remaining = max(0, min(100, 100 - used))
-            let reset = LimitFormatting.resetAt(window, collectedAt: date)
-            let duration = weekly ? LimitFormatting.sevenDays : LimitFormatting.fiveHours
-            let marker = LimitFormatting.timeLeftFraction(resetAt: reset, now: .now, windowSeconds: duration)
-            HStack(spacing: 9) {
-                Text(weekly ? "7d" : "5h").frame(width: 19, alignment: .leading)
-                ProgressView(value: remaining, total: 100)
-                    .progressViewStyle(DashboardProgressStyle(color: tint, height: 5, markerFraction: marker))
-                    .frame(height: 9)
-                Text(String(format: "%.0f%%", remaining) + lang.text(" left", " 剩余"))
-                    .foregroundStyle(.primary)
-                if stale { Image(systemName: "clock.badge.exclamationmark").help(lang.text("Stale snapshot", "快照已过期")) }
-                if let reset {
-                    let weekday = LimitFormatting.resetWeekday(reset, language: lang)
-                    Text(weekday)
-                        .fixedSize().frame(minWidth: 26, alignment: .trailing)
-                        .accessibilityLabel(lang.text("Resets \(weekday)", "\(weekday)重置"))
-                }
-            }
-            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            .padding(.leading, 16)
-        }
-    }
-}
-
 struct ActivityAgents: View {
     let monitor: LocalMonitor
-    @State private var inspector = AgentInspector()
+    let inspector: MenuInspector
 
     var body: some View {
         let l = monitor.model.language
@@ -157,7 +85,7 @@ struct ActivityAgents: View {
             }
         }.monospacedDigit()
         .onChange(of: monitor.panelVisible) { if !monitor.panelVisible { inspector.close() } }
-        .onDisappear { inspector.close() }
+        .onDisappear { if inspector.selected?.hasPrefix("quota-") != true { inspector.close() } }
     }
 }
 

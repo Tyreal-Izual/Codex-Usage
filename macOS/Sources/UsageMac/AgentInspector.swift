@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// Keeps the status menu key while the inspector floats beside its Agent row.
+/// Keeps the status menu key while the inspector floats beside a quota or agent row.
 /// The delay lets a pointer cross the small space between the two windows.
 @MainActor @Observable
-final class AgentInspector {
+final class MenuInspector {
     private(set) var selected: String?
     private(set) var pinned = false
     @ObservationIgnored private var panel: NSPanel?
@@ -14,16 +14,19 @@ final class AgentInspector {
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var hovering: String?
 
+    @ObservationIgnored private var hoveredAnchor: ObjectIdentifier?
+
     func hover(_ entered: Bool, id: String, at view: NSView?, monitor: LocalMonitor) {
         guard !pinned else { return }
         if !entered {
-            if hovering == id { hovering = nil; leave() }
+            if hovering == id && hoveredAnchor == view.map(ObjectIdentifier.init) { hovering = nil; leave() }
             return
         }
         hovering = id
+        hoveredAnchor = view.map(ObjectIdentifier.init)
         pending?.cancel()
         pending = Task { [weak self, weak view] in
-            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(id.hasPrefix("quota-") ? 520 : 180)) } catch { return }
             self?.show(id, at: view, monitor: monitor, pinned: false)
         }
     }
@@ -55,14 +58,15 @@ final class AgentInspector {
         }
         panel = nil
         hovering = nil
+        hoveredAnchor = nil
         selected = nil
         pinned = false
     }
 
-    static func frame(menu: CGRect, row: CGRect, screen: CGRect) -> CGRect {
+    static func frame(menu: CGRect, row: CGRect, screen: CGRect, height requested: CGFloat = 710) -> CGRect {
         let bounds = screen.insetBy(dx: 8, dy: 8)
         let width = min(324, bounds.width)
-        let height = min(710, bounds.height)
+        let height = min(requested, bounds.height)
         let right = menu.maxX + 12
         let left = menu.minX - width - 12
         let preferred = right + width <= bounds.maxX ? right : left
@@ -73,14 +77,27 @@ final class AgentInspector {
 
     private func show(_ id: String, at view: NSView?, monitor: LocalMonitor, pinned: Bool) {
         guard let view, let menu = view.window, menu.isVisible, let screen = menu.screen,
-              monitor.data["agents"].items.contains(where: { $0["id"].text == id }) else { return }
-        if selected == id { self.pinned = pinned; return }
+              monitor.panelVisible, !view.visibleRect.isEmpty else { return }
+        let quotaID = String(id.dropFirst("quota-".count))
+        let quota = id.hasPrefix("quota-")
+        if quota {
+            guard monitor.quotaWindows.contains(where: { $0.id == quotaID }) else { return }
+        } else {
+            guard monitor.data["agents"].items.contains(where: { $0["id"].text == id }) else { return }
+        }
+        if selected == id {
+            self.pinned = pinned
+            hovering = id
+            hoveredAnchor = ObjectIdentifier(view)
+            return
+        }
         close()
         selected = id
         self.pinned = pinned
         hovering = id
+        hoveredAnchor = ObjectIdentifier(view)
         let row = menu.convertToScreen(view.convert(view.bounds, to: nil))
-        let bounds = Self.frame(menu: menu.frame, row: row, screen: screen.visibleFrame)
+        let bounds = Self.frame(menu: menu.frame, row: row, screen: screen.visibleFrame, height: quota ? 286 : 710)
         let window = NSPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -89,8 +106,28 @@ final class AgentInspector {
         window.hasShadow = true
         window.level = menu.level
         window.collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary]
-        let card = PerformanceCard(monitor: monitor, agentID: id) { [weak self] in self?.close() }
-            .frame(width: bounds.width, height: bounds.height)
+        let card = Group {
+            if quota {
+                QuotaCard(monitor: monitor, windowID: quotaID, close: { [weak self] in self?.close() })
+                    .frame(width: bounds.width)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self, weak window, weak view] height in
+                        guard let self, let window, self.panel === window, let view,
+                              let parent = view.window, let display = parent.screen else { return }
+                        let target = Self.frame(menu: parent.frame, row: parent.convertToScreen(view.convert(view.bounds, to: nil)),
+                                                screen: display.visibleFrame, height: ceil(height))
+                        guard self.frame != target else { return }
+                        self.frame = target
+                        window.setFrame(target, display: true)
+                        if window.isVisible, self.reveal.progress < 1 {
+                            self.reveal.move(window, to: target, offset: self.offset, showing: true)
+                        }
+                    }
+            } else {
+                PerformanceCard(monitor: monitor, agentID: id) { [weak self] in self?.close() }
+                    .frame(width: bounds.width, height: bounds.height)
+            }
+        }
             .onHover { [weak self] entered in
                 guard let self, !self.pinned else { return }
                 if entered { self.pending?.cancel() } else { self.leave() }
@@ -98,22 +135,33 @@ final class AgentInspector {
         let content = NSHostingView(rootView: card)
         content.sizingOptions = []
         window.contentView = content
+        var initial = bounds
+        if quota {
+            let height = ceil(content.fittingSize.height)
+            if height > 0 {
+                initial = Self.frame(menu: menu.frame, row: row, screen: screen.visibleFrame, height: height)
+                window.setFrame(initial, display: false)
+            }
+        }
         panel = window
         window.alphaValue = 0
         menu.addChildWindow(window, ordered: .above)
-        frame = bounds
+        frame = initial
         offset = CGVector(dx: bounds.midX < menu.frame.midX ? 10 : -10, dy: 0)
-        reveal.move(window, to: frame, offset: offset, showing: true)
+        reveal.move(window, to: frame, offset: offset, showing: true) { [weak self, weak window] in
+            guard let self, let window, self.panel === window else { return }
+            window.setFrame(self.frame, display: true)
+        }
     }
 }
 
-private struct RowAnchor: NSViewRepresentable {
+struct RowAnchor: NSViewRepresentable {
     let view: AnchorView
     func makeNSView(context: Context) -> AnchorView { view }
     func updateNSView(_ nsView: AnchorView, context: Context) {}
 }
 
-private final class AnchorView: NSView {
+final class AnchorView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
@@ -178,7 +226,7 @@ struct AgentModeBadge: View {
 
 struct AgentActivityRow: View {
     let monitor: LocalMonitor
-    let inspector: AgentInspector
+    let inspector: MenuInspector
     let row: JSONValue
     @State private var anchor = AnchorView()
     private var l: Language { monitor.model.language }
@@ -200,6 +248,7 @@ struct AgentActivityRow: View {
         let isChild = row["child"].flag == true
         let source = row["source"].text
         let project = row["project"].text
+        let device = row["host"].text.split(separator: "@").last.map(String.init) ?? ""
         let active = inspector.selected == id
         Button {
             inspector.toggle(id, at: anchor, monitor: monitor)
@@ -210,11 +259,11 @@ struct AgentActivityRow: View {
                 }
                 AgentStatusIndicator(source: source, phase: phase, isChild: isChild, effects: monitor.options.effects)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(monitor.options.showProjects && !project.isEmpty ? project : MeterPalette.name(source))
+                    Text(device.isEmpty ? (monitor.options.showProjects && !project.isEmpty ? project : MeterPalette.name(source)) : device)
                         .fontWeight(.semibold)
                     let status = phase == "generating" ? l.text("Generating", "生成中")
                         : phase == "tools" ? l.text("Tools", "工具") : l.text("Idle", "空闲")
-                    Text([status, row["model"].text].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text([status, device.isEmpty ? "" : MeterPalette.name(source), row["model"].text].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption2).foregroundStyle(.secondary)
                 }.lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)

@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -104,7 +105,46 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         assert reply["result"]["sources"]["codex"]["output"] == 42
         assert "traffic" not in reply["result"]
         assert len(reply["result"]["estimatedHistory"]) == 300
+        assert "mock" not in reply["result"]
+        assert "board" not in reply["result"]
+        # API previews may request every device, but the normal meter retains
+        # its own scope. No public endpoint or active SSH host in this test.
+        audit = json.loads(run("--sources", "codex", payload=(
+            '{"id":1,"action":"report","report":"mac-live","codex":true,"compact":true,'
+            '"live_local":false,"mock_run":"fixture-only"}\n'
+        )))["result"]
+        assert audit["speed"] == 0 and audit["sources"]["codex"]["output"] == 0
+        assert audit["mock"]["connected"] == 1 and "frame" not in audit["mock"]
+        assert "live-test" not in json.dumps(audit["mock"])
         assert reply["result"]["agents"][0]["performance"]["samples"] == 0
+        # Run the bundled live worker over the fixture SSH pipe. Disable local
+        # reads so a missing remote resource cannot be masked by local data.
+        with subprocess.Popen([str(helper), "--sources", "codex"], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True, env=env) as bridge:
+            def exchange(**request):
+                bridge.stdin.write(json.dumps(dict(id=1, **request)) + "\n")
+                bridge.stdin.flush()
+                return json.loads(bridge.stdout.readline())["result"]
+
+            exchange(action="configure", sources=["codex"], ssh_hosts=["fixture"])
+            for expected in (42, 50):
+                deadline = time.monotonic() + 12
+                while True:
+                    current = exchange(action="report", report="mac-live", live_local=False,
+                                       live_hosts=["fixture"], codex=True, compact=True)
+                    if current["sources"]["codex"]["output"] == expected:
+                        break
+                    assert time.monotonic() < deadline, current["devices"]
+                    time.sleep(0.1)
+                assert current["devices"]["fixture"]["state"] == "online"
+                if expected == 42:
+                    with live.open("a") as stream:
+                        stream.write(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(),
+                                                 "type": "token_usage_record",
+                                                 "payload": {"response_id": "append", "usage": {"output_tokens": 8}}}) + "\n")
+            exchange(action="configure", sources=["codex"], ssh_hosts=[])
+            bridge.stdin.close()
+            assert bridge.wait(timeout=10) == 0
         claude_projects = claude / "projects/fixture"
         claude_projects.mkdir(parents=True)
         (claude_projects / "history.jsonl").write_text(json.dumps({
@@ -169,6 +209,12 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
             '{"id":1,"action":"report","report":"mac-live","codex":true,"claude":true,"compact":true}\n'
         )))["result"]
         assert result["generating"] == 3 and result["speed"] == 60
+        cockpit = json.loads(run("--sources", "codex,claude", payload=(
+            '{"id":1,"action":"report","report":"mac-live","codex":true,"claude":true,'
+            '"compact":true,"board":"claude"}\n'
+        )))["result"]
+        assert cockpit["board"]["speed"] == 30 and cockpit["speed"] == 60
+        assert len(cockpit["board"]["agents"]) == 2 and "mock" not in cockpit
         assert [result["sources"][s]["speed"] for s in ("codex", "claude", "desktop")] == [30, 20, 10]
         panel = json.loads(run("--sources", "codex", payload=(
             '{"id":1,"action":"report","report":"mac-live","codex":true}\n'
@@ -182,6 +228,33 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         assert rate["fast"]["prices"]["output"] > rate["prices"]["output"]
         cost = panel["sources"]["codex"]["modes"]["ultrafast"]
         assert cost["requests"] == 1 and cost["cost"] == 90 * rate["ultrafast"]["prices"]["output"] / 1e6
+        quota = json.loads(run("--sources", "codex", payload=json.dumps({
+            "id": 1, "action": "report", "report": "mac-quota",
+            "windows": [{"source": "codex", "seconds": 18000, "reset": now.timestamp() + 3600,
+                         "at": now.timestamp(), "used": 25, "plan": "fixture"}],
+        }) + "\n"))["result"]["codex-18000"]
+        assert quota["requests"] == 1 and quota["cost"] == cost["cost"]
+        assert abs(quota["cap"] - 4 * cost["cost"]) < 1e-9
+        # History stays outside the dashboard report registry and only returns daily aggregates.
+        first = (datetime.now() - timedelta(days=60)).date().isoformat()
+        history = json.loads(run("--sources", "codex,claude", payload=json.dumps({
+            "id": 1, "action": "report", "report": "mac-history", "first": first,
+        }) + "\n"))["result"]
+        assert {row["source"] for row in history["rows"]} == {"codex", "claude", "desktop"}
+        assert sum(row["output"] for row in history["rows"]) == 180
+        assert all("project" not in row and "id" not in row for row in history["rows"])
+        # The fixture points SSH at a mirror of this Mac. Combined output
+        # should match the local result exactly, even with copied archives.
+        for scope in ("all", "ssh:fixture"):
+            payload = json.dumps(dict(id=1, action="configure", sources=["codex","claude"],
+                                      ssh_hosts=["fixture"])) + "\n"
+            payload += json.dumps(dict(id=2, action="report", report="mac-history", first=first,
+                                       scope=scope, force=True)) + "\n"
+            replies = {row["id"]: row for row in map(json.loads, run(
+                "--sources", "codex,claude", payload=payload, timeout=25).splitlines())}
+            scoped = replies[2]["result"]
+            assert scoped["devices"]["fixture"]["state"] == "online"
+            assert scoped["rows"] == history["rows"]
     print("Bundle checks passed: CA trust, private pipes, SQLite, SSH usage, capture, refresher entry point and CLI export."
           + (" Public HTTPS probes passed." if https else ""))
 

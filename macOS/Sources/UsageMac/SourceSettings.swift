@@ -29,10 +29,10 @@ struct SourceSettings: View {
                               "从 codexradar.com 读取公开性能数据，每 4 小时同步。"))
             }
             Section(l.text("Data boundaries", "数据范围")) {
-                Text(l.text("Paths above show the defaults. Environment variables can override them. Switching off a source preserves its files. The live panel only uses this Mac. Configure SSH reports in Connections.",
-                            "上方为默认路径，可由对应环境变量覆盖。关闭来源会保留原文件。实时统计只覆盖此 Mac，主窗口的 SSH 主机可在「连接」中管理。"))
-                Text(l.text("Public checks send no account or chat data. Usage does not publish your live activity. A configured Claude refresh can run the Claude CLI.",
-                            "公开服务查询不发送账户或对话数据。Usage 不上传实时测速数据。已配置的 Claude 额度刷新可能运行 Claude CLI。"))
+                Text(l.text("Paths above show the defaults. Environment variables can override them. Switching off a source preserves its files. Choose live devices and the history scope independently in Connections.",
+                            "上方为默认路径，可由对应环境变量覆盖。关闭来源会保留原文件。在「连接」中分别设置实时设备和历史用量范围。"))
+                Text(l.text("Public checks send no account or chat data. Public speed sharing is a separate opt-in under API and resets on launch. A configured Claude refresh can run the Claude CLI.",
+                            "公开服务查询不发送账户或对话数据。公开测速需在 API 中单独开启，每次启动默认关闭。已配置的 Claude 额度刷新可能运行 Claude CLI。"))
             }.font(.callout).foregroundStyle(.secondary)
         }.settingsForm()
     }

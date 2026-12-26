@@ -2,7 +2,22 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
-These captures use simulated data from the v0.2.x Mac UI. The settings window automatically fits the active pane. Capture times, account limits, network rates and prices are examples. Select a language to open the full image.
+## v0.3.0
+
+All captures use demo data. The cockpit follows the devices selected for live readings. Usage history opens on all configured devices and has its own picker.
+
+截图全部使用模拟数据。坐舱跟随实时设备选择，用量历史默认汇总全部已配置设备，可单独切换。
+
+![Neon cockpit with five agents / 霓虹坐舱与五个示例任务](../img/macos/neon-cockpit.jpg)
+
+| View / 界面 | English | 中文 |
+| --- | --- | --- |
+| Floating windows / 悬浮窗 | [Neon cockpit](../img/macos/cockpit-en.png) | [霓虹坐舱](../img/macos/cockpit-zh.png) |
+| Usage history / 用量历史 | [Cost across devices](../img/macos/history-en.jpg) | [全部设备每日输出](../img/macos/history-zh.jpg) |
+
+## v0.2.x
+
+Previous screens show the original dashboard, menu and settings. The current toolbar includes API and groups both floating displays in one pane.
 
 以下是 v0.2.x Mac 界面的模拟数据截图。设置窗口会按当前标签页内容调整高度。点击语言可查看完整图片。账户额度、速率和金额仅作示例。
 
@@ -21,9 +36,9 @@ These captures use simulated data from the v0.2.x Mac UI. The settings window au
 
 ![Idle, all 13 speed tiers and two day-mode examples / 待机、13 种动态造型和两款日间车身](../img/macos/vehicles.png)
 
-In v0.2.1, choose **Settings → Effects → Vehicle** and press **Preview effects**. The last two dials show the car and sports car in daylight. To explore without using an account, quit Usage first and launch the installed app with `open /Applications/Usage.app --args --demo`.
+Choose **Settings → Effects → Vehicle** and press **Preview effects**. The last two dials show the car and sports car in daylight. To explore without using an account, quit Usage first and launch the installed app with `open /Applications/Usage.app --args --demo`.
 
-在 v0.2.1 的「设置 → 特效 → 预览载具」中选择造型，点击「预览特效」即可观看动作。图中最后两格为汽车和跑车的日间样式。若要以模拟数据浏览整个应用，请先完全退出 Usage，再运行上方命令。
+在「设置 → 特效 → 预览载具」中选择造型，点击「预览特效」即可观看动作。图中最后两格为汽车和跑车的日间样式。若要以模拟数据浏览整个应用，请先完全退出 Usage，再运行上方命令。
 
 ## Historical screenshots
 

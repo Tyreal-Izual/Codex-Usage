@@ -1,0 +1,355 @@
+import SwiftUI
+
+/// The floating panel and the Settings sample use the same renderer.
+struct NeonBoard: View {
+    let value: NeonReading
+    let options: NeonOptions
+    let language: Language
+    let scale: Double
+    let effects: OrbEffects
+    let light: Bool
+    var showCost = true
+    var paused = false
+    var allowExpansion: () -> Bool = { true }
+    static let margin: CGFloat = 18
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var trace = NeonTrace()
+    @State private var ranking = NeonRanking()
+    @State private var rows: [NeonAgent] = []
+    @State private var expanded: String?
+    @State private var burst = 0.0
+    @State private var leader = 0.0
+    @State private var record = 0.0
+    @State private var climbers = Set<String>()
+    @State private var punch = false
+    @State private var milestone = ""
+
+    private var l: Language { language }
+    private var size: NeonSize { options.size }
+    private var side: CGFloat { size.side }
+    private var small: Bool { size == .small }
+    private var motion: OrbEffects { reduceMotion || paused || contrast == .increased ? .off : effects }
+    private var heat: Double { MeterPalette.heat(value.speed, scale: scale) }
+    private var ink: NeonInk { NeonInk(light: light, contrast: contrast == .increased, heat: heat) }
+    private var glow: Bool { effects != .off && !light && !ink.contrast }
+    private var rowHeight: CGFloat { (side - size.padding*2 - heroHeight - 57) / CGFloat(size.rows) }
+    private var heroHeight: CGFloat { small ? 68 : size == .medium ? 80 : 90 }
+    private var width: CGFloat { side - 2*size.padding }
+
+    var body: some View {
+        ZStack {
+            NeonArtwork(ink: ink, effects: effects, active: value.active && motion != .off,
+                        burst: burst, leader: leader, record: record, margin: Self.margin)
+            VStack(alignment: .leading, spacing: 0) {
+                hero.frame(height: heroHeight)
+                speedBar.frame(height: 7).padding(.top, 6)
+                headings.frame(height: 21)
+                rankingList.frame(height: rowHeight * CGFloat(size.rows), alignment: .top)
+                footer.frame(height: 23, alignment: .bottom)
+            }
+            .foregroundStyle(ink.primary)
+            .lineLimit(1).monospacedDigit()
+            .frame(width: width, height: side - size.padding*2)
+        }
+        .frame(width: side + 2*Self.margin, height: side + 2*Self.margin)
+        .environment(\.colorScheme, light ? .light : .dark)
+        .onChange(of: value, initial: true) { old, next in update(old, next) }
+        .onChange(of: motion) {
+            if !motion.hasLightning { clearHighlights() }
+        }
+        .task(id: expanded) {
+            guard expanded != nil else { return }
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            expanded = nil
+        }
+        .task(id: burst) {
+            guard burst > 0 else { return }
+            do { try await Task.sleep(for: .milliseconds(130)) } catch { return }
+            withAnimation(.easeOut(duration: 0.25)) { punch = false }
+        }
+        .task(id: max(leader,record)) {
+            guard !milestone.isEmpty else { return }
+            do { try await Task.sleep(for: .milliseconds(1800)) } catch { return }
+            withAnimation(.easeOut(duration: 0.3)) { milestone = "" }
+        }
+    }
+
+    private func clearHighlights() {
+        climbers = []
+        punch = false
+        milestone = ""
+        burst = 0
+        leader = 0
+        record = 0
+    }
+
+    private func update(_ old: NeonReading, _ next: NeonReading) {
+        trace.append(next)
+        var nextRanking = ranking
+        let sorted = nextRanking.update(next.rows)
+        ranking = nextRanking
+        let now = Date.timeIntervalSinceReferenceDate
+        let moving = motion != .off
+        let rearranged = rows.map(\.id) != sorted.map(\.id)
+        let animate = moving && !rows.isEmpty && old.available && next.available
+        let transition: Animation = rearranged ? .spring(response: 0.47, dampingFraction: 0.86) : .easeOut(duration: 0.25)
+        withAnimation(animate ? transition : nil) {
+            rows = sorted
+            if let expanded, !sorted.contains(where: { $0.id == expanded }) { self.expanded = nil }
+        }
+        guard moving, old.available, next.active, old.tick != next.tick else { clearHighlights(); return }
+        climbers = nextRanking.passed
+        if motion.hasLightning && now - burst > 0.55 && next.speed > old.speed * 1.08 + 20 {
+            burst = now
+            withAnimation(.easeOut(duration: 0.1)) { punch = true }
+        }
+        if motion.hasLightning && nextRanking.newLeader {
+            leader = now
+            milestone = l.text("New leader", "领跑易主")
+        } else if motion.hasLightning && next.peak > old.peak && old.peak > 0 && now - max(record, leader) > 2 {
+            record = now
+            milestone = l.text("New peak", "新峰值")
+        }
+    }
+
+    private var contextLabel: String {
+        let tools = value.tools == 1 ? "1 tool" : "\(value.tools) tools"
+        return l.text("· \(value.generating) gen · \(tools)", "· 生成中 \(value.generating) · 工具 \(value.tools)")
+    }
+
+    private var hero: some View {
+        let number = value.available ? MeterPalette.speed(value.speed) : "—"
+        let font = NSFont.monospacedDigitSystemFont(ofSize: size.digits, weight: .bold)
+        let measured = ceil((number as NSString).size(withAttributes: [.font: font]).width) + 2
+        let hasGauge = options.performance || options.thinking || (options.cost && showCost)
+        let room = width - (hasGauge ? gaugeWidth + 7 : 0) - (small ? 42 : 47)
+        return HStack(spacing: 7) {
+            VStack(alignment: .leading,spacing: small ? 5 : 8) {
+                HStack(alignment: .bottom,spacing: 6) {
+                    RollingLabel(text:number, value:value.speed, size:size.digits, weight:.bold, color:ink.primary,
+                                 animated:motion != .off, align:.leading)
+                        .frame(width: min(room, measured))
+                        .shadow(color:glow ? ink.accent.opacity(0.85) : .clear, radius:4)
+                        .shadow(color:glow ? ink.accent.opacity(0.55) : .clear, radius:6 + heat*8)
+                        .shadow(color:glow && heat > 0.85 ? .pink.opacity(0.85) : .clear, radius:0.4,x:1.8)
+                        .shadow(color:glow && heat > 0.85 ? .cyan.opacity(0.8) : .clear, radius:0.4,x:-1.8)
+                        .scaleEffect(punch && motion.hasLightning ? 1.045 : 1, anchor:.center)
+                        .animation(motion != .off ? .easeOut(duration:0.22) : nil, value:measured)
+                    Text("tok/s").font(.system(size: small ? 10 : 11, weight:.bold,design:.monospaced))
+                        .tracking(0.7).foregroundStyle(ink.accent).padding(.bottom,3)
+                }
+                HStack(spacing: small ? 4 : 7) {
+                    let title = SpeedScale.tier(value.speed,scale:scale).name(l)
+                    Text(!value.available ? l.text("Waiting","等待数据") : milestone.isEmpty ? title : milestone)
+                        .font(.system(size:small ? 11 : 12,weight:.bold))
+                        .foregroundStyle(milestone.isEmpty ? ink.accent : ink.gold)
+                        .contentTransition(.opacity)
+                        .animation(motion == .off ? nil : .easeInOut(duration: 0.2), value: milestone.isEmpty ? title : milestone)
+                    Text(contextLabel)
+                        .font(.system(size:small ? 9 : 10,weight:.semibold))
+                        .foregroundStyle(ink.secondary)
+                }.minimumScaleFactor(0.74)
+            }
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel("\(number) tok/s · \(value.generating) " + l.text("generating", "生成中"))
+            Spacer(minLength: 0)
+            if hasGauge { gauge }
+        }
+    }
+
+    private var gaugeWidth: CGFloat { small ? 83 : size == .medium ? 99 : 112 }
+
+    private var gauge: some View {
+        VStack(alignment: .center, spacing: small ? 2 : 3) {
+            if options.performance {
+                let score = value.score
+                let digits = score.map { Int($0.rounded()).formatted(.number.locale(Locale(identifier:"en_US"))) } ?? "—"
+                Text(l.text("PERF", "性能")).font(.system(size:8,weight:.bold)).tracking(1.6).foregroundStyle(ink.secondary)
+                Text(digits).foregroundStyle(ink.score)
+                        .contentTransition(.numericText(value:score ?? 0))
+                        .shadow(color:glow ? ink.score.opacity(0.7) : .clear,radius:5)
+                .font(.system(size:small ? 20 : size == .medium ? 23 : 26, weight:.bold, design:.monospaced))
+                .minimumScaleFactor(0.72)
+                HStack(spacing:2) {
+                    let lit = Int((PerformanceScale.fraction(score ?? 0)*12).rounded())
+                    ForEach(0..<12,id:\.self) { i in
+                        RoundedRectangle(cornerRadius:1).fill(i<lit ? ink.score : ink.track)
+                    }
+                }.frame(width:small ? 59 : 74,height:3).padding(.bottom,1)
+            }
+            if options.thinking {
+                subline(l.text("Think", "思考"), value.available ? MeterPalette.speed(value.thinking) : "—","tok/s")
+            }
+            if options.cost && showCost {
+                subline(l.text("Cost", "费用"), value.spend.map { $0 == 0 ? "$0" : $0 < 0.001 ? "<$0.001" : String(format:"$%.3f", $0) } ?? "—", "/s")
+            }
+        }
+        .frame(width:gaugeWidth)
+        .animation(motion != .off ? .easeOut(duration:0.24) : nil,value:value.score)
+        .help(l.text("Highest agent score · measured reasoning and API equivalent over the last 3 s.",
+                     "最高 Agent 性能分 · 近 3 秒已计时的思考速度与 API 等值费用。"))
+    }
+
+    private func subline(_ label: String, _ n: String, _ unit: String) -> some View {
+        HStack(alignment:.firstTextBaseline,spacing:2) {
+            Text(label).foregroundStyle(ink.secondary)
+            Spacer(minLength:1)
+            Text(n).font(.system(size:small ? 9 : 10.5,weight:.bold,design:.monospaced))
+            Text(unit).foregroundStyle(ink.secondary)
+        }
+        .font(.system(size:small ? 7.5 : 8.5,weight:.semibold)).minimumScaleFactor(0.7)
+    }
+
+    private var speedBar: some View {
+        NeonStrip(level: heat, peak: MeterPalette.heat(value.peak, scale: scale), ink: ink)
+            .shadow(color: glow ? ink.accent.opacity(0.52) : .clear, radius: 4)
+            .animation(motion == .off ? nil : .easeOut(duration: 0.42), value: heat)
+            .accessibilityHidden(true)
+    }
+
+    private var headings: some View {
+        HStack(spacing:6) {
+            Text("#").frame(width:17)
+            Text("AGENT").tracking(1)
+            Spacer()
+            if options.performance { Text(l.text("PERF", "性能")).frame(width:38,alignment:.trailing) }
+            Text("tok/s").frame(width:45,alignment:.trailing)
+        }.padding(.horizontal,5).font(.system(size:9,weight:.semibold,design:.monospaced)).foregroundStyle(ink.dim)
+    }
+
+    private var rankingList: some View {
+        let list = NeonList(rows: rows, expanded: expanded, capacity: size.rows)
+        return VStack(spacing: 0) {
+            if rows.isEmpty {
+                VStack(spacing:6) {
+                    Image(systemName:"waveform").font(.system(size:17, weight:.light))
+                    Text(value.available ? l.text("Waiting for agent activity", "等待 Agent 开始工作") : l.text("No live data", "暂无实时数据"))
+                        .font(.callout)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity).foregroundStyle(ink.secondary)
+            } else {
+                ForEach(list.visible) { row in
+                    let rank = (rows.firstIndex { $0.id == row.id } ?? 0) + 1
+                    rowView(row,rank)
+                        .onTapGesture {
+                            guard allowExpansion(), !row.children.isEmpty else { return }
+                            withAnimation(motion != .off ? .easeOut(duration:0.22) : nil) {
+                                expanded = expanded == row.id ? nil : row.id
+                            }
+                        }
+                    if row.id == expanded {
+                        ForEach(list.children) { child in rowView(child,nil) }
+                    }
+                }
+                if !list.omitted.isEmpty {
+                    let more = list.omitted
+                    HStack {
+                        Text(l.text("+\(more.count) more", "另有 \(more.count) 组"))
+                        Spacer()
+                        Text(MeterPalette.speed(more.reduce(0) { $0+$1.speed }))
+                    }.font(.caption).foregroundStyle(ink.secondary).padding(.horizontal,5).frame(height:rowHeight)
+                }
+                let free = countFreeRows(list)
+                if free >= 2 && trace.points.count > 1 {
+                    trend.padding(.vertical, 6).frame(height: CGFloat(free) * rowHeight)
+                } else {
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+
+    private func countFreeRows(_ list: NeonList) -> Int {
+        size.rows - list.visible.count - list.children.count - (list.omitted.isEmpty ? 0 : 1)
+    }
+
+    private var trend: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(l.text("Live", "实时"))
+                Spacer()
+                Text("30 s · tok/s")
+            }.font(.system(size: 9, weight: .medium, design: .monospaced)).foregroundStyle(ink.secondary)
+            Canvas { c, size in
+                let samples = trace.points
+                guard let last = samples.last else { return }
+                let maxRate = max(10, samples.map(\.y).max() ?? 0)
+                let h = max(1, size.height - 6)
+                func position(_ point: CGPoint) -> CGPoint {
+                    CGPoint(x: 3 + (1 - (last.x - point.x) / NeonTrace.seconds) * (size.width - 6),
+                            y: 3 + h * (1 - point.y / maxRate))
+                }
+                var path = Path()
+                path.addLines(samples.map(position))
+                let tip = position(last)
+                var area = path
+                area.addLine(to: CGPoint(x: tip.x, y: size.height))
+                if let first = samples.first {
+                    area.addLine(to: CGPoint(x: position(first).x, y: size.height))
+                }
+                area.closeSubpath()
+                let colors = Gradient(colors: [ink.accent.opacity(0.23), ink.accent.opacity(0)])
+                c.fill(area, with: .linearGradient(colors, startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+                c.stroke(path, with: .color(ink.accent), style: StrokeStyle(lineWidth: 1.3, lineJoin: .round))
+                c.fill(Path(ellipseIn: CGRect(x: tip.x - 2.5, y: tip.y - 2.5, width: 5, height: 5)), with: .color(ink.accent))
+            }
+        }.padding(.horizontal, 5).accessibilityHidden(true)
+    }
+
+    private func rowView(_ row: NeonAgent, _ rank: Int?) -> some View {
+        NeonRow(row: row, rank: rank, share: value.speed > 0 ? min(1,row.speed/value.speed) : 0,
+                ink: ink, effects: motion, showPerformance: options.performance, compact: small,
+                leader: rank == 1 && row.speed > 0, expanded: expanded == row.id, passing: climbers.contains(row.id), language:l)
+            .frame(height:rowHeight)
+            .transition(motion == .off ? .identity : .opacity.combined(with:.offset(y:8)))
+    }
+
+    private var footer: some View {
+        HStack(spacing: 4) {
+            Text(l.text("Today","今日")).foregroundStyle(ink.secondary)
+            Text(value.available ? MeterFormat.tokens(value.output) : "—").fontWeight(.bold)
+            if showCost, options.cost, let amount = value.cost {
+                Spacer(minLength:2)
+                Text((value.partial ? "≥" : "") + "$" + QuotaMoney.compact(amount))
+            }
+            Spacer(minLength:2)
+            Text(l.text("Peak","峰值")).foregroundStyle(ink.secondary)
+            Text(value.peak > 0 ? MeterPalette.speed(value.peak) : "—").fontWeight(.bold).foregroundStyle(ink.gold)
+            Text("tok/s").foregroundStyle(ink.secondary)
+        }
+        .overlay(alignment: .top) { Rectangle().fill(ink.track).frame(height: 0.7).offset(y: -6) }
+        .font(.system(size:small ? 9 : 10.5,weight:.medium, design:.monospaced)).minimumScaleFactor(0.76)
+    }
+}
+
+/// Interpolate a single level instead of fading 24 independent lights.
+private struct NeonStrip: View, Animatable {
+    var level: Double
+    let peak: Double
+    let ink: NeonInk
+
+    var animatableData: Double {
+        get { level }
+        set { level = newValue }
+    }
+
+    var body: some View {
+        Canvas { c, size in
+            let step = (size.width + 2) / 24
+            let stop = min(23, max(0, Int(ceil(peak * 24)) - 1))
+            for i in 0..<24 {
+                let rect = CGRect(x: CGFloat(i) * step, y: 0, width: step - 2, height: size.height)
+                let segment = Path(roundedRect: rect, cornerRadius: 1.5)
+                c.fill(segment, with: .color(ink.track))
+                let fraction = min(1, max(0, level * 24 - Double(i)))
+                if fraction > 0 {
+                    c.fill(segment, with: .color(ink.ramp(Double(i) / 23).opacity(fraction)))
+                }
+                if peak > 0 && i == stop {
+                    let marker = fraction > 0 ? rect.insetBy(dx: (rect.width - 2.5) / 2, dy: 0) : rect
+                    c.fill(Path(roundedRect: marker, cornerRadius: 1.25), with: .color(ink.gold))
+                }
+            }
+        }
+    }
+}

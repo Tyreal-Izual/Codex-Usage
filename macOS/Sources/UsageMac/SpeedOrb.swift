@@ -374,7 +374,9 @@ final class OrbController: NSObject {
                       y: fit(origin.y, bounds.minY, bounds.maxY - size), width: size, height: size)
     }
 
-    private func displayID(_ screen: NSScreen) -> String {
+    var visibleFrame: CGRect? { panel?.frame }
+
+    static func displayID(_ screen: NSScreen) -> String {
         guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
             return screen.localizedName
         }
@@ -389,7 +391,7 @@ final class OrbController: NSObject {
         let frame = Self.placement(origin: panel.frame.origin, size: panel.frame.width,
                                    screen: screen.visibleFrame, snap: monitor.options.snap)
         let offset = CGPoint(x: frame.minX - screen.frame.minX, y: frame.minY - screen.frame.minY)
-        monitor.options.rememberPosition(offset, on: displayID(screen))
+        monitor.options.rememberPosition(offset, on: Self.displayID(screen))
     }
 
     @objc private func screenChanged(_ notification: Notification) { update() }
@@ -406,7 +408,7 @@ final class OrbController: NSObject {
         // Name-only positions came from older builds. Never guess between two
         // displays with the same name when no stable identifier is available.
         let ids = screens.map { screen -> String in
-            let id = displayID(screen)
+            let id = Self.displayID(screen)
             let name = screen.localizedName
             if options.positions[id] == nil, options.positions[name] != nil,
                screens.filter({ $0.localizedName == name }).count == 1 { return name }

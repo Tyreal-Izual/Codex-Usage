@@ -19,6 +19,20 @@ macOS/Resources/vehicles.json are from Agent Speed (unmodified, version 1).
 https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9bafeb/spec/assets/vehicles.json
 The local SwiftUI renderer adapts the motion design described in DESIGN section 4c.
 
+The local subscription estimates in quota_usage.py reference window observations and percentage rounding in section 10 of
+https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9bafeb/spec/QUOTAS.md
+
+The mock reporting formats, signing envelope and window calculations reference the
+Agent Speed v1 schema, NETWORK section 6 and METRICS section 11:
+https://github.com/zoefix/agent-speed/blob/main/spec/report-schema.json
+https://github.com/zoefix/agent-speed/blob/main/spec/NETWORK.md
+https://github.com/zoefix/agent-speed/blob/main/spec/METRICS.md
+
+The independent SwiftUI neon cockpit references the leaderboard interaction and visual design in:
+https://github.com/zoefix/agent-speed/blob/main/spec/DESIGN.md (section 2c)
+https://github.com/zoefix/agent-speed/blob/main/spec/prototypes/board/board-neon.html
+https://github.com/zoefix/agent-speed/blob/main/macos/Sources/AgentSpeed/Board/Styles/BoardNeonContent.swift
+
 MIT License
 
 Copyright (c) 2026 zoefix

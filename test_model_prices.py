@@ -36,6 +36,31 @@ class ModelPricesTests(unittest.TestCase):
         self.assertEqual(api_estimate("gpt-5.6-terra", 0, 0, 1000000, stamp=instant("2026-07-29")), 15)
         self.assertEqual(api_estimate("gpt-5.6-terra", 0, 0, 1000000, stamp=instant("2026-07-30")), 12)
 
+    def test_free_auto_review_requires_chatgpt_guardian_and_preserves_usage(self):
+        from activity_reader import Session
+        from local_activity import summarize
+
+        start = instant("2026-10-06")
+        meta = dict(thread_source="guardian_review", model_provider="openai", creator_account_id="fixture")
+
+        def read(stamp, model="codex-auto-review", **overrides):
+            session = Session(self.root / "review.jsonl", "codex", stamp - 10)
+            session.codex(dict(type="session_meta", payload={**meta, **overrides}), stamp - 2)
+            session.codex(dict(type="turn_context", payload=dict(model=model)), stamp - 1)
+            for tier in ("standard", "priority"):
+                session.codex(dict(type="token_usage_record", payload=dict(response_id=tier, service_tier=tier,
+                    usage=dict(input_tokens=100, cached_input_tokens=40, output_tokens=10))), stamp)
+            return summarize([session], stamp - 10)[0]["codex"]
+
+        row = read(start)
+        self.assertEqual((row["requests"], row["inputs"], row["output"]), (2, 200, 20))
+        self.assertEqual((row["unknown"], row["cost"]), (0, 0))
+        self.assertEqual(read(start - 1)["unknown"], 2)
+        self.assertEqual(read(start, creator_account_id=None)["unknown"], 2)
+        self.assertEqual(read(start, model_provider="custom")["unknown"], 2)
+        self.assertEqual(read(start, thread_source="user")["unknown"], 2)
+        self.assertGreater(read(start, model="gpt-6.1-sol")["cost"], 0)
+
     def test_daily_deadline_persists_and_manual_refresh_overrides_it(self):
         with patch("local_prices.download", return_value=self.next) as fetch, patch("local_prices.time.time") as clock:
             clock.return_value = 1800000000

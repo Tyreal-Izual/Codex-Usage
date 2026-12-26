@@ -76,7 +76,8 @@ struct PerformanceCard: View {
 
     private var header: some View {
         let name = MeterPalette.name(row["source"].text)
-        let project = monitor.options.showProjects ? row["project"].text : ""
+        let project = row["host"].text.split(separator: "@").last.map(String.init)
+            ?? (monitor.options.showProjects ? row["project"].text : "")
         return HStack(alignment: .top, spacing: 8) {
             Circle().fill(MeterPalette.source(row["source"].text)).frame(width: 8, height: 8).padding(.top, 5)
             VStack(alignment: .leading, spacing: 3) {
@@ -181,7 +182,7 @@ struct PerformanceCard: View {
             }
             let source = row["source"].text == "desktop" ? "claude" : row["source"].text
             let usage = monitor.processSample[source]
-            if monitor.options.agentNetworkEnabled, let down = usage["received"].number, let up = usage["sent"].number {
+            if row["host"].text.isEmpty, monitor.options.agentNetworkEnabled, let down = usage["received"].number, let up = usage["sent"].number {
                 Text(l.text("Source sampled", "来源采样流量") + "  ↓ \(MeterFormat.tokens(down))B  ↑ \(MeterFormat.tokens(up))B")
             }
             Text(l.text("1,000 is a reference, not an industry standard. The weighted score uses up to 20 timed responses. Missing metrics are excluded.",

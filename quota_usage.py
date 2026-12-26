@@ -1,0 +1,193 @@
+"""On-demand local subscription windows. These are API equivalents, never invoices.
+
+Observation windows and percentage resolution follow Agent Speed QUOTAS §10.
+The lightweight estimator here uses one proportional sample per reset period.
+"""
+from __future__ import annotations
+
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import datetime
+import math
+from statistics import median
+import time
+
+from activity_reader import Session, TranscriptReader, label, obj
+from local_activity import unique_responses
+from local_prices import api_estimate
+
+DAY = 86400
+WINDOWS = (5 * 3600, 7 * DAY)
+LOOKBACK = 14 * DAY
+
+
+def number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+@dataclass(frozen=True)
+class Observation:
+    reset: float
+    at: float
+    used: float
+    plan: str
+
+    @classmethod
+    def parse(cls, reset, at, used, plan, seconds):
+        if (all(number(v) for v in (reset, at, used, seconds)) and seconds in WINDOWS
+                and reset - seconds <= at < reset and 0 <= used <= 100):
+            return cls(reset, at, used, label(plan).lower())
+
+
+class QuotaSession(Session):
+    usage_only = True
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.observations = {}
+
+    def codex(self, row, stamp):
+        payload = obj(row.get("payload"))
+        if row.get("type") == "event_msg" and payload.get("type") == "token_count":
+            limits = obj(payload.get("rate_limits"))
+            if limits.get("limit_id") in (None, "codex") and stamp >= self.midnight:
+                for name in ("primary", "secondary"):
+                    item = obj(limits.get(name))
+                    minutes = item.get("window_minutes")
+                    if minutes not in (300, 10080):
+                        continue
+                    seconds = int(minutes * 60)
+                    point = Observation.parse(item.get("resets_at"), stamp, item.get("used_percent"),
+                                              limits.get("plan_type"), seconds)
+                    if point:
+                        key = seconds, point.plan, point.reset
+                        if key not in self.observations or point.at > self.observations[key].at:
+                            self.observations[key] = point
+        super().codex(row, stamp)
+
+
+@dataclass(frozen=True)
+class Spend:
+    requests: int
+    unknown: int
+    cost: float
+
+
+class Ledger:
+    def __init__(self, entries):
+        self.ends = []
+        self.cost = [0.]
+        self.unknown = [0]
+        for stamp, amount in sorted(entries, key=lambda pair: pair[0]):
+            self.ends.append(stamp)
+            self.cost.append(self.cost[-1] + (amount or 0))
+            self.unknown.append(self.unknown[-1] + (amount is None))
+
+    def between(self, start, through):
+        i, j = bisect_left(self.ends, start), bisect_right(self.ends, through)
+        return Spend(j-i, self.unknown[j]-self.unknown[i], self.cost[j]-self.cost[i])
+
+
+def estimate(ledger, point, seconds, observations, now, incomplete):
+    start = point.reset - seconds
+    if not start <= now < point.reset or point.at > now + 60:
+        return {}
+    spend = ledger.between(start, now)
+    result = dict(reset=point.reset, requests=spend.requests, cost=spend.cost,
+                  unknown=spend.unknown, incomplete=incomplete, periods=0)
+    # Align the numerator to the vendor's snapshot. Charges since then are
+    # visible in spend but must not inflate the inferred denominator.
+    candidates = [point]
+    for prior in observations:
+        if (point.plan and prior.plan == point.plan and start - 7 * DAY <= prior.reset <= start + 120
+                and prior.reset - seconds >= now - LOOKBACK and prior.at <= now):
+            candidates.append(prior)
+    estimates = []
+    resets = []
+    for sample in sorted(candidates, key=lambda p: -p.at):
+        if any(abs(sample.reset - reset) <= 120 for reset in resets):
+            continue
+        p = sample.used
+        resolution = 1 if p == int(p) else (0.1 if round(p, 1) == p else 0.01)
+        if p <= resolution or p >= 100:
+            continue
+        observed = ledger.between(sample.reset - seconds, min(now, sample.at))
+        if observed.cost <= 0 or observed.unknown * 5 > observed.requests:
+            continue
+        # Vendor percentages are rounded. This interval describes rounding
+        # sensitivity only. Other machines may account for unobserved spend.
+        estimates.append((observed.cost * 100 / p, observed.cost * 100 / (p + resolution),
+                          observed.cost * 100 / (p - resolution), observed.unknown))
+        resets.append(sample.reset)
+    if not estimates:
+        return result
+    cap = median(x[0] for x in estimates)
+    low = min(x[1] for x in estimates)
+    high = max(x[2] for x in estimates)
+    if cap < spend.cost or not math.isfinite(high):
+        return result
+    count = len(estimates)
+    partial = incomplete or spend.unknown or any(e[3] for e in estimates)
+    confidence = "medium" if count >= 3 and high < low * 1.5 and not partial else "low"
+    result.update(cap=cap, low=low, high=high, periods=count, confidence=confidence)
+    # A single observation divided by its own percentage cannot independently
+    # measure the rest of the account. Only compare with independent history.
+    if any(abs(reset - point.reset) > 120 for reset in resets) and 0 < point.used < 100:
+        observed = ledger.between(start, min(point.at, now))
+        account = cap * point.used / 100
+        if account >= observed.cost > 0 and not partial:
+            result.update(account=account, coverage=observed.cost / account)
+    return result
+
+
+class QuotaUsage(TranscriptReader):
+    session_type = QuotaSession
+
+    def __init__(self, codex, claude):
+        super().__init__(codex, claude)
+        self.history = {}
+        self.version = None
+
+    def report(self, windows, enabled, prices, now=None):
+        now = time.time() if now is None else now
+        if not isinstance(windows, list) or len(windows) > 4:
+            raise ValueError("Invalid subscription windows")
+        requests = {}
+        for item in windows:
+            row = obj(item)
+            provider, seconds = row.get("source"), row.get("seconds")
+            if provider not in ("codex", "claude") or provider not in enabled or seconds not in WINDOWS:
+                continue
+            point = Observation.parse(row.get("reset"), row.get("at"), row.get("used"), row.get("plan"), seconds)
+            if point and now < point.reset <= now + seconds and point.at <= now + 60:
+                requests[provider, int(seconds)] = point
+        if not requests:
+            return {}
+        # A stable day boundary lets the scanner reuse offsets across menu visits.
+        floor = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp() - LOOKBACK
+        self.scan(frozenset(provider for provider, _ in requests), now, floor)
+        if self.summary is None or self.version != prices.version:
+            entries = defaultdict(list)
+            for session, r in unique_responses(self.files.values()):
+                if not r.final or r.end < floor:
+                    continue
+                source = "codex" if session.source == "codex" else "claude"
+                amount = api_estimate(r.model, r.inputs, r.cached or 0, r.output, r.writes, r.hour_writes,
+                                      tier=r.tier, stamp=r.end, table=prices, chatgpt_review=session.chatgpt_review)
+                entries[source].append((r.end, amount))
+            self.summary = {s: Ledger(entries[s]) for s in ("codex", "claude")}
+            self.version = prices.version
+        self.history = {k: p for k, p in self.history.items() if p.reset >= floor}
+        for session in self.files.values():
+            for (seconds, plan, reset), point in session.observations.items():
+                key = "codex", seconds, plan, reset
+                if key not in self.history or self.history[key].at < point.at:
+                    self.history[key] = point
+        output = {}
+        for (source, seconds), point in requests.items():
+            self.history[source, seconds, point.plan, point.reset] = point
+            candidates = [p for (s, duration, _, _), p in self.history.items() if s == source and seconds == duration]
+            output[f"{source}-{seconds}"] = estimate(self.summary[source], point, seconds, candidates, now,
+                                                      self.skipped > 0)
+        return output

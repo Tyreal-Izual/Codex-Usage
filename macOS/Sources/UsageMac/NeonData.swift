@@ -1,0 +1,247 @@
+import SwiftUI
+
+enum NeonSize: Int, Codable, CaseIterable {
+    case small = 280, medium = 340, large = 420
+    var side: CGFloat { CGFloat(rawValue) }
+    var rows: Int { switch self { case .small: 4; case .medium: 5; case .large: 7 } }
+    var padding: CGFloat { switch self { case .small: 14; case .medium: 16; case .large: 18 } }
+    var digits: CGFloat { switch self { case .small: 34; case .medium: 40; case .large: 46 } }
+}
+
+struct NeonOptions: Equatable, Codable {
+    var enabled = false
+    var size: NeonSize = .medium
+    var appearance: OrbAppearance = .night
+    var source = "all"
+    var opacity = 1.0
+    var alwaysOnTop = true
+    var allSpaces = true
+    var ignoreClicks = false
+    var fadeIdle = false
+    var performance = true
+    var thinking = true
+    var cost = true
+    var display: String?
+    var positions: [String: CGPoint] = [:]
+
+    static func load(_ data: Data?) -> Self {
+        guard let data, var options = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        if !["all", "codex", "claude"].contains(options.source) { options.source = "all" }
+        options.opacity = min(1, max(0.3, options.opacity))
+        return options
+    }
+}
+
+struct NeonAgent: Identifiable, Equatable {
+    let id: String
+    var parent = ""
+    var source: String
+    var name: String
+    var model: String
+    var effort: String
+    var tier: String
+    var phase: String
+    var speed: Double
+    var score: Double?
+    var last: Double = 0
+    var children: [NeonAgent] = []
+    var working: Bool { phase != "idle" || speed > 0 }
+    var family: MeterAgent { source == "codex" ? .codex : .claude }
+}
+
+struct NeonReading: Equatable {
+    var speed = 0.0
+    var peak = 0.0
+    var output = 0.0
+    var cost: Double?
+    var partial = false
+    var thinking = 0.0
+    var spend: Double?
+    var generating = 0
+    var tools = 0
+    var rows: [NeonAgent] = []
+    var tick: Double = 0
+    var available = true
+    var active: Bool { generating > 0 || tools > 0 || speed >= 0.5 }
+    var score: Double? {
+        Self.bestScore(rows)
+    }
+
+    private static func bestScore(_ agents: [NeonAgent]) -> Double? {
+        let active = agents.filter(\.working)
+        return (active.isEmpty ? agents : active).compactMap(\.score).max()
+    }
+
+    static func read(_ data: JSONValue, selection: String, showProjects: Bool, available: Bool) -> Self {
+        let b = data["board"]
+        guard available, b["source"].text == selection else { return Self(available: false) }
+        let ids = data["sources"].object.keys.filter {
+            selection == "all" || $0 == selection || (selection == "claude" && $0 == "desktop")
+        }
+        let costs = CostSummary(rows: ids.map { data["sources"][$0] })
+        let agents = b["agents"].items.map { row -> NeonAgent in
+            let source = row["source"].text
+            let project = showProjects ? row["project"].text : ""
+            let host = row["host"].text.split(separator: "@").last.map(String.init) ?? ""
+            let label = !host.isEmpty ? host : project.isEmpty ? MeterPalette.name(source) : project
+            return NeonAgent(id: row["id"].text, parent: row["parent"].text,
+                             source: source, name: label, model: row["model"].text,
+                             effort: row["effort"].text, tier: row["tier"].text, phase: row["phase"].text,
+                             speed: row["speed"].number ?? 0, score: row["score"].number, last: row["last"].number ?? 0)
+        }
+        return Self(speed: b["speed"].number ?? 0, peak: b["peak"].number ?? 0,
+                    output: ids.reduce(0) { $0 + (data["sources"][$1]["output"].number ?? 0) },
+                    cost: costs.amount, partial: costs.unknown > 0, thinking: b["thinking"].number ?? 0,
+                    spend: b["spend"].number, generating: agents.filter { $0.phase == "generating" }.count,
+                    tools: agents.filter { $0.phase == "tools" }.count, rows: groups(agents), tick: data["timestamp"].number ?? 0)
+    }
+
+    static func groups(_ items: [NeonAgent]) -> [NeonAgent] {
+        var all: [String: NeonAgent] = [:]
+        for item in items where !item.id.isEmpty { all[item.id] = item }
+        var roots: [String: NeonAgent] = [:]
+        for item in all.values {
+            var root = item, visited = Set<String>()
+            while let parent = all[root.parent] {
+                guard visited.insert(root.id).inserted else { root = item; break }
+                root = parent
+            }
+            var group = roots[root.id] ?? root
+            if item.id != root.id {
+                group.children.append(item)
+                group.speed += item.speed
+                if item.phase == "generating" || (item.phase == "tools" && group.phase == "idle") {
+                    group.phase = item.phase
+                }
+                group.last = max(group.last, item.last)
+            }
+            roots[root.id] = group
+        }
+        return roots.values.map { group in
+            var sorted = group
+            if let root = all[group.id] { sorted.score = bestScore([root] + group.children) }
+            sorted.children.sort { $0.speed != $1.speed ? $0.speed > $1.speed : $0.id < $1.id }
+            return sorted
+        }
+    }
+
+    static func demo(step: Int, source: String, scale: Double) -> Self {
+        let factor = scale / SpeedScale.standard
+        let sequence = [[196,104,56,24], [286,230,72,36], [201,562,108,54], [209,717,137,96],
+                        [842,380,150,59], [1300,470,325,68], [405,202,120,56], [192,91,44,16]]
+        let speeds = sequence[step % sequence.count]
+        let names = ["Usage", "Studio", "Research", "Build", "Playground"]
+        let models = ["gpt-6.1-sol","claude-opus-5","gpt-6.1-sol","claude-sonnet-4","gpt-6.1-sol"]
+        let scores: [Double?] = [1286, 1107, 962, 834, nil]
+        var rows: [NeonAgent] = []
+        for i in names.indices {
+            let family = i % 2 == 0 ? "codex" : "claude"
+            guard source == "all" || source == family else { continue }
+            rows.append(NeonAgent(id: "sample-\(i)", source: family, name: names[i], model: models[i],
+                                  effort: ["xhigh","high","medium","high","low"][i],
+                                  tier: i == 0 ? "fast" : "", phase: i == 4 ? "idle" : i == 3 ? "tools" : "generating",
+                                  speed: i == 4 ? 0 : Double(speeds[i]) * factor, score: scores[i]))
+        }
+        let speed = rows.reduce(0) { $0 + $1.speed }
+        let share = source == "all" ? 1.0 : source == "codex" ? 0.65 : 0.35
+        let peak = sequence.prefix(step % sequence.count + 1).map { frame in
+            frame.enumerated().filter { i, _ in
+                source == "all" || (source == "codex") == i.isMultiple(of: 2)
+            }.reduce(0) { $0 + $1.element }
+        }.max() ?? 0
+        return Self(speed: speed, peak: max(824 * share, Double(peak)) * factor,
+                    output: (186_420 + Double(step % sequence.count) * 280) * share,
+                    cost: 28.64 * share, thinking: speed * 0.18, spend: speed * 0.00019,
+                    generating: rows.filter { $0.phase == "generating" }.count,
+                    tools: rows.filter { $0.phase == "tools" }.count, rows: rows, tick: Double(step))
+    }
+}
+
+/// Keep near ties stable. An actual pass needs two consecutive ticks unless
+/// the challenger is clearly faster. A new entry is not an overtake.
+struct NeonRanking {
+    private var order: [String] = []
+    private var contenders = Set<String>()
+    private(set) var passed = Set<String>()
+    private(set) var newLeader = false
+
+    mutating func update(_ rows: [NeonAgent]) -> [NeonAgent] {
+        let agents = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let retained = order.filter { agents[$0] != nil }
+        let previous = Dictionary(uniqueKeysWithValues: retained.enumerated().map { ($1, $0) })
+        var next = retained.compactMap { agents[$0] }
+        let bySpeed = agents.values.sorted { a,b in
+            if a.speed != b.speed { return a.speed > b.speed }
+            if a.last != b.last { return a.last > b.last }
+            return a.id < b.id
+        }
+        for row in bySpeed where previous[row.id] == nil {
+            let slot = next.firstIndex { $0.speed < row.speed } ?? next.endIndex
+            next.insert(row, at: slot)
+        }
+        passed.removeAll()
+        var pending = Set<String>()
+        for i in next.indices.dropFirst() {
+            var j = i
+            while j > 0 {
+                let a = next[j], b = next[j-1]
+                let gap = a.speed > b.speed * 1.1 + 1
+                let challenge = a.id + "/" + b.id
+                let idle = a.speed < 0.05 && b.speed < 0.05
+                let clear = a.speed > 2 * b.speed + 20
+                if gap { pending.insert(challenge) }
+                guard (idle && a.last > b.last) || clear || (gap && contenders.contains(challenge)) else { break }
+                if !idle && previous[a.id] != nil && previous[b.id] != nil { passed.insert(a.id) }
+                next.swapAt(j, j-1)
+                j -= 1
+            }
+        }
+        newLeader = next.first.map { passed.contains($0.id) && previous[$0.id] != 0 } ?? false
+        contenders = pending
+        order = next.map(\.id)
+        return next
+    }
+}
+
+/// Reserve an overflow line for hidden groups. A child is already counted
+/// in its parent, so it never contributes to the overflow speed.
+struct NeonList {
+    let visible: [NeonAgent]
+    let children: [NeonAgent]
+    let omitted: [NeonAgent]
+
+    init(rows: [NeonAgent], expanded: String?, capacity: Int) {
+        let selected = rows.first { $0.id == expanded }
+        let slots = max(0, capacity - 1)
+        let childCount = min(slots, selected?.children.count ?? 0)
+        let needsSummary = rows.count > capacity - childCount
+        let count = max(1, capacity - childCount - (needsSummary ? 1 : 0))
+        var groups = Array(rows.prefix(count))
+        if let selected, !groups.contains(where: { $0.id == selected.id }) {
+            groups = Array(groups.dropLast()) + [selected]
+        }
+        let ids = Set(groups.map(\.id))
+        visible = groups
+        omitted = rows.filter { !ids.contains($0.id) }
+        let remaining = max(0, capacity - groups.count - (omitted.isEmpty ? 0 : 1))
+        children = Array((selected?.children ?? []).prefix(remaining))
+    }
+}
+
+/// A short in-memory strip of the displayed rate. Never interpolate across
+/// sleep, an offline interval or a switch of data source.
+struct NeonTrace {
+    static let seconds = 30.0
+    private(set) var points: [CGPoint] = []
+
+    mutating func append(_ reading: NeonReading) {
+        guard reading.available else { points.removeAll(); return }
+        if let last = points.last {
+            let gap = reading.tick - last.x
+            if gap < 0 || gap > 4 { points.removeAll() }
+            else if gap == 0 { points.removeLast() }
+        }
+        points.removeAll { $0.x < reading.tick - Self.seconds }
+        points.append(CGPoint(x: reading.tick, y: reading.speed))
+    }
+}

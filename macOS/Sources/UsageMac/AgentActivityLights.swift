@@ -61,6 +61,7 @@ struct AgentStatusIndicator: View {
     let phase: String
     let isChild: Bool
     let effects: OrbEffects
+    var light = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var state: State {
@@ -76,7 +77,7 @@ struct AgentStatusIndicator: View {
             case .running:
                 TimelineView(.animation(minimumInterval: 1 / 20, paused: !animated)) { timeline in
                     let pulse = animated ? agent.pulse(at: timeline.date.timeIntervalSinceReferenceDate) : 1
-                    Circle().fill(agent.ink(light: false)).opacity(0.25 + 0.75 * pulse)
+                    Circle().fill(agent.ink(light: light)).opacity(0.25 + 0.75 * pulse)
                 }
             case .idleChild:
                 Circle().fill(.secondary)

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -417,6 +418,13 @@ class UsageScreenParserTest(unittest.TestCase):
 
         self.assertEqual(windows["five_hour"]["used_percentage"], 41.0)
         self.assertEqual(windows["seven_day"]["used_percentage"], 52.0)
+
+    def test_weekly_reset_with_explicit_year(self) -> None:
+        windows = refresher.parse_usage_screen(
+            b"Current week (all models) 8% used Resets Jan 1, 2027 at 4pm (Europe/London)"
+        )
+        expected = datetime(2027, 1, 1, 16, tzinfo=timezone.utc)
+        self.assertEqual(windows["seven_day"]["resets_at"], expected.timestamp())
 
     def test_uses_latest_explicitly_labelled_values(self) -> None:
         windows = refresher.parse_usage_screen(

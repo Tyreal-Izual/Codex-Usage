@@ -78,10 +78,16 @@ struct SettingsFormObserver: NSViewRepresentable {
                   doc.frame.height > 0, let screen = window.screen ?? NSScreen.main else { return }
             let target = SettingsFormObserver.fittedFrame(current: window.frame, visible: screen.visibleFrame,
                 content: doc.frame.height, chrome: window.frame.height - window.contentLayoutRect.height)
-            let animated = window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             if abs(window.frame.height - target.height) >= 1 || abs(window.frame.maxY - target.maxY) >= 1 {
+                // Background or occluded windows may not receive animation frames.
+                guard window.isKeyWindow, window.occlusionState.contains(.visible),
+                      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+                    window.setFrame(target, display: true)
+                    restore()
+                    return
+                }
                 NSAnimationContext.runAnimationGroup { context in
-                    context.duration = animated ? min(0.28, max(0.16, window.animationResizeTime(target))) : 0
+                    context.duration = min(0.28, max(0.16, window.animationResizeTime(target)))
                     context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                     window.animator().setFrame(target, display: true)
                 } completionHandler: { [weak self] in

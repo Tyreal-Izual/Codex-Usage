@@ -4,6 +4,49 @@ import Observation
 
 final class DashboardLifecycleTests: XCTestCase {
     @MainActor
+    func testLiveDevicesPersistIndependentlyAndAlwaysKeepOneDevice() {
+        let suite = "LiveDeviceTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func reopen() -> DashboardModel { DashboardModel(defaults: defaults, demo: false, client: FakeCollectorConnection()) }
+        let model = reopen()
+        model.sshHosts = ["local", "pc"]
+        XCTAssertEqual(model.liveDevices, [.local, .remote("local"), .remote("pc")])
+        model.selectedUsageScope = .remote("pc")
+        model.setLiveDevice(.remote("pc"), enabled: false)
+        model.setLiveDevice(.local, enabled: false)
+        model.setLiveDevice(.remote("local"), enabled: false)
+        let restored = reopen()
+        XCTAssertEqual(restored.liveDevices, [.remote("local")])
+        XCTAssertEqual(restored.usageScope, .remote("pc"))
+        restored.sshHosts.removeFirst()
+        XCTAssertEqual(restored.liveDevices, [.local])
+        restored.sshHosts = []
+        XCTAssertTrue(reopen().excludedLiveDevices.isEmpty)
+    }
+
+    @MainActor
+    func testLiveRequestSendsOnlySelectedDevicesAndSkipsTrafficOnly() async throws {
+        let fixture = ModelFixture()
+        defer { fixture.close() }
+        let model = fixture.model
+        model.sshHosts = ["lab", "pc"]
+        model.selectedUsageScope = .local
+        model.setLiveDevice(.remote("pc"), enabled: false)
+        model.setLiveDevice(.local, enabled: false)
+        await model.start()
+        let ready = await eventually { model.canRefresh }
+        XCTAssertTrue(ready)
+        _ = try await model.localActivity(traffic: false, compact: true)
+        let live = fixture.client.requests.last?.values
+        XCTAssertEqual(live?["live_hosts"], .array([.string("lab")]))
+        XCTAssertEqual(live?["live_local"], .bool(false))
+        _ = try await model.localActivity(traffic: true, compact: true, trafficOnly: true)
+        XCTAssertEqual(fixture.client.requests.last?.values["live_hosts"], .array([]))
+        XCTAssertEqual(model.usageScope, .local)
+    }
+
+    @MainActor
     func testUsageScopePreferenceSurvivesRestartAndDoesNotCollideWithHostNames() {
         let suite = "UsageScopeTests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!

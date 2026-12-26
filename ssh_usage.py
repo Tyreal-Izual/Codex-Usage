@@ -59,19 +59,40 @@ def checked_files(files, previous, validate):
     return result
 
 
+def uses_powershell(host):
+    return host in _powershell_hosts
+
+
+def remember_powershell(host, enabled):
+    if enabled:
+        _powershell_hosts.add(host)
+    else:
+        _powershell_hosts.discard(host)
+
+
+def ssh_command(host):
+    host_list([host])
+    return ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+           "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
+           "-o", "ConnectTimeout=6", "--", host]
+
+
 def fetch_files(host, previous, worker_path, validate, missing):
     worker = worker_path.read_text(encoding="utf-8")
     known = {key: row["signature"] for key, row in previous.items()}
     payload = (json.dumps(worker) + "\n" + json.dumps(known)).encode("ascii")
-    ssh = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-           "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
-           "-o", "ConnectTimeout=6", "--", host]
+    body = run_worker(host, payload, missing)
+    return checked_files(json.loads(body), previous, validate)
+
+
+def run_worker(host, payload, missing):
+    ssh = ssh_command(host)
 
     def run(command, stdin=payload):
         return subprocess.run([*ssh, command], input=stdin, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, timeout=90)
 
-    use_powershell = host in _powershell_hosts
+    use_powershell = uses_powershell(host)
     reply = run(POWERSHELL_WORKER if use_powershell else "python3 " + PYTHON_ARGS)
     # The Microsoft Store placeholder exits with 1. Only probe on launch failure.
     if not use_powershell and reply.returncode == 1:
@@ -79,14 +100,14 @@ def fetch_files(host, previous, worker_path, validate, missing):
         if probe.returncode == 0 and probe.stdout.strip() == b"Windows_NT":
             reply = run(POWERSHELL_WORKER)
             if reply.returncode in (0, 3, 4):  # The worker ran, even if its logs were unavailable.
-                _powershell_hosts.add(host)
+                remember_powershell(host, True)
     elif use_powershell and reply.returncode in (1, 2, 127):
-        _powershell_hosts.discard(host)
+        remember_powershell(host, False)
     if reply.returncode:
         raise ValueError({3: missing, 4: "Cannot read session metadata",
                           127: "Python 3 unavailable", 255: "SSH connection failed"}.get(
                               reply.returncode, "Remote collector failed"))
-    return checked_files(json.loads(reply.stdout), previous, validate)
+    return reply.stdout
 
 
 def remote_snapshot(host, directory, worker_path, validate, missing):

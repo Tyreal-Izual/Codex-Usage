@@ -280,25 +280,26 @@ def timezone_from_reset(value: str) -> timezone | ZoneInfo:
 def parse_reset_time(value: str, now: datetime | None = None) -> int | None:
     zone = timezone_from_reset(value)
     current = (now or datetime.now(tz=zone)).astimezone(zone)
-    compact = re.sub(r"[^A-Za-z0-9:]", "", re.sub(r"\([^()]+\)", "", value))
+    compact = re.sub(r"[^A-Za-z0-9:,]", "", re.sub(r"\([^()]+\)", "", value))
 
+    # Claude includes the year for cross-year resets, e.g. "Jan 1, 2027 at 4pm".
     dated = re.search(
         r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
-        r"(\d{1,2})(?:at)?(\d{1,2})(?::(\d{2}))?(am|pm)",
+        r"(\d{1,2}),?(\d{4})?(?:at)?(\d{1,2})(?::(\d{2}))?(am|pm)",
         compact,
         re.IGNORECASE,
     )
     if dated:
-        month_name, day, hour, minute, meridiem = dated.groups()
+        month_name, day, year, hour, minute, meridiem = dated.groups()
         candidate = datetime(
-            current.year,
+            int(year) if year else current.year,
             MONTHS[month_name.lower()],
             int(day),
             hour_24(int(hour), meridiem),
             int(minute or 0),
             tzinfo=zone,
         )
-        if candidate < current - timedelta(days=1):
+        if year is None and candidate < current - timedelta(days=1):
             candidate = candidate.replace(year=current.year + 1)
         return int(candidate.timestamp())
 

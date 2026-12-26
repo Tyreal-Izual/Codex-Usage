@@ -136,8 +136,8 @@ struct MeterDemand: Equatable {
     let processes: Bool
     let system: Bool
 
-    init(_ options: MeterOptions, panel: Bool, networkPage: Bool, started: Bool) {
-        activity = panel || options.floating || (started && options.showBarSpeed)
+    init(_ options: MeterOptions, panel: Bool, networkPage: Bool, started: Bool, mock: Bool = false, board: Bool = false) {
+        activity = board || mock || panel || options.floating || (started && options.showBarSpeed)
         interfaces = options.showNetwork && (panel || networkPage)
         processes = (interfaces && options.processTraffic) || (options.floating && options.orbTrafficEnabled)
         system = panel && options.showSystem
@@ -272,6 +272,25 @@ struct MacSampler {
 final class LocalMonitor {
     let model: DashboardModel
     let prices: PriceBook
+    let quotaBook = QuotaBook()
+    let simulation = ReportSimulation()
+    let uploader: ReportUploader
+    private var reportingRun: String? { uploader.runID ?? simulation.runID }
+
+    private func reportingChanged(_ previous: String?) {
+        if let previous {
+            let keep = demand.activity
+            Task { [model] in await model.stopPreview(previous, keepLive: keep) }
+        }
+        updateDemand()
+    }
+
+    func setSimulation(_ enabled: Bool) {
+        guard !enabled || !uploader.enabled else { return }
+        let previous = simulation.runID
+        simulation.setEnabled(enabled)
+        reportingChanged(enabled ? nil : previous)
+    }
     @ObservationIgnored private var appearanceObserver: NSKeyValueObservation?
     private var systemIsLight = false
     var lightDial: Bool { options.appearance.isLight(systemIsLight: systemIsLight) }
@@ -281,10 +300,32 @@ final class LocalMonitor {
     @ObservationIgnored private var sampler = MacSampler()
     @ObservationIgnored private var lastSystemTick = -Double.infinity
     @ObservationIgnored private var orb: OrbController?
+    @ObservationIgnored private var neonPanel: NeonController?
+    var orbFrame: CGRect? { orb?.visibleFrame }
+    var neonLight: Bool { neon.appearance.isLight(systemIsLight: systemIsLight) }
+    private static let neonKey = "neonCockpit.v1"
+    var neon: NeonOptions {
+        didSet {
+            guard neon != oldValue else { return }
+            if !model.demo { defaults.set(try? JSONEncoder().encode(neon), forKey: Self.neonKey) }
+            guard started else { return }
+            if oldValue.enabled != neon.enabled { updateDemand() }
+            neonPanel?.update()
+        }
+    }
+
+    func resetNeonPosition() {
+        var reset = neon
+        reset.display = nil
+        reset.positions = [:]
+        neon = reset
+        neonPanel?.update(reset: true)
+    }
     @ObservationIgnored private var started = false
     @ObservationIgnored private var orbVisibility = OrbVisibility()
     @ObservationIgnored private var previousRequests: Double?
     @ObservationIgnored private var previousPeak: Double?
+    @ObservationIgnored private var sampledDevices: [UsageScope] = []
     private(set) var lastCompletion: TimeInterval?
     private(set) var lastRecord: TimeInterval?
     private(set) var traffic = TrafficVisibility()
@@ -292,7 +333,8 @@ final class LocalMonitor {
     @ObservationIgnored private(set) var trafficSession: UUID?
     private(set) var networkPageVisible = false
     private var demand: MeterDemand {
-        MeterDemand(options, panel: panelVisible, networkPage: networkPageVisible, started: started)
+        MeterDemand(options, panel: panelVisible, networkPage: networkPageVisible, started: started,
+                    mock: reportingRun != nil, board: neon.enabled)
     }
     private(set) var badge = MenuSpeedBadge(speed: nil, scale: SpeedScale.standard, showsValue: true)
     private(set) var samples: [MacSample] = []
@@ -327,6 +369,10 @@ final class LocalMonitor {
                 let reset = options.positions.isEmpty && options.lastDisplay == nil &&
                     (!oldValue.positions.isEmpty || oldValue.lastDisplay != nil)
                 orb?.update(resetPosition: reset)
+                if neon.enabled && (oldValue.floating != options.floating || oldValue.positions != options.positions ||
+                                     oldValue.diameter != options.diameter || reset) {
+                    neonPanel?.update()
+                }
                 updateOrb(preview: !oldValue.floating || changedSource || oldValue.appearance != options.appearance
                           || reset)
             }
@@ -335,9 +381,12 @@ final class LocalMonitor {
 
     init(model: DashboardModel, defaults: UserDefaults = .standard) {
         self.model = model
+        uploader = ReportUploader(defaults: defaults, demo: model.demo)
         prices = PriceBook(model: model, defaults: defaults)
         self.defaults = defaults
+        neon = model.demo ? NeonOptions() : NeonOptions.load(defaults.data(forKey: Self.neonKey))
         options = model.demo ? MeterOptions() : MeterOptions.load(defaults.data(forKey: Self.key))
+        uploader.demandChanged = { [weak self] previous in self?.reportingChanged(previous) }
         updateBadge()
     }
 
@@ -358,11 +407,15 @@ final class LocalMonitor {
         prices.start()
         orb = OrbController(monitor: self)
         orb?.update()
+        neonPanel = NeonController(monitor: self)
+        neonPanel?.update()
         updateOrb()
         updateDemand()
     }
 
     func stop() {
+        uploader.stop()
+        simulation.setEnabled(false)
         prices.stop()
         started = false
         appearanceObserver = nil
@@ -374,6 +427,8 @@ final class LocalMonitor {
         ticker = nil
         orb?.close()
         orb = nil
+        neonPanel?.close()
+        neonPanel = nil
     }
 
     func showPanel(_ visible: Bool) {
@@ -425,7 +480,7 @@ final class LocalMonitor {
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.poll()
-                let active = (self?.data["speed"].number ?? 0) > 0 || (self?.data["generating"].number ?? 0) > 0
+                let active = self?.reportingRun != nil || (self?.data["speed"].number ?? 0) > 0 || (self?.data["generating"].number ?? 0) > 0
                 do { try await Task.sleep(for: .milliseconds(active ? 500 : 1000)) } catch { break }
             }
         }
@@ -433,6 +488,9 @@ final class LocalMonitor {
 
     private func poll() async {
         let selection = model.sources
+        let devices = model.liveDevices
+        let previewID = reportingRun
+        let board = neon.enabled ? neon.source : nil
         let request = demand
         let session = trafficSession
         let now = ProcessInfo.processInfo.systemUptime
@@ -449,17 +507,37 @@ final class LocalMonitor {
             else if model.demo { value = Self.demo(selection) }
             else {
                 value = try await model.localActivity(traffic: request.processes, compact: !panelVisible,
-                                                      trafficOnly: !request.activity, trafficSession: session)
+                                                      trafficOnly: !request.activity, trafficSession: session, mockRun: previewID,
+                                                      schedule: uploader.runID == nil ? nil : uploader.schedule, board: board)
             }
-            guard !Task.isCancelled, selection == model.sources, request == demand, session == trafficSession else { return }
+            guard board == (neon.enabled ? neon.source : nil), !Task.isCancelled, previewID == reportingRun, selection == model.sources, devices == model.liveDevices,
+                  request == demand, session == trafficSession else { return }
+            if previewID != nil {
+                if model.demo { simulation.demoTick() }
+                else if uploader.runID == previewID { uploader.consume(value["mock"]) }
+                else { simulation.consume(value["mock"]) }
+            }
+            if sampledDevices != devices || devices.contains(where: { device in
+                guard let host = device.remoteHost else { return false }
+                return data["devices"][host]["state"].text != "online" &&
+                    value["devices"][host]["state"].text == "online"
+            }) {
+                // Adding a device's existing history isn't a new completion.
+                previousRequests = nil
+                previousPeak = nil
+                sampledDevices = devices
+            }
             data = request.activity ? value : .null
             processSample = request.processes ? value["traffic"] : .null
             failed = false
         } catch {
-            guard !Task.isCancelled, selection == model.sources, request == demand, session == trafficSession else { return }
+            guard board == (neon.enabled ? neon.source : nil), !Task.isCancelled, previewID == reportingRun, selection == model.sources, devices == model.liveDevices,
+                  request == demand, session == trafficSession else { return }
             data = .null
             processSample = .null
             failed = !(error is CancellationError)
+            if uploader.runID != nil { uploader.stop(error: .connection) }
+            else if previewID != nil { simulation.interrupted() }
         }
         updateTraffic()
         updateBadge()
@@ -467,7 +545,7 @@ final class LocalMonitor {
     }
 
     private func updateBadge() {
-        let next = MenuSpeedBadge(speed: data == .null ? nil : total("speed"), scale: options.redline,
+        let next = MenuSpeedBadge(speed: onlineDeviceCount == 0 ? nil : total("speed"), scale: options.redline,
                                   showsValue: options.showBarSpeed)
         if badge != next { badge = next }
     }

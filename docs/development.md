@@ -8,8 +8,9 @@
 | --- | --- |
 | [UsageMac](../macOS/Sources/UsageMac/) | SwiftUI scenes, AppKit panels, settings and dashboard views |
 | [DashboardModel](../macOS/Sources/UsageMac/DashboardModel.swift) and [CollectorClient](../macOS/Sources/UsageMac/CollectorClient.swift) | Report state, refresh scheduling, exports, pipe transport and recovery |
-| [LocalMonitor](../macOS/Sources/UsageMac/LocalMonitor.swift) and [StatusMenuController](../macOS/Sources/UsageMac/StatusMenuController.swift) | Sampling demand, shared local readings, status item and panel lifecycle |
+| [LocalMonitor](../macOS/Sources/UsageMac/LocalMonitor.swift) and [StatusMenuController](../macOS/Sources/UsageMac/StatusMenuController.swift) | Sampling demand, shared live readings, status item and panel lifecycle |
 | [Local activity](../local_activity.py), [performance](../local_performance.py) and [prices](../local_prices.py) | Incremental log parsing, deduplication, timed metrics, offline pricing and process counters |
+| [Reader](../activity_reader.py), [live SSH](../ssh_live.py), [worker](../live_worker.py) | Shared transcript state machine, per-device SSH lifecycles and incremental responses |
 | [Native backend](../native_backend.py) | Private JSON-lines dispatcher and helper commands |
 | `usage_reports.py`, `usage_sources.py`, `usage_common.py` | Report composition, caches, paths, atomic writes and TLS |
 | `codex_usage.py`, `claude_usage.py`, `codex_terminal.py` | CLI commands, collectors, exports and terminal formatting |
@@ -139,12 +140,13 @@ Both READMEs use the stable [GitHub Releases](https://github.com/Tyreal-Izual/Co
 
 ### UI checks
 
-The SwiftUI Settings scene uses nine native toolbar tabs. [SettingsFormObserver](../macOS/Sources/UsageMac/SettingsFormObserver.swift) measures the outer form, resizes from the top edge within the current screen and restores its scroll offset. Check dynamic sections, rapid switches, long panes and Reduce Motion.
+The SwiftUI Settings scene uses ten native toolbar tabs. [SettingsFormObserver](../macOS/Sources/UsageMac/SettingsFormObserver.swift) measures the outer form, resizes from the top edge within the current screen and restores its scroll offset. Check dynamic sections, rapid switches, long panes and Reduce Motion.
 
 - Use `--demo` for [screenshots](screenshots.md). Check both languages, keyboard access, dashboard resizing, source changes, close/reopen and quit cleanup. Test export separately with isolated fixtures.
 - Check menu open, rapid dismissal, chart hover, weekday resets, agent pinning and both price entry points.
 - Test day and night, 140 pt at 100% opacity, both source lights, hover, dragging, click-through recovery and independent fade/hide timers.
 - Preview all four intensities. Check rolling digits, lightning on a jump from 42 to 154 tok/s, quiet idle and Reduce Motion. Stop playback by switching settings pages or closing the window.
+- Check all three cockpit sizes with one and both providers, rapid lead changes, a rate crossing 1k and a group with more children than available rows. Check idle, click-through and closing the preview with the panel off. Use only synthetic fixtures for reporting checks.
 - Verify that a network-only view leaves a paused log reader paused, process sampling can be disabled and idle network rows disappear.
 
 ## Memory checks
@@ -189,7 +191,11 @@ SSH workers use Python 3.7+ and the standard library. The Codex worker scans `$C
 
 ## Local meter
 
-The menu, status item and floating meter share a private `mac-live` request. Dashboard reports, SSH aggregation and JSON export have independent scopes. The menu’s History view reuses the existing local daily reports.
+The menu, status item and floating meter share a private `mac-live` request. The app sends `live_local` and `live_hosts` from the saved live selection. The helper accepts only configured hosts and defaults to local reads for older callers. Dashboard history scope and JSON exports stay independent. The menu’s History view continues to use local daily reports.
+
+Each selected SSH device runs a temporary Python worker over its own persistent OpenSSH pipe. Mac polls renew an eight-second idle lease. Each poll requests only changed session state and new or corrected responses. Reconnects and changes in day or provider selection start a fresh snapshot. A three-second gap excludes the device from speed and generation counts. Ten seconds without a response on an established stream triggers reconnection, with retry delays capped at 60 seconds. The initial scan has a longer timeout. After a lost connection, a worker waiting for the next poll also expires independently.
+
+The Mac combines remote and local response identities before computing the chart, counts and API equivalents. The latest state for a matching session and agent wins. Files without stable session identifiers have device-specific fallback keys. Today follows the Mac’s local midnight. During reconnection, measured history remains available in memory, including across idle lease expiration. The live estimate uses online samples only. Model and source fallbacks stay on the originating device. Tool and phase updates alone do not invalidate the measured totals. Editing the host list keeps unaffected connections open. Remote activity never supplies system or process network figures.
 
 | Consumer | Work requested |
 | --- | --- |
@@ -202,13 +208,51 @@ The reader polls about every 500 ms during generation or nonzero speed and every
 
 A shared response identity prevents copied logs from doubling totals. For a legacy Codex counter immediately preceding an ID-bearing usage record, identical input and output counts within one second and no intervening request boundary allow the precise record to replace the legacy one. Malformed complete lines flag incomplete files. A partial final line waits for another append. The latest state per session and agent prevents duplicate live readings during archive handoff. The panel shows up to 12 agents active in the last ten minutes. The floating meter’s hover count includes all matching active agents. Claude Desktop can have a distinct token row while sharing Claude’s light and process counter.
 
+### Neon cockpit
+
+[NeonController](../macOS/Sources/UsageMac/NeonController.swift) manages a nonactivating square panel with per-display positions. The dedicated `neonCockpit.v1` preference leaves meter and upload settings independent. [NeonBoard](../macOS/Sources/UsageMac/NeonBoard.swift) and the settings preview share one view. [NeonRanking](../macOS/Sources/UsageMac/NeonData.swift) keeps near ties stable, while [NeonArtwork](../macOS/Sources/UsageMac/NeonArtwork.swift) pauses its effects clock at idle or under Reduce Motion.
+
+The board is an optional addition to `mac-live`. Compact snapshots omit graph history. A selected board receives its own filtered peak and ranking, including opaque parent links. The main speed, reporting fields and network sampling demand remain independent. The right gauge uses three-second measured intervals for reasoning and cost.
+
+The static deck and grid are separate from the moving edge. The clock integrates a short velocity ramp across samples. One 24-segment strip interpolates the speed, with a separate peak marker. Group performance prefers active members, and a collapsed group already includes its children’s throughput. [NeonTests](../macOS/Tests/UsageMacTests/NeonTests.swift) covers the path seam, idle pause, rank changes, overflow accounting and the 30-second in-memory trace. The trace uses the existing samples and clears on a gap over four seconds.
+
 ### Timing and cost
 
 - The live reader assigns daily usage by local request end date. Claude local command wrappers never start a generation estimate. Expanded custom commands remain eligible even when marked as metadata. Chart buckets retain the rolling five-minute window across midnight. The daily peak excludes seconds before midnight. It distributes measured output across response intervals of up to 15 minutes, with a minimum duration of 0.5 seconds. Live speed sums each interval’s contribution over the last three seconds. Average and peak use measured intervals only.
 - For an in-flight estimate, try the latest three timed responses in the session within ten minutes. Fall back to up to ten responses in the last 30 minutes for the same model, then the same source. Dashed hatching marks estimated chart buckets. Relative speed compares up to three recent same-model responses with today’s source/model average, requiring at least three timed requests in the daily baseline.
 - [USD rates](../local_prices.py) use [bundled schema 2 data](../model-prices.json) from Agent Speed under its [MIT license](../macOS/ThirdParty/AgentSpeed.txt). The private `mac-prices` report runs separately from live sampling. The UI requests a due check after 60 seconds, then follows the stored 24-hour attempt deadline. Manual checks bypass the interval. Validation covers the schema, currency, model and alias IDs, required rates, thresholds, price periods and version. A validated update replaces the disk cache atomically. A failed update preserves the working table. A new version invalidates the live reader's cached totals.
 - Each response uses its model, service tier, UTC completion timestamp and input length including cache. Use a long-context price only above the stated threshold. A period includes its start and excludes its end. Cache writes can use distinct five-minute and one-hour rates. Missing Fast or Ultrafast rates remain unpriced.
+- A Codex session must identify an OpenAI guardian review with an account marker for the special `codex-auto-review` rule in [local_prices.py](../local_prices.py). The estimator marks those responses unpriced before 2026-10-06 UTC and zero-cost afterward. It retains counts in both cases. SSH workers forward only the classification flag for this rule.
 - Daily costs sum the unrounded categories after deduplication. Unknown prices increment the unpriced count. [CostDetails](../macOS/Sources/UsageMac/CostDetails.swift) distinguishes partial, unavailable and sub-cent estimates. The Admin API reports actual organization data separately.
+
+### Usage history page
+
+The [history view](../macOS/Sources/UsageMac/UsageHistoryPage.swift) owns its date and source controls. [History data](../macOS/Sources/UsageMac/HistoryData.swift) drives cards, daily stacks, a separate speed scale, per-model totals and CSV. Date intervals use local calendar days, including both endpoints. The preceding interval always has the same day count.
+
+The private [mac-history report](../usage_history.py) runs in a separate collector slot only when this page requests data. Completed responses are deduplicated before grouping by end date, source and model. Speed divides timed output by the sum of measured response durations. Price lookup uses each request’s model, tier, input length, cache fields and completion time. On a cold start a compatible daily cache can be displayed while the logs are checked. Export waits for fresh data. The default scope is `all`. The page can request `local` or `ssh:<configured host>`. The helper rejects unconfigured hosts. [SSH history](../ssh_history.py) runs temporary [read-only workers](../history_worker.py) in parallel with the local scan. The remote reader supports compressed sessions through Python’s built-in zstd module, the installed zstandard package or an existing POSIX zstd executable. Unchanged files are reused within the running helper. The Mac merges response fingerprints before computing totals, durations and costs. An offline host with a usable in-memory snapshot retains its contribution and is marked as cached. Missing hosts are identified and excluded. Daily disk caches are keyed by scope and cannot be added to another device’s rows because they lack request identities. Network traffic always stays local.
+
+The existing Mac process sampler contributes nonnegative deltas to a daily ledger. First readings, resets and gaps do not backfill unobserved bytes. The Claude family appears once for traffic even when both clients are selected. An empty CSV traffic field means there were no samples.
+
+### Optional public reporting
+
+[ReportUploader](../macOS/Sources/UsageMac/ReportUploader.swift) starts in memory with no consent on each launch. Only a user confirmation enables [service discovery and HTTPS delivery](../macOS/Sources/UsageMac/RadarTransport.swift). Registration reuses a per-device Keychain key. A name change uses signed PATCH after the server confirms the existing ID. Every stage checks cancellation and the current run. A failed protocol check or transport stops the run. Public delivery has no replay queue.
+
+### Reporting simulator
+
+The simulator is off by default and has no external reporting transport. A transient run on the private pipe requests all-device metrics without changing the UI scope. [PreviewWindow](../report_preview.py) uses the same measured and estimated three-second rates, ignores stale hosts and seeds the initial and reconnected snapshots. Deltas count only newly completed responses. The mock sends an active window roughly every five seconds, then idle heartbeats before going quiet. No history is backfilled.
+
+[MockReport](../macOS/Sources/UsageMac/MockReport.swift) serializes only required v1 fields, signs with CryptoKit and dispatches to a strict in-process receiver. The compatibility literal is confined to fixtures. To check a real HTTP exchange on loopback with synthetic device fixtures and independent OpenSSL signature verification, run the following on macOS.
+
+```sh
+source scripts/xcode_env.sh
+python3 -B scripts/check_mock_api.py --out .build/report-review
+```
+
+### Subscription estimates
+
+[QuotaWindow](../macOS/Sources/UsageMac/QuotaWindow.swift) keeps the menu’s **used** fraction and elapsed marker separate from the dashboard’s remaining quota. The private `mac-quota` report has a dedicated worker slot. It is requested while the menu needs a valid window, costs are enabled and this Mac participates. [QuotaUsage](../quota_usage.py) reuses the local reader and deduplicates completed requests in an in-memory ledger for the last 14 days. It follows the provider reset boundary, independently of the Mac calendar day. There are no extra vendor requests, SSH queries or persistent files.
+
+Each usable observation divides priced spend at the snapshot time by the provider’s used fraction. Spend after capture updates the numerator displayed as used but cannot inflate the cap. Samples near 0%, at 100%, or missing more than 20% of request prices are omitted. The median uses at most one sample per reset window for the same provider, plan and duration. The displayed range reflects percentage rounding and variation across observed periods. Account estimates and coverage require independent history and complete prices. A local account switch or unobserved activity can affect this approximation.
 
 ### Performance card
 

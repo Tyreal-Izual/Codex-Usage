@@ -45,6 +45,7 @@ else
   export PYINSTALLER_CONFIG_DIR="$ROOT/.build/pyinstaller-cache"
   .build/python/bin/python -m PyInstaller --noconfirm --onedir --name usage-helper \
     --distpath "$ROOT/.build/frozen" --workpath "$ROOT/.build/pyinstaller" \
+    --add-data "$ROOT/activity_reader.py:." --add-data "$ROOT/local_performance.py:." --add-data "$ROOT/live_worker.py:." --add-data "$ROOT/history_worker.py:." \
     --add-data "$ROOT/claude_session_usage.py:." --add-data "$ROOT/codex_session_usage.py:." --specpath "$ROOT/.build" --log-level WARN native_backend.py
   HELPER_SOURCE="$ROOT/.build/frozen/usage-helper"
   # Remove linker debug records containing the build machine's paths before signing.

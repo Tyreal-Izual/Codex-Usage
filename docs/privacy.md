@@ -8,19 +8,28 @@ Usage connects the SwiftUI app to its Python helper with private pipes. The nati
 
 | Goal | What to do |
 | --- | --- |
-| Pause the live log reader | Close the menu panel, turn off **Show live tok/s in the menu bar** under **Settings → Menu bar**, and disable the floating meter. An automatically hidden meter still waits for activity. |
+| Pause the live log reader | Close the menu panel, turn off **Show live tok/s in the menu bar** under **Settings → Menu bar**, and disable the floating meter, neon cockpit, public reporting and local simulation. An automatically hidden meter still waits for activity. |
+| Exclude a device from the meter | Switch it off under **Connections → Live token speed**. Dashboard history has a separate scope. |
 | Limit dashboard queries | Disable individual providers under **Data sources**. Turning off **General → Refresh automatically** stops scheduled dashboard polls. Manual refresh, the live meter and Radar have separate triggers. |
 | Stop process sampling | Turn off **Network traffic → Sample Codex and Claude processes**. This also disables traffic wake-up. Disable the main network switch to stop interface sampling too. |
-| Hide project names | Turn off **Menu bar → Project folder names**. This affects the visible panel. Review JSON exports separately. |
+| Hide project names | Turn off **Menu bar → Project folder names**. This affects the menu and cockpit. SSH labels can still appear on screen. Review JSON exports separately. |
 | Stop the app | Quit with `⌘Q`. Closing the window leaves Usage running. Independently installed Claude capture and refresh jobs have [separate removal commands](claude-setup.md#remove-capture-or-scheduling). |
 
 ## Local data and previews
 
+- Neon cockpit is off by default. It reuses enabled live sources. SSH workers can include a hashed parent link for grouping while the board is on. This field never enters API reports. The settings illustration uses synthetic readings. The optional 30-second trace lives only in the panel’s memory. Turning on the cockpit does not enable public reporting.
+
+- With costs enabled and this Mac selected, the open menu can read up to 14 days of local Codex and Claude usage metadata for subscription estimates. These estimates stay in memory. SSH spend is excluded. No extra sign-in or provider requests are needed.
+
 - The helper reads usage metadata from Codex and Claude logs and the Codex thread database. It leaves transcripts unchanged. Conversation text is excluded from the UI and exports. Live counters and timing stay in memory. Meter preferences, including position, are saved locally.
-- Agent performance uses token counts, timing and tool results. Claude results without an error flag count as successful. Codex outputs without a recognized status remain unknown. Up to 64 recent tool records per session stay in memory. Process-local hashes of tool names and inputs help distinguish retries. Tool arguments, results and hashes stay out of the UI payload. Usage does not send these scores or live speeds to a leaderboard.
+- Agent performance uses token counts, timing and tool results. Claude results without an error flag count as successful. Codex outputs without a recognized status remain unknown. Up to 64 recent tool records per session stay in memory. Process-local hashes of tool names and inputs help distinguish retries. Tool arguments, results and hashes stay out of the UI payload. Performance scores stay local. Live speed sharing requires separate confirmation under API.
 - The open menu can sample CPU and memory. The menu and visible **Network traffic** page can sample interface counters about once per second. The network page alone can run with live log reading paused.
 - With agent sampling enabled, those views and an enabled meter waiting for network activity request local `nettop` byte counters about every two seconds. Usage groups process names by prefix. Both Claude clients share a counter. Child tools may be missing and unrelated processes with the same prefix may be included. These samples contain no packet contents or destinations. Totals can reset after a gap or source change.
 - `--demo` uses synthetic reports, skips the helper and leaves saved settings unchanged. **Preview effects** simulates only the two dials. It leaves ongoing collection and totals unchanged. Selecting a different intensity in normal mode saves that preference.
+
+### Usage history cache
+
+Usage history defaults to this Mac and configured SSH hosts. Temporary read-only tasks return hashed identities, timestamps, models, counts and service tiers. The history page keeps request fingerprints in memory for deduplication. A single-host CSV includes the selected SSH name. Review it before sharing. The cache directory contains scope-specific `usage-history-v1*.json` files for daily source and model aggregates, timing, estimated costs and cache validation metadata. The existing process sampler stores daily bytes by source in `daily-traffic-v1.json` for up to 740 sampled dates. Disable process sampling to stop accumulation. Neither file contains message bodies, tool arguments, project paths or session IDs.
 
 ## Connections and stored files
 
@@ -31,8 +40,19 @@ Usage connects the SwiftUI app to its Python helper with private pipes. The nati
 | Isambard and Radar | Usage requests public pages without attaching account details or transcripts. HTTPS uses certificate and hostname verification. Setup checks inspect configuration without reading credentials. Optional HTTPS checks contact public endpoints. |
 | Model prices | About one minute after launch, the app checks whether a daily price update is due. It fetches the public Agent Speed JSON from raw.githubusercontent.com with cdn.jsdelivr.net as a fallback. The request contains no account, model selection or usage data. Disable automatic checks under **Settings → Prices**. A manual check still works. |
 | SSH | Existing OpenSSH settings provide authentication. A read-only Python worker returns usage metadata such as session IDs or hashed request identities, models, timestamps, counters and file signatures. Credentials, project paths and conversation text stay on the remote host. No remote installation is required. |
+| Live SSH | Selected hosts use temporary Python workers while a meter needs data. Each worker sends hashed identifiers, request timing, token and cache counters, model, effort, tier, activity state, tool timing, outcomes and session-local repeat group numbers. Tool names, arguments and output, project names and raw request IDs stay remote. The Mac computes prices. To classify review pricing, workers send a yes/no flag and omit the account ID. Live snapshots stay in memory. |
 
 The default Mac cache is `~/Library/Caches/codex-usage`. Public service snapshots and the private `ssh-usage` and `claude-ssh-usage` subdirectories share this root. The last successful host snapshot supports offline viewing. See [path overrides](development.md#configuration) and [Claude snapshot settings](claude-setup.md).
+
+## Public reporting and local simulation
+
+Both switches start off on every launch and are mutually exclusive. Demo mode cannot publish. Settings store the editable nickname and a random device ID. Public reporting uses a dedicated Mac Keychain signing key and a new run ID per start. Treat the device ID and signed headers as private.
+
+Only a confirmed start checks discovery at `deng.codexradar.com` and authorizes registration, rename and reporting at `speed-api.codexradar.com`. Redirects and changed destinations are rejected. The v1 wire format requires the AgentSpeed client literal. The public User-Agent identifies Usage.
+
+Required data covers all configured devices for enabled providers, including those hidden in the meter. This includes public identity, app and OS versions, times, activity, rates, peaks, estimate share, agent counts, request and token increments, measured duration and dial level. Registration includes a public key. No hostnames, SSH addresses, project names, conversations, models, costs, quotas, network traffic or account credentials are included.
+
+Your nickname and speed can be public. The service can see your IP and activity times. Stopping cancels pending work. Previously received data follows the [service policy](https://deng.codexradar.com/agent-speed/privacy/). Closing the window keeps the app running. The separate simulator uses an ephemeral identity. Local request views stay in memory except for explicit clipboard copies.
 
 ## Before sharing
 

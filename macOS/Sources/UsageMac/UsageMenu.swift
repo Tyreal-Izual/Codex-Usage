@@ -5,6 +5,7 @@ struct UsageMenu: View {
     let contentHeightChanged: @MainActor (CGFloat) -> Void
     let navigate: (StatusMenuController.Destination) -> Void
     @State private var copied = false
+    @State private var inspector = MenuInspector()
     private var model: DashboardModel { monitor.model }
     private var l: Language { model.language }
     var body: some View {
@@ -20,7 +21,14 @@ struct UsageMenu: View {
                     }
                 }
                 Spacer()
-                Label(model.demo ? l.text("Demo", "演示") : l.text("This Mac", "本机"), systemImage: "desktopcomputer")
+                if monitor.uploader.enabled {
+                    Button { monitor.uploader.stop() } label: {
+                        Label("API", systemImage: "stop.circle.fill").foregroundStyle(.orange)
+                    }
+                    .help(l.text("Stop public reporting", "停止公开上报"))
+                    .accessibilityLabel(l.text("Stop public reporting", "停止公开上报"))
+                }
+                Label(monitor.deviceLabel, systemImage: model.liveDevices == [.local] ? "desktopcomputer" : "network")
                     .font(.caption.weight(.medium)).foregroundStyle(.secondary)
             }
             .buttonStyle(.plain).padding(.horizontal, 17).frame(height: 42)
@@ -47,10 +55,10 @@ struct UsageMenu: View {
                         ActivityGraph(monitor: monitor)
                     }
                     Divider()
-                    ActivitySources(monitor: monitor)
+                    ActivitySources(monitor: monitor, inspector: inspector)
                     if monitor.options.showAgents {
                         Divider()
-                        ActivityAgents(monitor: monitor)
+                        ActivityAgents(monitor: monitor, inspector: inspector)
                     }
                     if monitor.options.showTotals {
                         Divider()
@@ -93,7 +101,7 @@ struct UsageMenu: View {
             Spacer(minLength: 0)
             tool("arrow.clockwise", l.text("Refresh", "刷新")) { model.refresh(force: true) }
                 .disabled(!model.canRefresh)
-            tool(copied ? "checkmark" : "doc.on.doc", l.text("Copy local totals", "复制本机用量")) {
+            tool(copied ? "checkmark" : "doc.on.doc", l.text("Copy selected totals", "复制所选设备用量")) {
                 let summary = "Usage · " + Date.now.formatted(date: .numeric, time: .shortened)
                     + "\n" + l.text("Output", "输出") + " \(Int(monitor.total("output")))"
                     + "\n" + l.text("Input", "输入") + " \(Int(monitor.total("inputs")))"
@@ -136,8 +144,8 @@ private struct MeterHelp: View {
         .popover(isPresented: $presented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.headline)
-                Text(language.text("Local output over 3 seconds, including first-token latency. Hatched regions use recent responses until a request finishes. Daily totals use request end times. The dashboard keeps its original history rules.",
-                                    "本机最近 3 秒的输出速度，包含首字等待。斜纹区域为生成中的估算值，完成后校正。今天按请求结束时间统计，主窗口历史仍沿用原口径。"))
+                Text(language.text("Combined output over 3 seconds for devices selected in Connections, including first-token latency. Hatched regions use recent responses until a request finishes. Daily totals use request end times. The dashboard keeps its original history rules.",
+                                    "「连接」中所选设备最近 3 秒的合计输出速度，包含首字等待。斜纹区域为生成中的估算值，完成后校正。今天按请求结束时间统计，主窗口历史仍沿用原口径。"))
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(16).frame(width: 308)
         }

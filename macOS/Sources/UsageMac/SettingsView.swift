@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, sources, connections, panel, orb, effects, network, prices, about
+    case general, sources, connections, panel, orb, effects, network, prices, api, about
     var id: String { rawValue }
 
     var symbol: String {
@@ -14,6 +14,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .effects: "sparkles"
         case .network: "arrow.up.arrow.down"
         case .prices: "tag"
+        case .api: "lock.shield"
         case .about: "info.circle"
         }
     }
@@ -24,10 +25,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .sources: language.text("Data sources", "数据来源")
         case .connections: language.text("Connections", "连接")
         case .panel: language.text("Menu bar", "菜单栏")
-        case .orb: language.text("Floating meter", "悬浮球")
+        case .orb: language.text("Floating windows", "悬浮窗")
         case .effects: language.text("Effects", "特效")
         case .network: language.text("Network traffic", "网络流量")
         case .prices: language.text("Prices", "模型价格")
+        case .api: "API"
         case .about: language.text("About", "关于")
         }
     }
@@ -39,6 +41,7 @@ struct SettingsView: View {
     private var language: Language { model.language }
     @Environment(\.colorScheme) private var colorScheme
     @State private var page: SettingsPage = .general
+    @State private var showCockpit = false
     @State private var sshDraft = ""
     @State private var scrollOffsets = SettingsScrollOffsets()
     @State private var windowVisible = false
@@ -98,6 +101,7 @@ struct SettingsView: View {
         case .effects: EffectsSettings(monitor: monitor, isActive: windowVisible && page == .effects)
         case .network: TrafficSettings(monitor: monitor)
         case .prices: PriceSettings(book: monitor.prices)
+        case .api: APISettings(monitor: monitor)
         case .connections: connections
         case .about: AboutSettings(language: language)
         }
@@ -129,6 +133,7 @@ struct SettingsView: View {
     private var connections: some View {
         Form {
             if (model.codexEnabled || model.claudeEnabled) && !model.demo {
+                if !model.sshHosts.isEmpty { LiveDeviceSettings(monitor: monitor) }
                 SSHHostSettings(model: model, draft: $sshDraft)
             }
             Section(language.text("Diagnostics", "诊断")) {
@@ -174,14 +179,31 @@ struct SettingsView: View {
             Section(language.text("This Mac", "此 Mac")) {
                 Toggle(language.text("Network and process rates", "网络和进程流量"), isOn: $monitor.options.showNetwork)
                 Toggle(language.text("CPU and memory", "CPU 和内存"), isOn: $monitor.options.showSystem)
-                Text(language.text("Live speed reads local logs while the menu, status readout or floating meter is enabled. CPU and memory are sampled only with the menu open.",
-                                   "菜单打开或启用菜单栏速度、悬浮球时读取本机日志。CPU 和内存仅在打开菜单时采样。"))
+                Text(language.text("Choose live devices in Connections. CPU, memory and network usage are always local to this Mac.",
+                                   "在「连接」中选择实时设备。CPU、内存和网络流量始终只统计此 Mac。"))
             }.font(.callout)
         }.settingsForm()
     }
 
     private var orb: some View {
         Form {
+            Section {
+                Picker(language.text("Floating window", "悬浮窗"), selection: $showCockpit) {
+                    Label(language.text("Floating meter", "悬浮球"), systemImage: "gauge.with.dots.needle.50percent").tag(false)
+                    Label(language.text("Neon cockpit", "霓虹坐舱"), systemImage: "rectangle.grid.1x2").tag(true)
+                }
+                .labelsHidden().pickerStyle(.segmented)
+                .accessibilityIdentifier("floating.kind")
+            }
+            if showCockpit {
+                NeonSettings(monitor: monitor, active: windowVisible && page == .orb)
+            } else {
+                orbControls
+            }
+        }.settingsForm()
+    }
+
+    @ViewBuilder private var orbControls: some View {
             Section {
                 HStack(spacing: 20) {
                     DialPreview(options: monitor.options, language: language, light: monitor.lightDial,
@@ -262,7 +284,6 @@ struct SettingsView: View {
                 Toggle(language.text("Click through (disables dragging)", "鼠标穿透（同时禁用拖动）"), isOn: $monitor.options.ignoreClicks)
                 Button(language.text("Reset position", "重置位置")) { monitor.resetPosition() }
             }
-        }.settingsForm()
     }
 
     private func stepper<Value: Strideable>(_ title: String, value: Binding<Value>, range: ClosedRange<Value>,
@@ -382,18 +403,9 @@ private struct SSHHostSettings: View {
 
     var body: some View {
         Section(language.text("SSH hosts", "SSH 主机")) {
-            Picker(language.text("Show usage for", "显示用量范围"), selection: $model.selectedUsageScope) {
+            Picker(language.text("History scope", "历史用量范围"), selection: $model.selectedUsageScope) {
                 ForEach(UsageScope.options(hosts: model.sshHosts)) { scope in
                     Text(scope.title(language)).tag(scope)
-                }
-            }
-            ForEach(model.sshHosts, id: \.self) { name in
-                HStack {
-                    Text(name)
-                    Spacer()
-                    Button(role: .destructive) { model.sshHosts.removeAll { $0 == name } } label: {
-                        Label(language.text("Remove", "移除") + " " + name, systemImage: "minus.circle")
-                    }.labelStyle(.iconOnly)
                 }
             }
             HStack {

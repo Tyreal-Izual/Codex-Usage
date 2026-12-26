@@ -8,7 +8,7 @@ See how fast Codex and Claude are writing in the menu bar. Open the dashboard fo
 
 ![Day and night meters showing lightning around the digits as simulated output jumps from 42 to 154 tok/s](img/macos/day-night.png)
 
-> **[v0.2.1 · Build 13](CHANGELOG.md#v021)** gives the menu dial [13 animated models](img/macos/vehicles.png). Preview any of them in Settings. Screenshots use demo data. See [what runs locally](docs/privacy.md) before enabling additional sources.
+> **[v0.3.0 · Build 23](CHANGELOG.md#v030)** combines token rates across your Mac and SSH hosts. Explore [usage history](#usage-history) by device or try the [Neon cockpit](#neon-cockpit). Public speed sharing starts off on every launch. [Data and privacy](docs/privacy.md)
 
 ## Download
 
@@ -24,22 +24,42 @@ To verify a release, download `Usage-macOS-arm64.zip` and `Usage-macOS-arm64.zip
 open /Applications/Usage.app --args --demo
 ```
 
+## Usage history
+
+Choose **Usage → [Usage history](img/macos/history-en.jpg)** in the sidebar. Overview remains the default. Filter by Codex, Claude Code or Claude Desktop and choose a preset or a custom range of up to 365 days. Comparisons use the immediately preceding interval of the same length. The default is 30 days.
+
+Switch between daily output, API-equivalent cost and sampled network traffic. Hover to inspect a day. The line shows average output speed for timed requests. Hatching marks today. **Export CSV** saves daily totals for the selected dates and sources. Cost includes subscription usage at estimated API rates and excludes unpriced requests.
+
+The top-right device picker defaults to **All devices** across this Mac and configured SSH hosts. Select this Mac or a single host to isolate it. The source filter, other dashboard pages and the live meter have independent selections.
+
+This page deduplicates completed requests across devices and archives, then groups them by the Mac’s local date. An offline notice identifies cached hosts and hosts excluded for lack of data. CSV includes the scope and offline counts. Traffic covers this Mac only and is hidden when viewing a remote host alone. Both Claude clients share a traffic counter. Unsampled dates remain blank.
+
 ## Use
 
 | In the menu | What to look for |
 | --- | --- |
-| Menu bar | The combined local output rate in tokens per second (tok/s). The number updates with the panel closed. Switch to an icon only in Settings. |
+| Menu bar | The combined output rate of selected devices in tokens per second (tok/s). The number updates with the panel closed. Switch to an icon only in Settings. |
 | Live chart | Choose 1, 2 or 5 minutes. The default is 2. Hover to inspect a sample. Dashes and hatching mark estimates. |
-| Sources | Today's output, estimated costs and available five-hour and weekly limits. The panel shows reset weekdays. The main window keeps the countdowns. |
+| Sources | Today's costs, output and speed cover selected devices. Limit bars show the percentage used. The white marker tracks elapsed time. Hover for half a second to inspect a window, click its bar to pin or dismiss. |
 | Agent | Solid dots pulse during generation and tool use. Idle parents show a gray ring and idle subtasks a solid gray dot. Both stay still. Hover for details, click to pin the card and click again to dismiss it. Choose score, relative speed or average speed in Settings. |
 | Today | Output, input including cache, requests, average speed and peak. **History** shows up to 14 of the most recent local daily rows for the selected client. |
 | Network and system | Transfer rates appear during traffic. CPU and memory sampling runs only while the panel is open and the section is enabled. |
 
-**Speed** combines concurrent output over the last three seconds, including first-token latency. During generation, recent responses inform the estimate. Usage corrects it as token records arrive. Live totals cover this Mac and use the local request end date. The chart continues across midnight. A warning flags unreadable complete records. Dashboard totals can differ because of session dates, archives and SSH deduplication. See [data boundaries](docs/development.md#data-boundaries).
+**Speed** combines concurrent output over the last three seconds, including first-token latency. During generation, recent responses inform the estimate. Usage corrects it as token records arrive. Live totals cover the devices selected in Connections and use the request end date in the Mac’s time zone. The chart continues across midnight. A warning flags unreadable complete records. Dashboard totals can differ because of session dates, archives and SSH deduplication. See [data boundaries](docs/development.md#data-boundaries).
 
 **Agent scores** use 1,000 as a reference and up to 20 timed responses from the last 30 minutes. Fewer than three produce `—`. Relative speed compares recent throughput with today's average for that source and model. One bolt in an agent row indicates Fast (including `priority` and `highspeed`), two indicate Superfast (including `ultrafast`). These badges require an explicit tier in the log. The meter’s lightning responds to changes in speed.
 
-## Local activity and floating meter
+## Neon cockpit
+
+![Neon cockpit showing an example lead change and the measured peak](img/macos/neon-cockpit.jpg)
+
+Open **Settings → Floating windows → Neon cockpit**. This independent ranking board starts off. [Preview the three sizes and day or night appearance](img/macos/cockpit-en.png) without turning it on. The settings sample runs on simulated data. The live board follows the devices selected in Connections. Choose Codex, Claude or both independently of the floating meter.
+
+Drag to move, release near an edge to snap and right-click for quick controls. Click a group with `+N` to see subagents. Their speeds already count toward the group. The LED strip marks current speed and today’s peak. The side gauge can show performance, measured reasoning speed and estimated cost per second. Restore interaction in Settings if click-through is enabled.
+
+The strip fills as speed increases. A gold marker tracks the measured daily peak. A streak marks a pass, and the new leader briefly lights the border gold. With at least two spare rows, a 30-second speed trace fills the gap. A break in sampling clears the trace. To reduce animation, select **Settings → Effects → Soft** or **Off**. The cockpit also respects Reduce Motion.
+
+## Live activity and floating meter
 
 | Setting | Default behavior |
 | --- | --- |
@@ -58,7 +78,7 @@ Existing settings keep custom size and opacity pairs. Older default pairs migrat
 
 ## Costs and network traffic
 
-**Click a price for its breakdown.** A source row shows that source's estimate for today. **Today → API equivalent** combines all enabled local sources. Usage multiplies each category's token count by its USD price per million and divides by one million. Uncached input, cache reads, cache writes and output are priced separately. Rounding happens after aggregation.
+**Click a price for its breakdown.** A source row shows that source's estimate for today. **Today → API equivalent** combines enabled sources on the selected live devices. Usage multiplies each category's token count by its USD price per million and divides by one million. Uncached input, cache reads, cache writes and output are priced separately. Rounding happens after aggregation.
 
 Use **Settings → Prices** to search by model or provider. Switch between Standard, Fast and Ultrafast to see prices, long-context thresholds and temporary rates. Usage checks whether an update is due about one minute after launch and every 24 hours thereafter. You can disable automatic checks or select **Check now**. If an update fails, Usage keeps the last valid cache or [bundled price table](model-prices.json). The next live read after an update reprices today's requests.
 
@@ -71,22 +91,27 @@ Click a price to compare request counts and subtotals by tier. At launch the bun
 | `<US$0.01` | Positive estimate below one cent. With unpriced requests too, the label reads `>US$0.00`. |
 | `—` | Data unavailable or every request unpriced |
 
+**Auto-review estimates.** Usage counts tokens and requests from identifiable ChatGPT guardian reviews. The estimator assigns zero cost to those `codex-auto-review` records from 2026-10-06 UTC onward. Earlier matching records remain unpriced. A model name alone does not qualify.
+
+**Subscription windows.** Each 5h or 7d row shows spend on this Mac and the estimated cap for the provider's reset period. Claude Code and Desktop share the Claude line. SSH hosts can use different accounts, so their activity contributes to daily totals and live speeds only. Deselecting this Mac or disabling costs hides window amounts. A dash indicates insufficient data. A ≥ prefix marks incomplete pricing. These API equivalents can differ from billed amounts and official limits.
+
 **Settings → Network traffic** separates Mac interface rates from agent process samples. Mac rates already include agent traffic and other apps. Both Claude clients share one process counter. Totals cover observed samples and can reset after a source change or a gap. Turn off process sampling to keep only Mac rates and disable network wake-up. Re-enabling it establishes a fresh baseline and excludes traffic while paused.
 
 ## Settings and shortcuts
 
-Press `⌘,` to open Settings. Use the native toolbar at the top to switch between nine panes. The window fits each pane and scrolls when space runs out. Settings follows the macOS light or dark appearance. Switching panes preserves scroll positions and any unsubmitted SSH host entry.
+Press `⌘,` to open Settings. Use the native toolbar at the top to switch between ten panes. The window fits each pane and scrolls when space runs out. Settings follows the macOS light or dark appearance. Switching panes preserves scroll positions and any unsubmitted SSH host entry.
 
 | Settings page | Controls and information |
 | --- | --- |
 | General | English or Chinese, automatic refresh, interval (15 seconds by default) and daily history rows (30 by default) |
 | Data sources | Codex, Claude, Isambard and Codex Radar switches, log locations and online sources |
-| Connections | SSH hosts, usage scope, setup checks and collector reconnection |
+| Connections | SSH hosts, live device switches, history scope, setup checks and collector reconnection |
 | Menu bar | Rate, chart, agent metric, project names, prices, history, network and system load |
-| [Floating meter](img/macos/meter-en.jpg) | Source, appearance, dial, size, scale, snapping, click-through, idle timers and network wake-up |
+| Floating windows | Independent controls for the [floating meter](img/macos/meter-en.jpg) and neon cockpit, including source, size and position |
 | [Effects](img/macos/effects-en.jpg) | Off, Soft, Vivid, Max and individual vehicle previews |
 | [Network traffic](img/macos/network-en.jpg) | Mac transfers, process counters and the shared network wake-up switch |
 | [Prices](img/macos/prices-en.jpg) | Daily updates, manual checks and searchable model prices by tier |
+| API | Opt-in public reporting, nickname, device ID, local simulation and request inspection. Off at launch. |
 | About | Build, source code, privacy and third-party notices |
 
 The [dashboard](img/macos/overview-en.jpg) orders sections as **Limits → Isambard → Models → Codex Reset Credits → Radar**. Select **Planned maintenance** to read the schedule. Codex and Claude limits each occupy a full row. Model cards sit side by side when space permits. Expand service details, check credit expiry and look for brief highlights when values change.
@@ -95,7 +120,17 @@ The [dashboard](img/macos/overview-en.jpg) orders sections as **Limits → Isamb
 
 - `⌘R` refreshes enabled sources, including SSH hosts, Radar and configured Claude `/usage` capture. **Reconnect** appears after a disconnect or 12 seconds of waiting.
 - **Export** saves current reports, update times and errors as JSON. The panel copy button copies only the time, input, output and request count.
-- Closing the main window leaves Usage running. Press `⌘Q` to quit. To pause live log reads, close the panel and turn off both the menu bar rate and floating meter. See [privacy and limitations](docs/privacy.md).
+- Closing the main window leaves Usage running. Press `⌘Q` to quit. To pause live log reads, close the panel and turn off the menu bar rate, floating meter, neon cockpit and API reporting or simulation. See [privacy and limitations](docs/privacy.md).
+
+## API reporting and previews
+
+**Public sharing starts off on every launch.** Use **Settings → API** to edit the public nickname and copy the stable `deviceId`. Neither editing nor copying triggers registration. Edit the name while sharing is off. The next confirmed start applies it to the same identity.
+
+Use **Test with sample data** or **Simulate locally** for in-memory verification. Neither mode contacts the leaderboard. Demo mode blocks public sharing.
+
+To publish, enable **Share for this launch** and confirm. Usage checks [Codex Radar](https://deng.codexradar.com/), registers or recognizes the device using a dedicated Keychain key, and submits required aggregates for enabled providers across this Mac and all configured SSH hosts. History and meter filters are independent. No historical usage is replayed.
+
+Stop in Settings or from the API button in the menu. Closing the window keeps Usage running. Quit with `⌘Q`. Stopping prevents new requests and does not retract previously delivered data. Read the [privacy guide](docs/privacy.md).
 
 ## Track Codex and Claude Code on SSH hosts
 
@@ -103,7 +138,10 @@ Local history comes directly from session files. Online Codex limits require an 
 
 1. Verify the SSH host key and configure noninteractive key or agent authentication. The remote worker requires Python 3.7 or later.
 2. Add an SSH alias or `user@host` under **Settings → Connections → SSH hosts**. For LAN access, allow Usage under **System Settings → Privacy & Security → Local Network**.
-3. Under **Show usage for**, choose All hosts (default), This Mac or one remote host. Dashboard views for both clients share the saved scope. The live panel and account limits stay local.
+3. Under **Live token speed**, include this Mac and any combination of SSH hosts. All devices start enabled. At least one must stay selected. The menu and floating meter show the combined output rate for the selected devices, subject to the existing provider filter.
+4. **History scope** controls the dashboard independently. Account limits, CPU, memory and network sampling stay local.
+
+While the meter is active, Usage keeps a single live SSH session per selected host. After the first read it collects changes to recent logs. A known disconnect stops that host's speed immediately. A silent stream drops out of the total after three seconds. The app retries automatically. Already synced requests remain in memory during retries. Turn off a host’s switch to exclude it from live totals. The minus button removes it from both live and historical collection.
 
 All hosts shows local usage, additional deduplicated SSH usage and the full total. Codex merges by session ID and Claude by request. After the first scan, the worker parses changed files. Offline hosts retain the last successful snapshot. Press `⌘R` to retry. On Windows with PowerShell, if `python3` opens the Microsoft Store, the worker also checks PATH and the user’s Anaconda and Miniconda installations.
 
@@ -113,7 +151,7 @@ All hosts shows local usage, additional deduplicated SSH usage and the full tota
 | --- | --- |
 | Claude has tokens but no limits | History uses local logs. The limit bars need a [capture snapshot](docs/claude-setup.md). |
 | A local command such as `/model` leaves the meter idle | Command messages alone do not start a generation estimate. An expanded prompt that sends a request still counts. |
-| The meter vanishes when idle | Disable both timers in **Floating meter → Idle behavior**. An enabled hidden meter still waits for activity. |
+| The meter vanishes when idle | Disable both timers in **Floating windows → Floating meter → Idle behavior**. An enabled hidden meter still waits for activity. |
 | A price or score shows `—` | Check the model and tier in **Prices**. Scores need three timed responses. Tool success requires three known results. |
 | No reports after a connection change | Open **Settings → Connections → Check setup**, then reconnect the collectors if necessary. |
 
