@@ -46,9 +46,15 @@ class QuotaSession(Session):
     def __init__(self, *args):
         super().__init__(*args)
         self.observations = {}
+        self.account_marker = None
 
     def codex(self, row, stamp):
         payload = obj(row.get("payload"))
+        if row.get("type") == "session_meta" and not self.created:
+            account = payload.get("creator_account_id")
+            if isinstance(account, str) and account.strip():
+                # Process-local comparison only. Neither the ID nor the marker leaves this reader.
+                self.account_marker = hash(account.strip())
         if row.get("type") == "event_msg" and payload.get("type") == "token_count":
             limits = obj(payload.get("rate_limits"))
             if limits.get("limit_id") in (None, "codex") and stamp >= self.midnight:
@@ -75,7 +81,8 @@ class Spend:
 
 
 class Ledger:
-    def __init__(self, entries):
+    def __init__(self, entries, unfinished=()):
+        self.unfinished = sorted(unfinished)
         self.ends = []
         self.cost = [0.]
         self.unknown = [0]
@@ -94,8 +101,10 @@ def estimate(ledger, point, seconds, observations, now, incomplete):
     if not start <= now < point.reset or point.at > now + 60:
         return {}
     spend = ledger.between(start, now)
+    pending = bisect_right(ledger.unfinished, now) - bisect_left(ledger.unfinished, start)
+    incomplete = incomplete or pending > 0
     result = dict(reset=point.reset, requests=spend.requests, cost=spend.cost,
-                  unknown=spend.unknown, incomplete=incomplete, periods=0)
+                  unknown=spend.unknown, unfinished=pending, incomplete=incomplete, periods=0)
     # Align the numerator to the vendor's snapshot. Charges since then are
     # visible in spend but must not inflate the inferred denominator.
     candidates = [point]
@@ -147,6 +156,7 @@ class QuotaUsage(TranscriptReader):
     def __init__(self, codex, claude):
         super().__init__(codex, claude)
         self.history = {}
+        self.accounts = frozenset()
         self.version = None
 
     def report(self, windows, enabled, prices, now=None):
@@ -167,16 +177,24 @@ class QuotaUsage(TranscriptReader):
         # A stable day boundary lets the scanner reuse offsets across menu visits.
         floor = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp() - LOOKBACK
         self.scan(frozenset(provider for provider, _ in requests), now, floor)
+        accounts = frozenset(s.account_marker for s in self.files.values() if s.account_marker is not None)
+        if accounts != self.accounts:
+            self.history = {k: p for k, p in self.history.items() if k[0] != "codex"}
+            self.accounts = accounts
         if self.summary is None or self.version != prices.version:
             entries = defaultdict(list)
+            unfinished = defaultdict(list)
             for session, r in unique_responses(self.files.values()):
-                if not r.final or r.end < floor:
+                if r.end < floor:
                     continue
                 source = "codex" if session.source == "codex" else "claude"
+                if not r.final:
+                    unfinished[source].append(r.end)
+                    continue
                 amount = api_estimate(r.model, r.inputs, r.cached or 0, r.output, r.writes, r.hour_writes,
                                       tier=r.tier, stamp=r.end, table=prices, chatgpt_review=session.chatgpt_review)
                 entries[source].append((r.end, amount))
-            self.summary = {s: Ledger(entries[s]) for s in ("codex", "claude")}
+            self.summary = {s: Ledger(entries[s], unfinished[s]) for s in ("codex", "claude")}
             self.version = prices.version
         self.history = {k: p for k, p in self.history.items() if p.reset >= floor}
         for session in self.files.values():
@@ -188,6 +206,14 @@ class QuotaUsage(TranscriptReader):
         for (source, seconds), point in requests.items():
             self.history[source, seconds, point.plan, point.reset] = point
             candidates = [p for (s, duration, _, _), p in self.history.items() if s == source and seconds == duration]
-            output[f"{source}-{seconds}"] = estimate(self.summary[source], point, seconds, candidates, now,
-                                                      self.skipped > 0)
+            result = estimate(self.summary[source], point, seconds, candidates, now, self.skipped > 0)
+            if source == "codex" and len(accounts) > 1:
+                # Do not infer a single subscription cap from multiple accounts.
+                result = dict(reset=point.reset, multipleAccounts=True)
+            elif source != "codex" or not accounts:
+                if "confidence" in result:
+                    result["confidence"] = "low"
+                result.pop("coverage", None)
+                result.pop("account", None)
+            output[f"{source}-{seconds}"] = result
         return output

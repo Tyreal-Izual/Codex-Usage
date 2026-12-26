@@ -46,7 +46,10 @@ struct PerformanceCard: View {
     var close: () -> Void
     private var l: Language { monitor.model.language }
     private var row: JSONValue {
-        monitor.data["agents"].items.first { $0["id"].text == agentID } ?? .null
+        if agentID.hasPrefix("neon-") {
+            return monitor.data["board"]["agents"].items.first { "neon-" + $0["id"].text == agentID } ?? .null
+        }
+        return monitor.data["agents"].items.first { $0["id"].text == agentID } ?? .null
     }
     private var performance: JSONValue { row["performance"] }
     private var n: Int { Int(performance["samples"].number ?? 0) }
@@ -56,14 +59,18 @@ struct PerformanceCard: View {
             header.padding(.horizontal, 14).padding(.vertical, 12)
             Divider().padding(.horizontal, 14)
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    summary
-                    group(l.text("Speed", "速度"), [.output, .latency, .thinking])
-                    group(l.text("Efficiency", "效率"), [.pace, .duration, .success, .cache])
-                    behavior
-                    Divider()
-                    footer
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                if performance == .null && agentID.hasPrefix("neon-") {
+                    ProgressView().controlSize(.small).padding()
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        summary
+                        group(l.text("Speed", "速度"), [.output, .latency, .thinking])
+                        group(l.text("Efficiency", "效率"), [.pace, .duration, .success, .cache])
+                        behavior
+                        Divider()
+                        footer
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                }
             }.scrollBounceBehavior(.basedOnSize)
         }
         .monospacedDigit()

@@ -49,6 +49,31 @@ class LiveUsageTests(unittest.TestCase):
         frame = stream.read(self.sources, self.midnight)
         return (previous or Snapshot()).apply("lab" if stream is self.lab else "pc", self.sources, frame, self.now)
 
+    def test_live_clock_alignment_with_delay_and_no_log_root(self):
+        from ssh_live import ClockSamples
+        for offset in (-5, 0, 5):
+            stream = Stream(self.root/"lab", self.root/"lab", "lab")
+            self.t += offset
+            self.lab_file.write_text(self.codex(output=90))
+            self.t -= offset
+            frame = stream.read(self.sources, self.midnight)
+            frame["clock"] = [self.now + offset + .01, self.now + offset + .21]
+            timing = ClockSamples()
+            skew, rtt = timing.observe(frame, self.now, self.now+.22)
+            self.assertAlmostEqual(skew, offset, places=5)
+            self.assertAlmostEqual(rtt, 20, places=2)
+            state = Snapshot().apply("lab", self.sources, frame, self.now, skew, rtt)
+            rates = [self.reader.snapshot(self.sources, now=self.now+i, local=False,
+                                         remote={"lab": state})["speed"] for i in range(3)]
+            self.assertEqual(rates, [30, 20, 10])
+            # A slower sample must not shift existing records.
+            frame["clock"] = [self.now+offset+.6] * 2
+            self.assertEqual(timing.observe(frame, self.now, self.now+.9)[0], skew)
+        empty = Stream(self.root/"none",self.root/"none","empty")
+        info = self.snap(empty)
+        self.assertEqual(info.missing_sources, ("claude", "codex"))
+        self.assertEqual(info.status, "online")
+
     def test_sum_deduplicates_and_prices_on_mac(self):
         self.mac_file.write_text(self.codex("mac", "r0", 90))
         self.lab_file.write_text(self.codex())

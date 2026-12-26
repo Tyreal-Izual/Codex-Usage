@@ -60,8 +60,15 @@ class PreviewWindow:
         if reset or activity.summary is not self._local_summary or revisions != self._remote_revision:
             self._local_summary = activity.summary
             self._remote_revision = revisions
-            records = indexed_responses(sessions)
-            self._recent = recent_responses(records.values())
+            if getattr(activity, "shared_scope", None) == (True, dict(revisions)):
+                by_key = {s.key: s for s in sessions}
+                records = {k: (by_key[key], row) for k, (key, row) in activity.day.window.items()}
+                self._recent = activity.day.recent
+            else:
+                # Reporting always covers all configured devices. A filtered
+                # meter must never narrow that scope.
+                records = indexed_responses(sessions)
+                self._recent = recent_responses(records.values())
             self._seen = {key: prior for key, prior in self._seen.items() if prior[0] >= now - 120}
             for key, (session, row) in records.items():
                 if not row.final or row.end < now - 120 or row.end > now + 1 or key in self._seen:

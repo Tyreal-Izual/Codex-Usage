@@ -116,6 +116,9 @@ struct ActivityTotals: View {
                     metric(l.text("Requests", "请求"), data == .null ? "—" : String(Int(monitor.total("requests"))))
                     metric(l.text("Average speed", "平均速度"), data["average"].number.map { MeterPalette.speed($0) + " tok/s" } ?? "—")
                 }
+                if monitor.total("unfinished") > 0 {
+                    UnfinishedNotice(count: Int(monitor.total("unfinished")), language: l)
+                }
                 HStack {
                     Label(l.text("Peak today", "今日峰值"), systemImage: "flag.checkered")
                     Spacer()
@@ -167,5 +170,16 @@ private struct ActivityHistory: View {
                 }.font(.caption.monospacedDigit())
             }
         }
+    }
+}
+
+struct UnfinishedNotice: View {
+    let count: Int
+    let language: Language
+
+    var body: some View {
+        Label(language.text("Excluded \(count) unfinished Claude responses",
+                            "未计入 \(count) 条未结束的 Claude 回复"), systemImage: "clock")
+            .font(.caption).foregroundStyle(.secondary)
     }
 }

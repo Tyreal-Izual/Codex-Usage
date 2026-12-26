@@ -1,6 +1,7 @@
 """Demand-driven SSH streams. Never wait for a host on the Mac meter's report thread."""
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import lru_cache
@@ -73,7 +74,55 @@ def response(row):
                     counter(writes), counter(hour))
 
 
-def read_session(key, host, data, previous, sources):
+class ClockSamples:
+    """Estimate remote minus Mac time, excluding time spent scanning logs."""
+    def __init__(self):
+        self.samples = deque(maxlen=8)
+        self.offset = 0.
+
+    def observe(self, frame, sent, received):
+        stamps = frame.get("clock") if isinstance(frame, dict) else None
+        if not isinstance(stamps, list) or len(stamps) != 2:
+            return self.offset, None
+        start, end = map(timestamp, stamps)
+        rtt = received - sent - (end - start)
+        offset = (start - sent + end - received) / 2
+        if end < start or not -0.001 <= rtt <= 5 or abs(offset) > 86400:
+            return self.offset, None
+        rtt = max(0., rtt)
+        if self.samples and abs(offset - self.offset) > max(1, rtt):
+            self.samples.clear()  # Host woke up or adjusted its clock.
+        self.samples.append((rtt, offset))
+        best = min(self.samples, key=lambda sample: sample[0])[1]
+        # Ignore sub-frame jitter so a heartbeat does not invalidate the day.
+        if abs(best - self.offset) >= .05:
+            self.offset = round(best, 3)
+        return self.offset, round(rtt * 1000, 1)
+
+
+def shifted(value, offset):
+    return value - offset if value else value
+
+
+def shift_response(row, offset):
+    return replace(row, start=shifted(row.start, offset), end=shifted(row.end, offset),
+                   first=shifted(row.first, offset))
+
+
+def realign(session, change):
+    """Copy on calibration changes. Do not mutate a snapshot being rendered."""
+    result = SimpleNamespace(**vars(session))
+    result.epoch = object()
+    result.responses = {k: shift_response(r, change) for k, r in session.responses.items()}
+    result.tools = ToolTimeline()
+    result.tools.calls = {k: replace(t, start=shifted(t.start, change), end=shifted(t.end, change))
+                          for k, t in session.tools.calls.items()}
+    for key in ("created", "last", "start"):
+        setattr(result, key, shifted(getattr(session, key), change))
+    return result
+
+
+def read_session(key, host, data, previous, sources, skew=0.):
     require(type(data) is dict and type(data["reset"]) is bool)
     source = data["source"]
     require(source in ("codex", "claude", "desktop") and
@@ -87,27 +136,32 @@ def read_session(key, host, data, previous, sources):
         require(previous is not None)
         rows = previous.responses
     replaced = {digest(k) for k in data["replaced"]}
+    epoch = object() if data["reset"] or replaced.intersection(rows) or rows.keys() & data["responses"].keys() else previous.epoch
     if data["responses"] or replaced.intersection(rows):
         rows = rows.copy()
         for k in replaced:
             rows.pop(k, None)
-        rows.update({digest(k): response(v) for k, v in data["responses"].items()})
+        for k, v in data["responses"].items():
+            row = response(v)
+            rows[digest(k)] = shift_response(row, skew) if skew else row
     tools = ToolTimeline()
     require(type(data["tools"]) is list and len(data["tools"]) <= 64)
     for i, call in enumerate(data["tools"]):
         require(type(call) is list and len(call) == 4)
         start, group, end, failed = call
         require(failed is None or type(failed) is bool)
-        tools.calls[i] = Tool(timestamp(start), counter(group), None if end is None else timestamp(end), failed)
+        tools.calls[i] = Tool(shifted(timestamp(start), skew), counter(group),
+                              None if end is None else shifted(timestamp(end), skew), failed)
     # Synthetic paths are only used to rank archive hand-offs. No paths or
     # project names are included in the wire protocol.
     path = Path("archived_sessions" if data["archived"] else "sessions", key)
     return SimpleNamespace(
-        key=key, identity=digest(data["identity"]), host=host, project="", source=source,
+        key=key, identity=digest(data["identity"]), host=host, project="", source=source, epoch=epoch,
         chatgpt_review=source == "codex" and data.get("chatgpt_review") is True,
         parent_identity=digest(data["parent"]) if "parent" in data else None,
         path=path.with_suffix(".zst" if data["compressed"] else ".jsonl"),
-        created=timestamp(data["created"]), last=timestamp(data["last"]), start=timestamp(data["start"]),
+        created=shifted(timestamp(data["created"]), skew), last=shifted(timestamp(data["last"]), skew),
+        start=shifted(timestamp(data["start"]), skew),
         offset=counter(data["offset"]), child=data["child"], phase=data["phase"], model=text(data["model"]),
         effort=text(data["effort"]), tier=text(data["tier"]), request_tier="", tools=tools,
         responses=rows, replaced_legacy=replaced, response_key=digest)
@@ -120,6 +174,9 @@ class Snapshot:
     status: str = "connecting"
     synced: float | None = None
     skipped: int = 0
+    clock_offset: float = 0.
+    rtt_ms: float | None = None
+    missing_sources: tuple = ()
 
     def current(self, now):
         if self.status != "online" or self.synced is None:
@@ -131,19 +188,26 @@ class Snapshot:
             return replace(self, status="delayed")
         return self
 
-    def apply(self, host, sources, frame, sent):
+    def apply(self, host, sources, frame, sent, skew=0., rtt=None):
         require(type(frame) is dict and frame["version"] == 1 and type(frame["reset"]) is bool)
         require(type(frame["files"]) is dict and type(frame["removed"]) is list)
         skipped = counter(frame["skipped"])
-        if not frame["reset"] and not frame["files"] and not frame["removed"]:
-            return replace(self, status="online", synced=sent, skipped=skipped)
+        missing = frame.get("missingSources", [])
+        require(type(missing) is list and all(s in sources for s in missing))
+        metadata = dict(status="online", synced=sent, skipped=skipped, clock_offset=skew,
+                        rtt_ms=rtt, missing_sources=tuple(missing))
+        change = skew - self.clock_offset
+        if not frame["reset"] and not frame["files"] and not frame["removed"] and not change:
+            return replace(self, **metadata)
         files = {} if frame["reset"] else self.files.copy()
-        history_changed = frame["reset"] or bool(frame["removed"])
+        if change:
+            files = {k: realign(session, change) for k, session in files.items()}
+        history_changed = frame["reset"] or bool(frame["removed"]) or bool(change)
         for key in frame["removed"]:
             files.pop(digest(key), None)
         for key, data in frame["files"].items():
             previous = files.get(digest(key))
-            current = read_session(key, host, data, previous, sources)
+            current = read_session(key, host, data, previous, sources, skew)
             files[key] = current
             # Phase and tool-only updates affect the agent rows but don't
             # require recomputing everyone's daily chart and price breakdown.
@@ -153,7 +217,7 @@ class Snapshot:
                     or current.source != previous.source or current.created != previous.created):
                 history_changed = True
         return Snapshot(files=files, revision=object() if history_changed else self.revision,
-                        status="online", synced=sent, skipped=skipped)
+                        **metadata)
 
 
 class Link:
@@ -196,6 +260,7 @@ class Link:
                               stderr=subprocess.DEVNULL) as proc:
             self.process = proc
             first = True
+            clock = ClockSamples()
             try:
                 if self.closed.is_set():
                     return
@@ -211,13 +276,15 @@ class Link:
                     proc.stdin.write((json.dumps(request) + "\n").encode("ascii"))
                     proc.stdin.flush()
                     line = proc.stdout.readline(MAX_FRAME + 1)
+                    received = time.time()
                     if not line:
                         raise EOFError
                     require(len(line) <= MAX_FRAME and line.endswith(b"\n"))
                     frame = json.loads(line)
                     if first:
                         require(type(frame) is dict and frame.get("reset") is True)
-                    self.snapshot = self.snapshot.apply(self.host, self.sources, frame, sent)
+                    skew, rtt = clock.observe(frame, sent, received)
+                    self.snapshot = self.snapshot.apply(self.host, self.sources, frame, sent, skew, rtt)
                     if first:
                         remember_powershell(self.host, self.powershell)
                     first = False

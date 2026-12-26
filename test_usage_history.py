@@ -32,6 +32,25 @@ class HistoryTests(unittest.TestCase):
     def report(self):
         return self.history.report(self.sources, BUNDLED, self.first, force=True)
 
+    def test_closed_day_survives_cleanup_restart_and_restoration(self):
+        self.session.write_text(self.context()+self.usage("r", 30))
+        self.report()
+        saved = self.session.with_suffix(".retired")
+        self.session.rename(saved)
+        self.history = UsageHistory(self.root, self.root, self.root)
+        result = self.report()
+        self.assertEqual(result["rows"][0]["output"], 75)
+        self.assertEqual(result["retainedDays"], [self.first])
+        self.assertEqual(self.history.cached(self.sources, self.first)["rows"], result["rows"])
+        self.assertFalse(self.history.report({"claude"}, BUNDLED, self.first, force=True)["rows"])
+        self.assertEqual(self.report()["rows"][0]["output"], 75)
+        saved.rename(self.session)
+        self.assertEqual(self.report()["retainedDays"], [])
+        self.assertEqual(self.report()["rows"][0]["output"], 75)
+        self.session.rename(saved)
+        self.assertFalse(self.history.report(self.sources, BUNDLED, self.first, force=True, rebuild=True)["rows"])
+        self.assertFalse(self.report()["rows"])
+
     def context(self):
         return (self.row(1, "session_meta", payload=dict(id="private-session-id",cwd="/confidential/path")) +
                 self.row(2, "turn_context", payload=dict(model="gpt-6.1-sol", service_tier="fast")))
@@ -60,7 +79,9 @@ class HistoryTests(unittest.TestCase):
             f.write(patch_line[26:])
         self.assertEqual(self.report()["rows"][0]["output"],275)
         self.session.unlink()
-        self.assertEqual(self.report()["rows"], [day])
+        self.assertEqual(self.report()["rows"][0]["output"], 275)
+        rebuilt = self.history.report(self.sources, BUNDLED, self.first, force=True, rebuild=True)
+        self.assertEqual(rebuilt["rows"], [day])
 
     def test_claude_only_final_unique_and_separate_desktop(self):
         for entry, key in [("claude-desktop", "desktop"),("cli", "claude")]:
@@ -75,6 +96,8 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual({r["source"] for r in rows},{"desktop","claude"})
         for row in rows:
             self.assertEqual((row["requests"],row["unknown"],row["inputs"],row["output"]),(1,1,80,13))
+        # The two clients copied the same unfinished message id.
+        self.assertEqual(sum(r["unfinished"] for r in rows), 1)
         self.sources={"codex"}
         self.assertEqual(self.report()["rows"],[])
 

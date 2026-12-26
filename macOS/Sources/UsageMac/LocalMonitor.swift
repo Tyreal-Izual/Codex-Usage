@@ -301,6 +301,7 @@ final class LocalMonitor {
     @ObservationIgnored private var lastSystemTick = -Double.infinity
     @ObservationIgnored private var orb: OrbController?
     @ObservationIgnored private var neonPanel: NeonController?
+    @ObservationIgnored var boardDetail: String?
     var orbFrame: CGRect? { orb?.visibleFrame }
     var neonLight: Bool { neon.appearance.isLight(systemIsLight: systemIsLight) }
     private static let neonKey = "neonCockpit.v1"
@@ -489,6 +490,7 @@ final class LocalMonitor {
     private func poll() async {
         let selection = model.sources
         let devices = model.liveDevices
+        let configuredHosts = model.sshHosts
         let previewID = reportingRun
         let board = neon.enabled ? neon.source : nil
         let request = demand
@@ -508,15 +510,19 @@ final class LocalMonitor {
             else {
                 value = try await model.localActivity(traffic: request.processes, compact: !panelVisible,
                                                       trafficOnly: !request.activity, trafficSession: session, mockRun: previewID,
-                                                      schedule: uploader.runID == nil ? nil : uploader.schedule, board: board)
+                                                      schedule: uploader.runID == nil ? nil : uploader.schedule, board: board,
+                                                      boardDetail: board == nil ? nil : boardDetail)
             }
-            guard board == (neon.enabled ? neon.source : nil), !Task.isCancelled, previewID == reportingRun, selection == model.sources, devices == model.liveDevices,
-                  request == demand, session == trafficSession else { return }
+            guard !Task.isCancelled, previewID == reportingRun, selection == model.sources,
+                  configuredHosts == model.sshHosts else { return }
+            // A change of presentation cannot discard the all-device report.
             if previewID != nil {
                 if model.demo { simulation.demoTick() }
                 else if uploader.runID == previewID { uploader.consume(value["mock"]) }
                 else { simulation.consume(value["mock"]) }
             }
+            guard board == (neon.enabled ? neon.source : nil), devices == model.liveDevices,
+                  request == demand, session == trafficSession else { return }
             if sampledDevices != devices || devices.contains(where: { device in
                 guard let host = device.remoteHost else { return false }
                 return data["devices"][host]["state"].text != "online" &&

@@ -1,6 +1,22 @@
 import SwiftUI
 
 enum LiveDeviceStatus {
+    static func diagnostics(_ info: JSONValue, language l: Language) -> String {
+        var lines: [String] = []
+        if let ms = info["rttMs"].number {
+            let rtt = ms < 1 ? "<1" : String(Int(ms.rounded()))
+            let skew = info["clockOffset"].number ?? 0
+            let offset = String(format: "%+.2f", skew)
+            lines.append(l.text("Round trip \(rtt) ms · Clock offset \(offset) s",
+                                "往返 \(rtt) ms · 时钟偏差 \(offset) 秒"))
+        }
+        let missing = info["missingSources"].items.map { MeterPalette.name($0.text) }.joined(separator: ", ")
+        if !missing.isEmpty {
+            lines.append(l.text("Log directory not detected · ", "未检测到日志目录 · ") + missing)
+        }
+        return lines.joined(separator: "\n")
+    }
+
     static func reading(speed: Double, phase: String, language l: Language) -> String {
         if speed >= 0.5 { return MeterPalette.speed(speed) + " tok/s" }
         switch phase {
@@ -53,11 +69,15 @@ struct LiveDeviceSettings: View {
                         let info = device.remoteHost.map { monitor.data["devices"][$0] } ?? .null
                         let stale = ["offline", "delayed"].contains(info["state"].text)
                         HStack(spacing: 5) {
-                            if stale || (info["skipped"].number ?? 0) > 0 {
+                            if stale || (info["skipped"].number ?? 0) > 0 || !info["missingSources"].items.isEmpty
+                                || abs(info["clockOffset"].number ?? 0) >= 5 {
                                 Image(systemName: stale ? "wifi.slash" : "exclamationmark.triangle")
                                     .foregroundStyle(.orange)
                             }
                             Text(status(device))
+                            if !stale, let ms = info["rttMs"].number {
+                                Text(ms < 1 ? "<1 ms" : "\(Int(ms.rounded())) ms").font(.caption)
+                            }
                         }
                         .font(.callout).foregroundStyle(.secondary).monospacedDigit().fixedSize()
                         .help(detail(device, info: info))
@@ -102,6 +122,10 @@ struct LiveDeviceSettings: View {
             let result = monitor.data["devices"][host]
             switch result["state"].text {
             case "online":
+                if result["missingSources"].items.count >= model.sources.intersection(["codex", "claude"]).count,
+                   !result["missingSources"].items.isEmpty {
+                    return l.text("Online · no logs", "在线 · 未检测到日志")
+                }
                 return LiveDeviceStatus.reading(speed: result["speed"].number ?? 0,
                                                 phase: result["phase"].text, language: l)
             case "delayed": return l.text("Delayed", "同步延迟")
@@ -115,6 +139,8 @@ struct LiveDeviceSettings: View {
 
     private func detail(_ device: UsageScope, info: JSONValue) -> String {
         var text = status(device)
+        let diagnostic = LiveDeviceStatus.diagnostics(info, language: l)
+        if !diagnostic.isEmpty { text += "\n" + diagnostic }
         if let synced = info["synced"].number {
             let time = Date(timeIntervalSince1970: synced)
                 .formatted(.dateTime.month().day().hour().minute().second().locale(l.locale))

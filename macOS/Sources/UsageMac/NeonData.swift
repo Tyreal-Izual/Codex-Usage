@@ -44,6 +44,8 @@ struct NeonAgent: Identifiable, Equatable {
     var speed: Double
     var score: Double?
     var last: Double = 0
+    var contributor: String?
+    var scoreID: String { contributor ?? id }
     var children: [NeonAgent] = []
     var working: Bool { phase != "idle" || speed > 0 }
     var family: MeterAgent { source == "codex" ? .codex : .claude }
@@ -62,14 +64,20 @@ struct NeonReading: Equatable {
     var rows: [NeonAgent] = []
     var tick: Double = 0
     var available = true
+    var estimated = false
     var active: Bool { generating > 0 || tools > 0 || speed >= 0.5 }
     var score: Double? {
-        Self.bestScore(rows)
+        top?.score
     }
 
-    private static func bestScore(_ agents: [NeonAgent]) -> Double? {
+    var top: NeonAgent? { Self.best(rows) }
+
+    private static func best(_ agents: [NeonAgent]) -> NeonAgent? {
         let active = agents.filter(\.working)
-        return (active.isEmpty ? agents : active).compactMap(\.score).max()
+        return (active.isEmpty ? agents : active).filter { $0.score != nil }.max {
+            if $0.score == $1.score { return $0.id > $1.id }
+            return ($0.score ?? 0) < ($1.score ?? 0)
+        }
     }
 
     static func read(_ data: JSONValue, selection: String, showProjects: Bool, available: Bool) -> Self {
@@ -93,7 +101,8 @@ struct NeonReading: Equatable {
                     output: ids.reduce(0) { $0 + (data["sources"][$1]["output"].number ?? 0) },
                     cost: costs.amount, partial: costs.unknown > 0, thinking: b["thinking"].number ?? 0,
                     spend: b["spend"].number, generating: agents.filter { $0.phase == "generating" }.count,
-                    tools: agents.filter { $0.phase == "tools" }.count, rows: groups(agents), tick: data["timestamp"].number ?? 0)
+                    tools: agents.filter { $0.phase == "tools" }.count, rows: groups(agents), tick: data["timestamp"].number ?? 0,
+                    estimated: ids.contains { data["sources"][$0]["estimated"].flag == true })
     }
 
     static func groups(_ items: [NeonAgent]) -> [NeonAgent] {
@@ -119,7 +128,11 @@ struct NeonReading: Equatable {
         }
         return roots.values.map { group in
             var sorted = group
-            if let root = all[group.id] { sorted.score = bestScore([root] + group.children) }
+            if let root = all[group.id] {
+                let winner = best([root] + group.children)
+                sorted.score = winner?.score
+                sorted.contributor = winner?.id
+            }
             sorted.children.sort { $0.speed != $1.speed ? $0.speed > $1.speed : $0.id < $1.id }
             return sorted
         }
@@ -161,43 +174,63 @@ struct NeonReading: Equatable {
 /// the challenger is clearly faster. A new entry is not an overtake.
 struct NeonRanking {
     private var order: [String] = []
-    private var contenders = Set<String>()
+    private struct Reading {
+        let speed, last: Double
+        func leads(_ other: Self) -> Bool {
+            if speed < 0.05 && other.speed < 0.05 { return last > other.last + 1 }
+            return speed > other.speed * 1.1 + 1
+        }
+    }
+    private var previousSample: [String: Reading] = [:]
+    private(set) var gains: [String: Int] = [:]
     private(set) var passed = Set<String>()
     private(set) var newLeader = false
 
     mutating func update(_ rows: [NeonAgent]) -> [NeonAgent] {
         let agents = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let retained = order.filter { agents[$0] != nil }
-        let previous = Dictionary(uniqueKeysWithValues: retained.enumerated().map { ($1, $0) })
+        let previous = Set(retained)
         var next = retained.compactMap { agents[$0] }
         let bySpeed = agents.values.sorted { a,b in
             if a.speed != b.speed { return a.speed > b.speed }
             if a.last != b.last { return a.last > b.last }
             return a.id < b.id
         }
-        for row in bySpeed where previous[row.id] == nil {
+        for row in bySpeed where !previous.contains(row.id) {
             let slot = next.firstIndex { $0.speed < row.speed } ?? next.endIndex
             next.insert(row, at: slot)
         }
         passed.removeAll()
-        var pending = Set<String>()
+        gains.removeAll()
+        // Compare against the last sample, including non-adjacent groups.
+        // This gives pairwise hysteresis without storing a quadratic matrix.
+        let sample = agents.mapValues { Reading(speed: $0.speed, last: $0.last) }
+        let baseline = Dictionary(uniqueKeysWithValues: next.enumerated().map { ($1.id, $0) })
         for i in next.indices.dropFirst() {
             var j = i
             while j > 0 {
                 let a = next[j], b = next[j-1]
-                let gap = a.speed > b.speed * 1.1 + 1
-                let challenge = a.id + "/" + b.id
-                let idle = a.speed < 0.05 && b.speed < 0.05
-                let clear = a.speed > 2 * b.speed + 20
-                if gap { pending.insert(challenge) }
-                guard (idle && a.last > b.last) || clear || (gap && contenders.contains(challenge)) else { break }
-                if !idle && previous[a.id] != nil && previous[b.id] != nil { passed.insert(a.id) }
+                let sustained: Bool
+                if let first = previousSample[a.id], let second = previousSample[b.id],
+                   let challenger = sample[a.id], let defender = sample[b.id] {
+                    sustained = first.leads(second) && challenger.leads(defender)
+                } else {
+                    sustained = false
+                }
+                guard a.speed > 2 * b.speed + 20 || sustained else { break }
                 next.swapAt(j, j-1)
                 j -= 1
             }
         }
-        newLeader = next.first.map { passed.contains($0.id) && previous[$0.id] != 0 } ?? false
-        contenders = pending
+        for (index, row) in next.enumerated() {
+            let rise = (baseline[row.id] ?? index) - index
+            if rise > 0 && row.speed >= 0.05 {
+                gains[row.id] = rise
+                passed.insert(row.id)
+            }
+        }
+        newLeader = next.first.map { passed.contains($0.id) } ?? false
+        previousSample = sample
         order = next.map(\.id)
         return next
     }
@@ -211,21 +244,16 @@ struct NeonList {
     let omitted: [NeonAgent]
 
     init(rows: [NeonAgent], expanded: String?, capacity: Int) {
-        let selected = rows.first { $0.id == expanded }
-        let slots = max(0, capacity - 1)
-        let childCount = min(slots, selected?.children.count ?? 0)
-        let needsSummary = rows.count > capacity - childCount
-        let count = max(1, capacity - childCount - (needsSummary ? 1 : 0))
-        var groups = Array(rows.prefix(count))
-        if let selected, !groups.contains(where: { $0.id == selected.id }) {
-            groups = Array(groups.dropLast()) + [selected]
-        }
-        let ids = Set(groups.map(\.id))
-        visible = groups
-        omitted = rows.filter { !ids.contains($0.id) }
-        let remaining = max(0, capacity - groups.count - (omitted.isEmpty ? 0 : 1))
-        children = Array((selected?.children ?? []).prefix(remaining))
+        let count = rows.count > capacity ? max(0, capacity - 1) : capacity
+        visible = Array(rows.prefix(count))
+        omitted = Array(rows.dropFirst(count))
+        let space = capacity - visible.count - (omitted.isEmpty ? 0 : 1)
+        let all = visible.first { $0.id == expanded }?.children ?? []
+        // Overflow opens a scrollable inspector instead of displacing a leader.
+        children = all.count <= space ? all : []
+        overflow = all.count > space ? all : []
     }
+    let overflow: [NeonAgent]
 }
 
 /// A short in-memory strip of the displayed rate. Never interpolate across

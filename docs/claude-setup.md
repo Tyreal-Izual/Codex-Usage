@@ -10,6 +10,8 @@ Enable **Claude Code + Desktop** in **Settings → Data sources**. Check which n
 | Five-hour and seven-day subscription limits | A filtered snapshot at `~/.claude/usage-dashboard.json`. The weekly total covers all models. A model-specific allowance such as Fable never replaces a missing total. |
 | Process traffic | Local `nettop` counters. Code and Desktop share one Claude row in **Network traffic**. |
 
+A reply without a final stop reason appears as unfinished. Menu, daily history, quota estimates and public reporting count the completed message only once. Interrupted messages can remain unfinished. In-flight speed can still be estimated.
+
 ## Local commands and tool results
 
 Local commands such as `/model` can write user-shaped lines without sending a request. Usage ignores their command wrappers when detecting generation. A custom command that expands to a real prompt can still start a request. A completed Claude tool result without an error flag counts as successful. An unfinished tool call stays outside the success rate.

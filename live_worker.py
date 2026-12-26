@@ -63,7 +63,9 @@ class Stream:
         self.board = board
         removed = list(self.previous.keys() - current.keys())
         self.previous = current
-        return dict(version=1, reset=reset, files=files, removed=removed, skipped=reader.skipped)
+        missing = sorted(s for s in selected if not any(p.is_dir() for p in reader.roots[s]))
+        return dict(version=1, reset=reset, files=files, removed=removed, skipped=reader.skipped,
+                    missingSources=missing)
 
 
 def run():
@@ -84,11 +86,13 @@ def run():
     stream = None
     # One reply per poll. SSH EOF ends the process without a resident service.
     for line in sys.stdin:
+        received = time.time()
         last_wait[0] = 0
         request = json.loads(line)
         if stream is None:
             stream = Stream(codex, claude, request["namespace"])
         result = stream.read(request["sources"], request["midnight"], request.get("board", False))
+        result["clock"] = [received, time.time()]
         print(json.dumps(result, separators=(",", ":"), allow_nan=False), flush=True)
         last_wait[0] = time.monotonic()
 

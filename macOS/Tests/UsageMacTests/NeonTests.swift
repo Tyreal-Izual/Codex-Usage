@@ -137,22 +137,41 @@ final class NeonTests: XCTestCase {
         child.score = 810
         let groups = NeonReading.groups([child, root])
         XCTAssertEqual(groups.first?.score, 810)
+        XCTAssertEqual(NeonReading(rows: groups).top?.scoreID, "child")
         XCTAssertEqual(NeonReading(rows: groups).score, 810)
         child.score = nil
         XCTAssertNil(NeonReading(rows: NeonReading.groups([root, child])).score)
         XCTAssertEqual(NeonReading(rows: [root]).score, 1500)
     }
 
-    func testExpandedListKeepsGroupVisibleAndAccountsForHiddenSpeedsOnce() {
+    func testOneChallengerCanPassSeveralGroupsAfterTwoSamples() {
+        var ranking = NeonRanking()
+        let leaders = [agent("a",300), agent("b",200), agent("c",100)]
+        _ = ranking.update(leaders + [agent("d",50)])
+        let challenge = leaders + [agent("d",360)]
+        XCTAssertEqual(ranking.update(challenge).map(\.id), ["a","b","d","c"])
+        XCTAssertEqual(ranking.gains["d"], 1)
+        XCTAssertEqual(ranking.update(challenge).map(\.id), ["d","a","b","c"])
+        XCTAssertEqual(ranking.gains["d"], 2)
+        XCTAssertTrue(ranking.newLeader)
+        _ = ranking.update([agent("d",360)])
+        XCTAssertTrue(ranking.gains.isEmpty)
+    }
+
+    func testExpandedListPreservesLeadersAndMakesAllChildrenAccessible() {
         var rows = (1...10).map { agent(String($0), Double(12 - $0)) }
-        rows[4].children = (1...8).map { agent("child-\($0)", 1, "5") }
+        rows[2].children = (1...8).map { agent("child-\($0)", 1, "3") }
         for size in NeonSize.allCases {
-            let list = NeonList(rows: rows, expanded: "5", capacity: size.rows)
-            XCTAssertEqual(list.visible.map(\.id), ["5"])
-            XCTAssertEqual(list.children.count, size.rows - 2)
-            XCTAssertEqual(list.omitted.count, 9)
+            let list = NeonList(rows: rows, expanded: "3", capacity: size.rows)
+            XCTAssertEqual(list.visible.map(\.id), rows.prefix(size.rows-1).map(\.id))
+            XCTAssertTrue(list.children.isEmpty)
+            XCTAssertEqual(list.overflow.count, 8)
             XCTAssertEqual((list.visible + list.omitted).map(\.speed).reduce(0,+), 65)
         }
+        rows[2].children = Array(rows[2].children.prefix(2))
+        let inline = NeonList(rows: Array(rows.prefix(3)), expanded: "3", capacity: 5)
+        XCTAssertEqual(inline.children.count, 2)
+        XCTAssertTrue(inline.overflow.isEmpty)
     }
 
     func testLiveTraceBoundsSamplesAndClearsGaps() {

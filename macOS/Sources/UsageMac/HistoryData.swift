@@ -98,19 +98,17 @@ struct HistorySpan: Equatable {
 
 struct HistoryTotals {
     var output = 0.0, input = 0.0, requests = 0.0, cost = 0.0, unknown = 0.0
-    var timedOutput = 0.0, seconds = 0.0
+    var timedOutput = 0.0, seconds = 0.0, unfinished = 0.0
     var speed: Double? { seconds > 0 ? timedOutput / seconds : nil }
     var amount: Double? { requests > unknown ? cost : nil }
     var costLabel: String {
         guard let amount else { return "—" }
-        if unknown > 0 && amount < 0.01 { return amount == 0 ? "≥$0" : ">$0" }
-        let value = amount >= 10000 ? "$" + MeterFormat.tokens(amount) : CostSummary.dollars(amount, compact: true)
-        return (unknown > 0 ? "≥" : "") + value
+        return CostSummary.dollars(amount, compact: true, partial: unknown > 0, abbreviateAt: 10_000)
     }
     static func + (a: Self, b: Self) -> Self {
         Self(output: a.output+b.output, input: a.input+b.input, requests: a.requests+b.requests,
              cost: a.cost+b.cost, unknown: a.unknown+b.unknown, timedOutput: a.timedOutput+b.timedOutput,
-             seconds: a.seconds+b.seconds)
+             seconds: a.seconds+b.seconds, unfinished: a.unfinished+b.unfinished)
     }
 }
 
@@ -157,6 +155,7 @@ struct HistoryReport {
     let scopeID: String
     let excludedCount: Int
     let cachedCount: Int
+    let retainedDays: Set<String>
     var active: Int { days.filter { $0.total.requests > 0 }.count }
     var trafficSources: [HistorySource] {
         [.codex, .claude].filter { source in sources.contains { $0.trafficSource == source } }
@@ -169,6 +168,7 @@ struct HistoryReport {
         self.span = span
         self.sources = sources
         let first = HistorySpan.key(span.first), last = HistorySpan.key(span.last)
+        retainedDays = Set(data["retainedDays"].items.map(\.text).filter { $0 >= first && $0 <= last })
         let before = HistorySpan.key(span.prior)
         var current: [String: [HistorySource: HistoryTotals]] = [:]
         var prev = HistoryTotals()
@@ -181,7 +181,7 @@ struct HistoryReport {
             let value = HistoryTotals(output: row["output"].number ?? 0, input: row["inputs"].number ?? 0,
                                       requests: row["requests"].number ?? 0, cost: row["cost"].number ?? 0,
                                       unknown: row["unknown"].number ?? 0, timedOutput: row["timedOutput"].number ?? 0,
-                                      seconds: row["seconds"].number ?? 0)
+                                      seconds: row["seconds"].number ?? 0, unfinished: row["unfinished"].number ?? 0)
             if date < first { prev = prev + value; continue }
             current[date, default: [:]][source] = (current[date]?[source] ?? HistoryTotals()) + value
             let key = HistoryModelKey(source: source, name: row["model"].text,
@@ -218,7 +218,7 @@ struct HistoryReport {
     func csv() -> Data {
         let header = ["date","sources","output_tokens","input_tokens_including_cache","requests",
                       "average_tok_s","api_equivalent_usd","unpriced_requests","received_bytes","sent_bytes",
-                      "device_scope","offline_excluded","offline_cached","traffic_scope"]
+                      "device_scope","offline_excluded","offline_cached","traffic_scope","unfinished_requests","retained_day"]
         var lines = [header.joined(separator: ",")]
         let names = sources.map(\.rawValue).joined(separator: "+")
         for day in days {
@@ -228,7 +228,8 @@ struct HistoryReport {
                           t.amount.map { String(format: "%.8f", $0) } ?? "", String(Int(t.unknown)),
                           day.traffic.map { String(Int($0.down)) } ?? "",
                           day.traffic.map { String(Int($0.up)) } ?? "", scopeID,
-                          String(excludedCount), String(cachedCount), day.traffic == nil ? "" : "local"]
+                          String(excludedCount), String(cachedCount), day.traffic == nil ? "" : "local",
+                          String(Int(t.unfinished)), retainedDays.contains(day.id) ? "1" : "0"]
             lines.append(fields.joined(separator: ","))
         }
         return Data((lines.joined(separator: "\r\n") + "\r\n").utf8)

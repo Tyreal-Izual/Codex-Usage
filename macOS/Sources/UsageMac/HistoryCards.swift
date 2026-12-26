@@ -36,7 +36,7 @@ struct HistoryCards: View {
                     values: values.map(\.cost), note: t.unknown > 0
                         ? l.text("\(Int(t.unknown)) unpriced", "\(Int(t.unknown)) 笔未定价")
                         : l.text("USD estimate", "美元估算"))
-            .help(CostSummary.dollars(t.cost) + " · " + l.text("API equivalent, not billed spend", "API 等值估算，实际费用以账单为准"))
+            .help(t.costLabel + " · " + l.text("API equivalent estimate", "API 等值估算，实际费用以账单为准"))
     }
 }
 

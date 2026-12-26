@@ -192,11 +192,12 @@ final class DashboardModel {
 
     var canReadHistory: Bool { connected && !connecting && deferredReports == nil }
 
-    func dailyHistory(first: String, scope: UsageScope, force: Bool, cached: Bool = false) async throws -> JSONValue {
+    func dailyHistory(first: String, scope: UsageScope, force: Bool, cached: Bool = false,
+                      rebuild: Bool = false) async throws -> JSONValue {
         guard canReadHistory, !demo else { throw CancellationError() }
         return try await client.request("report", values: [
             "report": .string("mac-history"), "first": .string(first), "scope": .string(scope.id),
-            "force": .bool(force), "cached": .bool(cached)
+            "force": .bool(force), "cached": .bool(cached), "rebuild": .bool(rebuild)
         ])
     }
 
@@ -217,11 +218,13 @@ final class DashboardModel {
 
     func localActivity(traffic: Bool, compact: Bool, trafficOnly: Bool = false,
                        trafficSession: UUID? = nil, mockRun: String? = nil,
-                       schedule: ReportSchedule? = nil, board: String? = nil) async throws -> JSONValue {
+                       schedule: ReportSchedule? = nil, board: String? = nil,
+                       boardDetail: String? = nil) async throws -> JSONValue {
         guard connected, !demo, !connecting, deferredReports == nil else { throw CancellationError() }
         return try await client.request("report", values: [
             "report": .string("mac-live"), "codex": .bool(codexEnabled),
             "board": board.map(JSONValue.string) ?? .null,
+            "boardDetail": boardDetail.map(JSONValue.string) ?? .null,
             "live_hosts": .array(trafficOnly ? [] : liveDevices.compactMap(\.remoteHost).map(JSONValue.string)),
             "live_local": .bool(liveDevices.contains(.local)),
             "claude": .bool(claudeEnabled), "traffic": .bool(traffic), "compact": .bool(compact),

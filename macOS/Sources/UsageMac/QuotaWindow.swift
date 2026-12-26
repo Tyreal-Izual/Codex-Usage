@@ -139,12 +139,8 @@ enum QuotaMoney {
         guard let amount = value["cost"].number, let requests = value["requests"].number, requests > 0,
               (value["unknown"].number ?? 0) < requests else { return "—" }
         let partial = (value["unknown"].number ?? 0) > 0 || value["incomplete"].flag == true
-        if amount > 0 && amount < 0.01 {
-            let unit = full ? "US$" : "$"
-            return partial ? ">\(unit)0" : "<\(unit)0.01"
-        }
-        let rounded = partial && !full && amount >= 100 ? floor(amount) : amount
-        return (partial ? "≥" : "") + (full ? CostSummary.dollars(amount) : "$" + compact(rounded))
+        return CostSummary.dollars(amount, compact: !full, partial: partial,
+                                   abbreviateAt: full ? .infinity : 100_000, wholeDollars: !full)
     }
 
     static func cap(_ value: JSONValue) -> String {

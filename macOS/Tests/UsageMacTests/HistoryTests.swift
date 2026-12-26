@@ -122,6 +122,21 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(model.liveDevices, devices)
     }
 
+    func testCSVRetainedAndUnfinishedColumnsFollowDateAndProvider() {
+        let day = date(2026,12,26)
+        let span = HistorySpan(.today, today: day, start: day, end: day)
+        let row: JSONValue = .object(["day": .string("2026-12-26"), "source": .string("desktop"),
+                                      "unfinished": .integer(2), "requests": .integer(1), "output": .integer(90)])
+        let data: JSONValue = .object(["rows": .array([row]),
+                                      "retainedDays": .array([.string("2026-12-26"), .string("2026-12-18")])])
+        let report = HistoryReport(data: data, span: span, sources: [.desktop])
+        XCTAssertEqual(report.total.unfinished, 2)
+        XCTAssertEqual(report.total.output, 90)
+        XCTAssertEqual(report.retainedDays, ["2026-12-26"])
+        XCTAssertTrue(String(decoding: report.csv(), as: UTF8.self).hasSuffix(",2,1\r\n"))
+        XCTAssertEqual(HistoryReport(data: data, span: span, sources: [.codex]).total.unfinished, 0)
+    }
+
     func testAllDeviceCSVExposesCoverageAndLimitsTrafficToMac() {
         let day = date(2026,12,26)
         let span = HistorySpan(.today, today: day, start: day, end: day)

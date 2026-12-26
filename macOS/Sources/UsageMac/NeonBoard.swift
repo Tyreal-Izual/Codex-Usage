@@ -10,6 +10,7 @@ struct NeonBoard: View {
     let light: Bool
     var showCost = true
     var paused = false
+    var monitor: LocalMonitor?
     var allowExpansion: () -> Bool = { true }
     static let margin: CGFloat = 18
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,7 +22,8 @@ struct NeonBoard: View {
     @State private var burst = 0.0
     @State private var leader = 0.0
     @State private var record = 0.0
-    @State private var climbers = Set<String>()
+    @State private var passes: [String: NeonPass] = [:]
+    @State private var inspector = MenuInspector()
     @State private var punch = false
     @State private var milestone = ""
 
@@ -58,6 +60,13 @@ struct NeonBoard: View {
         .onChange(of: motion) {
             if !motion.hasLightning { clearHighlights() }
         }
+        .onDisappear { inspector.close() }
+        .onChange(of: options.performance) { inspector.close() }
+        .task(id: passes.values.first?.start) {
+            guard !passes.isEmpty else { return }
+            do { try await Task.sleep(for: .milliseconds(1100)) } catch { return }
+            withAnimation(.easeOut(duration: 0.15)) { passes.removeAll() }
+        }
         .task(id: expanded) {
             guard expanded != nil else { return }
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
@@ -76,7 +85,7 @@ struct NeonBoard: View {
     }
 
     private func clearHighlights() {
-        climbers = []
+        passes = [:]
         punch = false
         milestone = ""
         burst = 0
@@ -99,7 +108,9 @@ struct NeonBoard: View {
             if let expanded, !sorted.contains(where: { $0.id == expanded }) { self.expanded = nil }
         }
         guard moving, old.available, next.active, old.tick != next.tick else { clearHighlights(); return }
-        climbers = nextRanking.passed
+        if !nextRanking.gains.isEmpty {
+            passes = nextRanking.gains.mapValues { NeonPass(places: $0, start: now) }
+        }
         if motion.hasLightning && now - burst > 0.55 && next.speed > old.speed * 1.08 + 20 {
             burst = now
             withAnimation(.easeOut(duration: 0.1)) { punch = true }
@@ -130,6 +141,7 @@ struct NeonBoard: View {
                     RollingLabel(text:number, value:value.speed, size:size.digits, weight:.bold, color:ink.primary,
                                  animated:motion != .off, align:.leading)
                         .frame(width: min(room, measured))
+                        .overlay { PeakSheen(start: record, color: ink.gold) }
                         .shadow(color:glow ? ink.accent.opacity(0.85) : .clear, radius:4)
                         .shadow(color:glow ? ink.accent.opacity(0.55) : .clear, radius:6 + heat*8)
                         .shadow(color:glow && heat > 0.85 ? .pink.opacity(0.85) : .clear, radius:0.4,x:1.8)
@@ -141,16 +153,20 @@ struct NeonBoard: View {
                 }
                 HStack(spacing: small ? 4 : 7) {
                     let title = SpeedScale.tier(value.speed,scale:scale).name(l)
-                    Text(!value.available ? l.text("Waiting","等待数据") : milestone.isEmpty ? title : milestone)
+                    Text(!value.available ? l.text("Waiting","等待数据") : title)
                         .font(.system(size:small ? 11 : 12,weight:.bold))
-                        .foregroundStyle(milestone.isEmpty ? ink.accent : ink.gold)
+                        .foregroundStyle(ink.accent)
                         .contentTransition(.opacity)
-                        .animation(motion == .off ? nil : .easeInOut(duration: 0.2), value: milestone.isEmpty ? title : milestone)
-                    Text(contextLabel)
+                        .animation(motion == .off ? nil : .easeInOut(duration: 0.2), value: title)
+                    Text(milestone.isEmpty ? contextLabel : milestone)
                         .font(.system(size:small ? 9 : 10,weight:.semibold))
-                        .foregroundStyle(ink.secondary)
+                        .foregroundStyle(milestone.isEmpty ? ink.secondary : ink.gold)
+                        .contentTransition(.opacity)
+                        .animation(motion == .off ? nil : .easeOut(duration: 0.22), value: milestone)
                 }.minimumScaleFactor(0.74)
             }
+            .help(value.estimated ? l.text("Includes an in-flight estimate", "含正在生成的估算速度")
+                                  : l.text("Measured output over three seconds", "近三秒实测输出速度"))
             .accessibilityElement(children:.ignore)
             .accessibilityLabel("\(number) tok/s · \(value.generating) " + l.text("generating", "生成中"))
             Spacer(minLength: 0)
@@ -163,14 +179,16 @@ struct NeonBoard: View {
     private var gauge: some View {
         VStack(alignment: .center, spacing: small ? 2 : 3) {
             if options.performance {
-                let score = value.score
+                let contributor = value.top
+                let score = contributor?.score
                 let digits = score.map { Int($0.rounded()).formatted(.number.locale(Locale(identifier:"en_US"))) } ?? "—"
                 Text(l.text("PERF", "性能")).font(.system(size:8,weight:.bold)).tracking(1.6).foregroundStyle(ink.secondary)
                 Text(digits).foregroundStyle(ink.score)
-                        .contentTransition(.numericText(value:score ?? 0))
-                        .shadow(color:glow ? ink.score.opacity(0.7) : .clear,radius:5)
-                .font(.system(size:small ? 20 : size == .medium ? 23 : 26, weight:.bold, design:.monospaced))
-                .minimumScaleFactor(0.72)
+                    .contentTransition(.numericText(value:score ?? 0))
+                    .shadow(color:glow ? ink.score.opacity(0.7) : .clear,radius:5)
+                    .font(.system(size:small ? 20 : size == .medium ? 23 : 26, weight:.bold, design:.monospaced))
+                    .minimumScaleFactor(0.72)
+                    .modifier(ScoreHover(monitor: monitor, inspector: inspector, id: contributor?.scoreID))
                 HStack(spacing:2) {
                     let lit = Int((PerformanceScale.fraction(score ?? 0)*12).rounded())
                     ForEach(0..<12,id:\.self) { i in
@@ -230,13 +248,7 @@ struct NeonBoard: View {
             } else {
                 ForEach(list.visible) { row in
                     let rank = (rows.firstIndex { $0.id == row.id } ?? 0) + 1
-                    rowView(row,rank)
-                        .onTapGesture {
-                            guard allowExpansion(), !row.children.isEmpty else { return }
-                            withAnimation(motion != .off ? .easeOut(duration:0.22) : nil) {
-                                expanded = expanded == row.id ? nil : row.id
-                            }
-                        }
+                    groupRow(row, rank: rank, overflow: list.overflow)
                     if row.id == expanded {
                         ForEach(list.children) { child in rowView(child,nil) }
                     }
@@ -296,10 +308,54 @@ struct NeonBoard: View {
         }.padding(.horizontal, 5).accessibilityHidden(true)
     }
 
+    private func groupRow(_ row: NeonAgent, rank: Int, overflow: [NeonAgent]) -> some View {
+        let showing = Binding<Bool>(
+            get: { expanded == row.id && !overflow.isEmpty },
+            set: { if !$0 && expanded == row.id { expanded = nil } }
+        )
+        return rowView(row, rank)
+            .onTapGesture { toggle(row) }
+            .accessibilityAction(named: Text(l.text("Toggle subagents", "展开或收起子任务"))) { toggle(row) }
+            .popover(isPresented: showing, arrowEdge: .trailing) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(row.name).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Text(l.text("\(overflow.count) subagents", "\(overflow.count) 个子任务")).foregroundStyle(ink.secondary)
+                    }.font(.headline)
+                    Divider()
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(overflow) { child in
+                                NeonRow(row: child, rank: nil, share: row.speed > 0 ? child.speed / row.speed : 0,
+                                        ink: ink, effects: motion, showPerformance: options.performance,
+                                        compact: false, leader: false, expanded: false, pass: nil, language: l)
+                                    .frame(height: 37)
+                            }
+                        }
+                    }.frame(height: CGFloat(min(8, overflow.count)) * 37)
+                }
+                .frame(width: 310).padding(14)
+                .foregroundStyle(ink.primary).background(.regularMaterial)
+                .environment(\.colorScheme, light ? .light : .dark)
+            }
+    }
+
+    private func toggle(_ row: NeonAgent) {
+        guard allowExpansion(), !row.children.isEmpty else { return }
+        inspector.close()
+        withAnimation(motion != .off ? .easeOut(duration: 0.22) : nil) {
+            expanded = expanded == row.id ? nil : row.id
+        }
+    }
+
     private func rowView(_ row: NeonAgent, _ rank: Int?) -> some View {
         NeonRow(row: row, rank: rank, share: value.speed > 0 ? min(1,row.speed/value.speed) : 0,
                 ink: ink, effects: motion, showPerformance: options.performance, compact: small,
-                leader: rank == 1 && row.speed > 0, expanded: expanded == row.id, passing: climbers.contains(row.id), language:l)
+                leader: rank == 1 && row.speed > 0, expanded: expanded == row.id, pass: passes[row.id], language:l)
+            .zIndex(passes[row.id] == nil ? 0 : 1)
+            .modifier(ScoreHover(monitor: monitor, inspector: inspector,
+                                 id: options.performance && row.score != nil ? row.scoreID : nil))
             .frame(height:rowHeight)
             .transition(motion == .off ? .identity : .opacity.combined(with:.offset(y:8)))
     }
@@ -310,7 +366,7 @@ struct NeonBoard: View {
             Text(value.available ? MeterFormat.tokens(value.output) : "—").fontWeight(.bold)
             if showCost, options.cost, let amount = value.cost {
                 Spacer(minLength:2)
-                Text((value.partial ? "≥" : "") + "$" + QuotaMoney.compact(amount))
+                Text(CostSummary.dollars(amount, compact: true, partial: value.partial, abbreviateAt: 100_000, wholeDollars: true))
             }
             Spacer(minLength:2)
             Text(l.text("Peak","峰值")).foregroundStyle(ink.secondary)
@@ -350,6 +406,61 @@ private struct NeonStrip: View, Animatable {
                     c.fill(Path(roundedRect: marker, cornerRadius: 1.25), with: .color(ink.gold))
                 }
             }
+        }
+    }
+}
+
+/// Only the hovered contributor asks for the full performance breakdown.
+private struct ScoreHover: ViewModifier {
+    let monitor: LocalMonitor?
+    let inspector: MenuInspector
+    let id: String?
+    @State private var anchor = AnchorView()
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        content.background(RowAnchor(view: anchor))
+            .onHover { inside in
+                hovered = inside
+                hover(inside, id)
+            }
+            .onChange(of: id) { old, new in
+                guard hovered else { return }
+                hover(false, old)
+                hover(true, new)
+            }
+            .onDisappear { if hovered { hover(false, id) } }
+    }
+
+    private func hover(_ inside: Bool, _ key: String?) {
+        guard let monitor, !monitor.model.demo, let key else { return }
+        inspector.hover(inside, id: "neon-" + key, at: anchor, monitor: monitor)
+    }
+}
+
+private struct PeakSheen: View {
+    let start: TimeInterval
+    let color: Color
+    @State private var visible = false
+
+    var body: some View {
+        Color.clear.overlay {
+            if visible {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { t in
+                    let p = min(1, max(0, (t.date.timeIntervalSinceReferenceDate - start) / 0.65))
+                    GeometryReader { g in
+                        LinearGradient(colors: [.clear, color.opacity(0.42), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 28).rotationEffect(.degrees(18))
+                            .offset(x: (g.size.width + 42) * p - 34)
+                    }.clipped()
+                }
+            }
+        }.allowsHitTesting(false)
+        .task(id: start) {
+            visible = start > 0
+            guard visible else { return }
+            do { try await Task.sleep(for: .milliseconds(680)) } catch { return }
+            visible = false
         }
     }
 }

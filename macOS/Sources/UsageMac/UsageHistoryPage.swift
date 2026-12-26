@@ -11,6 +11,7 @@ struct UsageHistoryPage: View {
     let model: DashboardModel
     @Bindable var book: HistoryBook
     @State private var exporting = false
+    @State private var rebuilding = false
     @State private var document: HistoryCSV?
     @State private var exportError: String?
     @State private var custom = false
@@ -67,6 +68,7 @@ struct UsageHistoryPage: View {
                                   systemImage: "arrow.triangle.2.circlepath").foregroundStyle(HistoryStyle.secondary)
                         }
                         if book.data["offlineSnapshot"].flag != true { deviceStatus }
+                        historyNotices(values)
                         HistoryCards(report: values, language: l)
                         HistoryChart(report: values, metric: $book.metric, language: l, remoteOnly: remoteOnly)
                         if !values.models.isEmpty { modelTable(values) }
@@ -94,6 +96,15 @@ struct UsageHistoryPage: View {
             footer
         }
         .background(DashboardTheme.background.opacity(0.38))
+        .confirmationDialog(l.text("Rebuild saved daily totals?", "重建已保存的每日汇总？"),
+                            isPresented: $rebuilding, titleVisibility: .visible) {
+            Button(l.text("Rebuild from logs", "从日志重建"), role: .destructive) {
+                Task { await book.load(model, force: true, rebuild: true) }
+            }
+        } message: {
+            Text(l.text("Replaces saved totals for this device scope and enabled sources with the logs in the loaded range. Older saved totals may disappear. Original logs are unchanged.",
+                        "将按已加载的日期范围，用现存日志替换当前设备范围和已启用来源的历史汇总。更早的汇总可能消失。原始日志不受影响。"))
+        }
         .navigationTitle(Destination.history.title(l))
         .toolbar {
             ToolbarItemGroup {
@@ -129,6 +140,24 @@ struct UsageHistoryPage: View {
         .onChange(of: hosts, initial: true) { book.reconcile(hosts: hosts) }
         .onChange(of: book.scope) { if remoteOnly && book.metric == .network { book.metric = .output } }
         .onChange(of: providers, initial: true) { if !available.contains(book.source) { book.source = .all } }
+    }
+
+    @ViewBuilder private func historyNotices(_ values: HistoryReport) -> some View {
+        if values.total.unfinished > 0 {
+            UnfinishedNotice(count: Int(values.total.unfinished), language: l)
+        }
+        if !values.retainedDays.isEmpty {
+            HStack {
+                let count = values.retainedDays.count
+                Label(l.text("Saved totals used on \(count) days with fewer logs",
+                             "有 \(count) 天的日志减少，沿用已保存的汇总"), systemImage: "clock.arrow.circlepath")
+                    .help(values.retainedDays.sorted().joined(separator: ", "))
+                Spacer()
+                Button(l.text("Rebuild…", "重建…")) { rebuilding = true }
+                    .disabled(book.loading || !missing.isEmpty || !stale.isEmpty ||
+                              book.data["cached"].flag == true || (book.data["skipped"].number ?? 0) > 0)
+            }.font(.callout).foregroundStyle(HistoryStyle.secondary)
+        }
     }
 
     private func empty(_ title: String) -> some View {

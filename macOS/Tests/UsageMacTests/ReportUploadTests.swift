@@ -19,6 +19,7 @@ private final class RecordingTransport: ReportingTransport {
     var delayRegistration = false
     var signatures = 0
     var interval = 5
+    var maxAge = 15
 
     func cancel() { cancelled = true }
 
@@ -38,7 +39,8 @@ private final class RecordingTransport: ReportingTransport {
             if blocked { await withCheckedContinuation { pending = $0 } }
             return try response(200,["protocol":"agent-speed-report","versions":[1],
                 "api":foreign ? "https://outside.invalid" : RadarServiceClient.base, "apiKey":["mode":"none"],
-                "limits":["intervalSeconds":interval,"heartbeatSeconds":50,"maxBodyBytes":16_384]])
+                "limits":["intervalSeconds":interval,"heartbeatSeconds":50,"maxBodyBytes":16_384,
+                          "maxAgeSeconds": maxAge]])
         }
         XCTAssertEqual(url.host,RadarServiceClient.authority)
         let body = try XCTUnwrap(request.httpBody)
@@ -203,6 +205,63 @@ final class ReportUploadTests: XCTestCase {
         XCTAssertEqual(other.requests.count,1)
     }
 
+    @MainActor func testSlowAcknowledgementDeliversOnlyLatestWaitingWindow() async throws {
+        let mock = RecordingTransport()
+        mock.delayReport = true
+        let upload = make(isolatedDefaults(), mock)
+        upload.startConfirmed()
+        await waitFor { upload.runID != nil }
+        let first = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(PreviewSample.example))
+        func step(_ count: Int) -> JSONValue {
+            var obj = first.object, frame = first["frame"].object, delta = first["frame"]["delta"].object
+            delta["requests"] = .integer(count)
+            frame["delta"] = .object(delta)
+            obj["frame"] = .object(frame)
+            return .object(obj)
+        }
+        upload.consume(step(2))
+        await waitFor { mock.pending != nil }
+        upload.consume(step(3))
+        mock.delayReport = false
+        mock.pending?.resume()
+        await waitFor { upload.count == 2 }
+        XCTAssertEqual(upload.discarded, 0)
+        mock.pending = nil
+        mock.delayReport = true
+        upload.consume(step(4))
+        await waitFor { mock.pending != nil }
+        upload.consume(step(5))
+        upload.consume(step(6))
+        XCTAssertEqual(upload.discarded, 1)
+        mock.delayReport = false
+        mock.pending?.resume()
+        await waitFor { upload.count == 4 }
+        let reports = try mock.requests.filter { $0.url!.path.hasSuffix("/reports") }.map { request in
+            try JSONDecoder().decode(JSONValue.self, from: request.httpBody!)["delta"]["requests"].number
+        }
+        XCTAssertEqual(reports, [2, 3, 4, 6])
+        upload.stop()
+    }
+
+    @MainActor func testExpiredUnsentWindowIsNotReplayed() async throws {
+        let mock = RecordingTransport()
+        mock.delayReport = true
+        mock.maxAge = 1
+        let upload = make(isolatedDefaults(), mock)
+        upload.startConfirmed()
+        await waitFor { upload.runID != nil }
+        let sample = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(PreviewSample.example))
+        upload.consume(sample)
+        await waitFor { mock.pending != nil }
+        upload.consume(sample)
+        try await Task.sleep(for: .milliseconds(1050))
+        mock.pending?.resume()
+        await waitFor { upload.count == 1 }
+        XCTAssertEqual(upload.discarded, 1)
+        XCTAssertEqual(mock.requests.filter { $0.url!.path.hasSuffix("/reports") }.count, 1)
+        upload.stop()
+    }
+
     @MainActor func testStopCancelsEveryStageAndLateResultsAreIgnored() async throws {
         for stage in 0...2 {
             let mock = RecordingTransport()
@@ -216,6 +275,9 @@ final class ReportUploadTests: XCTestCase {
                 upload.consume(try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode(PreviewSample.example)))
             }
             await waitFor { mock.pending != nil }
+            if stage == 2 {
+                upload.consume(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(PreviewSample.example)))
+            }
             let sent = mock.requests.count
             upload.stop()
             mock.pending?.resume()

@@ -67,6 +67,19 @@ class SSHHistoryTests(unittest.TestCase):
             task["scope"] = scope
         return self.backend.handle(task)
 
+    def test_interrupted_ssh_claude_message_and_later_completion(self):
+        path = self.root/"lab/projects/message.jsonl"
+        path.write_text(self.row(1, "api-request", entrypoint="claude-desktop") +
+                        self.row(2, "assistant", message=dict(id="msg", model="claude-opus-5",
+                                                               usage=dict(output_tokens=8))))
+        item, = self.report()["rows"]
+        self.assertEqual((item["requests"], item["output"], item["unfinished"]), (0, 0, 1))
+        with path.open("a") as f:
+            f.write(self.row(3, "assistant", message=dict(id="msg", model="claude-opus-5",
+                              stop_reason="end_turn", usage=dict(output_tokens=24))))
+        item, = self.report(force=True)["rows"]
+        self.assertEqual((item["requests"], item["output"], item["unfinished"]), (1, 24, 0))
+
     def test_all_hosts_by_default_and_independent_scopes(self):
         self.codex("mac","private-duplicate",120,6)
         self.codex("lab","private-duplicate",120,6)

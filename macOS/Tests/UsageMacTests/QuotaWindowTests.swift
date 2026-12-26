@@ -2,6 +2,22 @@ import XCTest
 @testable import UsageMac
 
 final class QuotaWindowTests: XCTestCase {
+    func testCurrencyMarkersPrecedeUnitAcrossCompactViews() {
+        XCTAssertEqual(CostSummary.dollars(0.001, compact: true), "<$0.01")
+        XCTAssertEqual(CostSummary.dollars(0.001, compact: true, partial: true), ">$0")
+        XCTAssertEqual(CostSummary.dollars(1098.8, compact: true, partial: true, wholeDollars: true), "≥$1,098")
+        XCTAssertEqual(HistoryTotals(requests: 2, cost: 0.001, unknown: 1).costLabel, ">$0")
+    }
+
+    func testClockAndSourceDiagnosticsDoNotConfuseMissingWithIdle() {
+        let sample: JSONValue = .object(["rttMs": .number(10.5), "clockOffset": .number(-5),
+                                        "missingSources": .array([.string("codex")])])
+        let detail = LiveDeviceStatus.diagnostics(sample, language: .zh)
+        XCTAssertTrue(detail.contains("11 ms"))
+        XCTAssertTrue(detail.contains("-5.00"))
+        XCTAssertTrue(detail.contains("Codex"))
+        XCTAssertTrue(LiveDeviceStatus.diagnostics(.null, language: .en).isEmpty)
+    }
     func testCodexSingleWindowKeepsItsActualDurationAndUsedDirection() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let raw: JSONValue = .object(["used_percent": .integer(12), "limit_window_seconds": .integer(18_000),

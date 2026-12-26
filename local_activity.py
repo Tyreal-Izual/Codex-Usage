@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
+from itertools import islice
 import math
 import time
 
@@ -39,14 +40,17 @@ def unique_responses(sessions):
     return indexed_responses(sessions).values()
 
 
-def recent_responses(rows):
-    recent = defaultdict(list)
+def recent_responses(rows, recent=None):
+    recent = recent if recent is not None else defaultdict(list)
+    touched = set()
     for session, r in rows:
         if r.duration:
             for group in (session.identity, (session.host, "model", r.model),
                           (session.host, "source", session.source)):
                 recent[group].append(r)
-    for values in recent.values():
+                touched.add(group)
+    for group in touched:
+        values = recent[group]
         values.sort(key=lambda r: -r.end)
         # Keep concurrent bursts even when more than twenty requests finish together.
         del values[max(20, sum(r.end >= values[0].end - 3 for r in values)):]
@@ -57,74 +61,140 @@ def matches_board(selection, source):
     return selection == "all" or selection == source or (selection == "claude" and source == "desktop")
 
 
-def daily_peak(buckets, midnight):
+def daily_peak(buckets, midnight, touched=None):
     def today(second):
         return buckets.get(second, 0) if second >= midnight else 0
 
-    return max((((value + today(t-1) + today(t-2)) / 3, t + 1)
-                for t, value in buckets.items() if t >= midnight), default=(0, 0))
+    candidates = buckets if touched is None else (t for t in touched if t in buckets)
+    return max((((today(t) + today(t-1) + today(t-2)) / 3, t + 1)
+                for t in candidates if t >= midnight), default=(0, 0))
+
+
+class LiveDay:
+    """Append only while the same sessions, identities and pricing rules are in force."""
+    def __init__(self):
+        self.scope = None
+        self.positions = {}
+
+    def reset(self):
+        self.totals = defaultdict(lambda: dict(inputs=0, output=0, requests=0, unfinished=0,
+            cost=0., unknown=0, modes={}, costParts=dict.fromkeys(CostParts._fields, 0.)))
+        self.seconds = self.measured = 0
+        self.baseline = defaultdict(lambda: [0, 0., 0])
+        self.buckets = defaultdict(float)
+        self.scoped = defaultdict(float)
+        self.peak = (0, 0)
+        self.board_peak = 0
+        self.seen = set()
+        self.window = {}
+        self.recent = defaultdict(list)
+
+    def additions(self, sessions, positions):
+        if self.positions.keys() != positions.keys():
+            return None
+        additions = {}
+        for session in sessions:
+            previous, count = self.positions[session.key]
+            current, size = positions[session.key]
+            if previous != current or size < count:
+                return None
+            for key in reversed(list(islice(reversed(session.responses), size - count))):
+                identity = (session.source == "codex", session.response_key(key))
+                if identity in self.seen or identity in additions:
+                    return None  # A duplicate can change ownership or price.
+                additions[identity] = session, session.responses[key]
+        return additions
+
+    def update(self, sessions, midnight, prices, offline, board, now):
+        scope = (midnight, prices.version, offline, board)
+        positions = {s.key: ((s.epoch, s.identity, s.source, s.child, s.created, s.chatgpt_review,
+                              len(s.replaced_legacy)), len(s.responses)) for s in sessions}
+        rows = self.additions(sessions, positions) if scope == self.scope else None
+        incremental = rows is not None
+        if not incremental:
+            self.reset()
+            rows = indexed_responses(sessions)
+            # Never resurrect a legacy counter when its precise copy arrived first.
+            self.seen.update((True, s.response_key(k)) for s in sessions for k in s.replaced_legacy)
+        self.positions, self.scope = positions, scope
+        self.seen.update(rows)
+        # A disconnected copy may win the daily comparison, but never live speed.
+        if not offline:
+            live = rows
+        elif incremental:
+            live = {k: v for k, v in rows.items() if v[0].host not in offline}
+        else:
+            live = indexed_responses(s for s in sessions if s.host not in offline)
+        recent_responses(live.values(), self.recent)
+        # Keep only the report eligibility window. Avoid pinning old remote file
+        # snapshots by referring to the session key instead of a mutable session.
+        self.window = {k: v for k, v in self.window.items() if v[1].end >= now - 120}
+        self.window.update((k, (s.key, r)) for k, (s, r) in live.items() if r.end >= now - 120)
+        return self.accumulate(rows.values(), midnight, prices, board, incremental)
+
+    def accumulate(self, measured_rows, midnight, prices, board, incremental):
+        touched = set() if incremental else None
+        totals, baseline, buckets = self.totals, self.baseline, self.buckets
+        seconds, measured = self.seconds, self.measured
+        scoped = self.scoped if board in ("codex", "claude") else None
+        for session, r in measured_rows:
+            duration = r.duration
+            if duration:
+                # Chart time is a rolling window, independent of today's totals.
+                start = r.end - duration
+                for second in range(max(int(midnight) - 300, int(start)), math.ceil(r.end)):
+                    overlap = min(r.end, second + 1) - max(start, second)
+                    contribution = r.output * overlap / duration
+                    buckets[second] += contribution
+                    if touched is not None:
+                        touched.update((second, second+1, second+2))
+                    if scoped is not None and matches_board(board, session.source):
+                        scoped[second] += contribution
+            if r.end < midnight:
+                continue
+            total = totals[session.source]
+            if not r.final:
+                total["unfinished"] += 1
+                continue
+            total["inputs"] += r.inputs
+            total["output"] += r.output
+            total["requests"] += 1
+            # Reuse prices when an unrelated host appends a record. A revised
+            # response is always a new object, so streamed partials reprice too.
+            if getattr(r, "_priced_version", None) != prices.version:
+                r._mode = price_mode(r.model, r.tier or "")
+                r._cost = api_cost_parts(r.model, r.inputs, r.cached or 0, r.output, r.writes,
+                                         r.hour_writes, tier=r._mode, stamp=r.end, table=prices,
+                                         chatgpt_review=session.chatgpt_review)
+                r._priced_version = prices.version
+            tier, cost = r._mode, r._cost
+            mode = total["modes"].setdefault(tier, dict(requests=0, unknown=0, cost=0.))
+            mode["requests"] += 1
+            if cost is None:
+                total["unknown"] += 1
+                mode["unknown"] += 1
+            else:
+                mode["cost"] += sum(cost)
+                for category, amount in zip(CostParts._fields, cost):
+                    total["costParts"][category] += amount
+            if duration:
+                group = baseline[session.source, r.model]
+                group[0] += r.output
+                group[1] += duration
+                group[2] += 1
+                seconds += duration
+                measured += r.output
+        for total in totals.values():
+            total["cost"] = sum(total["costParts"].values())
+        self.seconds, self.measured = seconds, measured
+        self.peak = max(self.peak, daily_peak(buckets, midnight, touched))
+        peak, at = self.peak
+        self.board_peak = peak if scoped is None else max(self.board_peak, daily_peak(scoped, midnight, touched)[0])
+        return totals, measured / seconds if seconds else None, self.recent, buckets, peak, at, baseline, self.board_peak
 
 
 def summarize(sessions, midnight, prices=BUNDLED, offline=frozenset(), board=None):
-    # Disconnected devices retain measured history. They must not contribute
-    # rates or estimate a new request on a different machine, even on replay.
-    measured_rows = unique_responses(sessions)
-    live_rows = (unique_responses(s for s in sessions if s.host not in offline)
-                 if offline else measured_rows)
-    totals = defaultdict(lambda: dict(inputs=0, output=0, requests=0, cost=0., unknown=0, modes={},
-                                      costParts=dict.fromkeys(CostParts._fields, 0.)))
-    seconds, measured = 0., 0
-    baseline = defaultdict(lambda: [0, 0., 0])
-    recent = recent_responses(live_rows)
-    buckets = defaultdict(float)
-    scoped = defaultdict(float) if board in ("codex", "claude") else None
-    for session, r in measured_rows:
-        duration = r.duration
-        if duration:
-            # Chart time is a rolling window, independent of today's totals.
-            start = r.end - duration
-            for second in range(max(int(midnight) - 300, int(start)), math.ceil(r.end)):
-                overlap = min(r.end, second + 1) - max(start, second)
-                contribution = r.output * overlap / duration
-                buckets[second] += contribution
-                if scoped is not None and matches_board(board, session.source):
-                    scoped[second] += contribution
-        if r.end < midnight:
-            continue
-        total = totals[session.source]
-        total["inputs"] += r.inputs
-        total["output"] += r.output
-        total["requests"] += 1
-        # Reuse prices when an unrelated host appends a record. A revised
-        # response is always a new object, so streamed partials reprice too.
-        if getattr(r, "_priced_version", None) != prices.version:
-            r._mode = price_mode(r.model, r.tier or "")
-            r._cost = api_cost_parts(r.model, r.inputs, r.cached or 0, r.output, r.writes,
-                                     r.hour_writes, tier=r._mode, stamp=r.end, table=prices,
-                                     chatgpt_review=session.chatgpt_review)
-            r._priced_version = prices.version
-        tier, cost = r._mode, r._cost
-        mode = total["modes"].setdefault(tier, dict(requests=0, unknown=0, cost=0.))
-        mode["requests"] += 1
-        if cost is None:
-            total["unknown"] += 1
-            mode["unknown"] += 1
-        else:
-            mode["cost"] += sum(cost)
-            for category, amount in zip(CostParts._fields, cost):
-                total["costParts"][category] += amount
-        if duration:
-            group = baseline[session.source, r.model]
-            group[0] += r.output
-            group[1] += duration
-            group[2] += 1
-            seconds += duration
-            measured += r.output
-    for total in totals.values():
-        total["cost"] = sum(total["costParts"].values())
-    peak, at = daily_peak(buckets, midnight)
-    board_peak = peak if scoped is None else daily_peak(scoped, midnight)[0]
-    return totals, measured / seconds if seconds else None, recent, buckets, peak, at, baseline, board_peak
+    return LiveDay().update(sessions, midnight, prices, offline, board, time.time())
 
 
 def reference(recent, session, now, total=False):
@@ -165,10 +235,10 @@ def live_sessions(files, now):
     return (session for _, session in latest.values())
 
 
-def cockpit_row(session, rows, phase, rate, now, metrics):
+def cockpit_row(session, rows, phase, rate, now, metrics, estimating=False, detail=None):
     # Only timed responses can contribute a measured reasoning or cost rate.
     reasoning = spend = 0.
-    priced = True
+    priced = not estimating
     for r in rows:
         if r.end <= now - 3:
             break
@@ -181,14 +251,17 @@ def cockpit_row(session, rows, phase, rate, now, metrics):
             priced = False
         else:
             spend += sum(r._cost) * weight
-    return dict(id=session.identity, parent=session.parent_identity, source=session.source,
+    row = dict(id=session.identity, parent=session.parent_identity, source=session.source,
                 host=session.host, project=session.project, model=session.model, effort=session.effort,
                 tier=session.request_tier or session.tier, phase=phase, speed=rate, last=session.last,
                 thinking=reasoning, spend=spend if priced else None,
                 score=metrics.get("score"))
+    if session.identity == detail:
+        row["performance"] = metrics
+    return row
 
 
-def cockpit_snapshot(board, agents, active, sources, peak, recent, now, midnight):
+def cockpit_snapshot(board, agents, active, sources, peak, recent, now, midnight, detail):
     if not agents:
         # Resting roots keep the board useful after a long idle period.
         roots = (s for s in active if not s.child and s.last >= midnight and matches_board(board, s.source))
@@ -198,7 +271,7 @@ def cockpit_snapshot(board, agents, active, sources, peak, recent, now, midnight
                 continue
             seen.add(s.identity)
             rows = recent.get(s.identity, [])
-            agents.append(cockpit_row(s, rows, "idle", 0, now, performance(rows, s.tools, now)))
+            agents.append(cockpit_row(s, rows, "idle", 0, now, performance(rows, s.tools, now), detail=detail))
             if len(agents) == 5:
                 break
     selected = [v for name, v in sources.items() if matches_board(board, name)]
@@ -209,10 +282,13 @@ def cockpit_snapshot(board, agents, active, sources, peak, recent, now, midnight
 
 
 class LocalActivity(TranscriptReader):
-    remote_revision = None
+    def __init__(self, codex, claude, namespace=""):
+        super().__init__(codex, claude, namespace)
+        self.day = LiveDay()
+        self.remote_revision = self.shared_scope = None
 
     def snapshot(self, enabled, now=None, compact=False, prices=BUNDLED, remote=None, local=True, scan_for_mock=False,
-                 board=None):
+                 board=None, detail=None):
         now = time.time() if now is None else now
         midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         selected = frozenset(enabled).intersection(self.roots)
@@ -224,7 +300,8 @@ class LocalActivity(TranscriptReader):
         revisions = []
         for host, state in (remote or {}).items():
             status[host] = dict(state=state.status, speed=0., synced=state.synced,
-                                phase="idle", skipped=state.skipped)
+                                phase="idle", skipped=state.skipped, rttMs=state.rtt_ms,
+                                clockOffset=state.clock_offset, missingSources=list(state.missing_sources))
             revisions.append((host, state.revision))
             skipped += state.skipped
             sessions.extend(state.files.values())
@@ -233,11 +310,17 @@ class LocalActivity(TranscriptReader):
         offline = frozenset(host for host, info in status.items() if info["state"] != "online")
         revision = (prices.version, tuple(revisions), offline, local, board)
         if self.summary is None or self.remote_revision != revision:
-            self.summary = summarize(sessions, midnight, prices, offline, board)
+            self.summary = self.day.update(sessions, midnight, prices, offline, board, now)
             self.remote_revision = revision
         totals, daily_average, recent, buckets, peak, at, baseline, board_peak = self.summary
         sources = {name: dict(totals[name], speed=0.) for name in ("codex", "claude", "desktop")
                    if name in selected or (name == "desktop" and "claude" in selected and name in totals)}
+        # Copies returned to callers must not change with the next append.
+        for source in sources.values():
+            source["modes"] = {k: v.copy() for k, v in source["modes"].items()}
+            source["costParts"] = source["costParts"].copy()
+        self.shared_scope = (local, {host: snap.revision for host, snap in (remote or {}).items()
+                                     if snap.status == "online"})
         agents, estimates, board_rows = [], [], []
         scores = {}
         generating = tools = 0
@@ -246,7 +329,7 @@ class LocalActivity(TranscriptReader):
             phase = s.phase if s.last >= now - 300 else "idle"
             generating += phase == "generating"
             tools += phase == "tools"
-            rate, _, start, ref = agent_rate(recent, s, phase, now)
+            rate, guess, start, ref = agent_rate(recent, s, phase, now)
             rows = recent.get(s.identity, [])
             if s.source not in sources:
                 sources[s.source] = dict(totals[s.source], speed=0.)
@@ -265,7 +348,7 @@ class LocalActivity(TranscriptReader):
                 sources[s.source]["generating"] = sources[s.source].get("generating", 0) + 1
             if board and matches_board(board, s.source):
                 metrics = performance(rows, s.tools, now)
-                board_rows.append(cockpit_row(s, rows, phase, rate, now, metrics))
+                board_rows.append(cockpit_row(s, rows, phase, rate, now, metrics, guess > 0, detail))
                 if not compact:
                     scores[s.key] = metrics
             if compact:
@@ -289,7 +372,7 @@ class LocalActivity(TranscriptReader):
         if status:
             snapshot["devices"] = status
         if board:
-            snapshot["board"] = cockpit_snapshot(board, board_rows, active, sources, board_peak, recent, now, midnight)
+            snapshot["board"] = cockpit_snapshot(board, board_rows, active, sources, board_peak, recent, now, midnight, detail)
         if compact:
             return snapshot
         agents.sort(key=lambda a: (a["phase"] == "idle", -a["last"]))

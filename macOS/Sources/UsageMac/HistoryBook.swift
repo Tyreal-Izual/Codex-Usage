@@ -34,8 +34,10 @@ final class HistoryBook {
             && data["through"].text >= HistorySpan.key(span.last)
     }
 
-    func load(_ model: DashboardModel, force: Bool = false) async {
-        if let inFlight { await inFlight.value }
+    func load(_ model: DashboardModel, force: Bool = false, rebuild: Bool = false) async {
+        let initialScope = scope
+        while let inFlight { await inFlight.value }
+        guard !rebuild || initialScope == scope else { return }
         guard !Task.isCancelled, model.canReadHistory else { return }
         let sources = model.sources.intersection(["codex", "claude"])
         guard !sources.isEmpty else { return }
@@ -70,7 +72,7 @@ final class HistoryBook {
                         publish(previous)
                     }
                     guard matches() else { return }
-                    value = try await model.dailyHistory(first: start, scope: requested, force: force)
+                    value = try await model.dailyHistory(first: start, scope: requested, force: force, rebuild: rebuild)
                 }
                 guard matches() else { return }
                 publish(value)

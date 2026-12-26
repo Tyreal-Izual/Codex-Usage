@@ -59,6 +59,17 @@ class QuotaUsageTests(unittest.TestCase):
         self.assertNotIn("account", newer)
         self.assertNotIn("coverage", newer)
 
+    def test_mixed_account_markers_hide_subscription_estimates_and_stay_private(self):
+        for i in range(2):
+            (self.file.parent/f"{i}.jsonl").write_text(
+                self.row(90, "session_meta", payload=dict(id=str(i), creator_account_id=f"private-{i}")) +
+                self.row(80, "turn_context", payload=dict(model="gpt-6.1-sol")) + self.response(60, str(i)))
+        data = self.read()
+        self.assertTrue(data["codex-18000"]["multipleAccounts"])
+        self.assertNotIn("private-", json.dumps(data))
+        self.assertNotIn("cost", data["codex-18000"])
+        self.assertNotIn("cap", data["codex-604800"])
+
     def test_low_resolution_expired_and_unpriced_do_not_fabricate_caps(self):
         ledger = Ledger([(self.now-200, 5)])
         for pct in (0, 1, 100):
@@ -98,6 +109,7 @@ class QuotaUsageTests(unittest.TestCase):
         result = self.reader.report([self.point(source="claude")], {"claude"}, BUNDLED, self.now)
         row = result["claude-18000"]
         self.assertEqual(row["requests"], 2)
+        self.assertEqual(row["unfinished"], 1)
         self.assertAlmostEqual(row["cost"], api_estimate("claude-opus-5", 0, 0, 100, tier="fast"))
 
     def test_quota_report_never_uses_disabled_source_or_ssh(self):

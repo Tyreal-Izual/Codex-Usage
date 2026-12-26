@@ -1,5 +1,10 @@
 import SwiftUI
 
+struct NeonPass {
+    let places: Int
+    let start: TimeInterval
+}
+
 struct NeonRow: View {
     let row: NeonAgent
     let rank: Int?
@@ -10,11 +15,10 @@ struct NeonRow: View {
     let compact: Bool
     let leader: Bool
     let expanded: Bool
-    let passing: Bool
+    let pass: NeonPass?
     let language: Language
     @State private var hovered = false
-    @State private var passTime: TimeInterval?
-    private var passed: Bool { motion && passTime != nil }
+    private var passed: Bool { motion && pass != nil }
     private var tint: Color { row.family.ink(light: ink.light) }
     private var motion: Bool { effects != .off }
     private var height: CGFloat { compact ? 24 : 32 }
@@ -42,7 +46,13 @@ struct NeonRow: View {
                         .truncationMode(.middle)
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)
-            badge
+            if passed, let pass {
+                Text("▲\(pass.places)")
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .foregroundStyle(tint).padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(tint.opacity(0.16), in: Capsule())
+                    .transition(.scale.combined(with: .opacity))
+            } else { badge }
             if showPerformance {
                 Text(row.score.map { Int($0.rounded()).formatted(.number.locale(Locale(identifier:"en_US"))) } ?? "—")
                     .font(.system(size: 11, weight:.semibold, design:.monospaced))
@@ -59,7 +69,8 @@ struct NeonRow: View {
         .frame(height:height)
         .padding(.horizontal,5)
         .background {
-            let fill = hovered ? ink.track : leader ? ink.accent.opacity(0.11) : Color.clear
+            let base = ink.light ? Color(red: 0.94, green: 0.96, blue: 1) : Color(red: 0.065, green: 0.08, blue: 0.14)
+            let fill = passed ? base : hovered ? ink.track : leader ? ink.accent.opacity(0.11) : Color.clear
             RoundedRectangle(cornerRadius:7).fill(fill)
                 .overlay {
                     if leader || passed {
@@ -71,7 +82,7 @@ struct NeonRow: View {
         }
         .overlay(alignment:.bottomLeading) { underline }
         .overlay {
-            if passed, let passTime {
+            if passed, let passTime = pass?.start {
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
                     let age = max(0, timeline.date.timeIntervalSinceReferenceDate - passTime)
                     let position = 1 - pow(1 - min(1, age / 0.68), 2)
@@ -90,15 +101,6 @@ struct NeonRow: View {
         .help([row.name, MeterPalette.name(row.source), row.model, row.effort, row.tier,
                MeterPalette.speed(row.speed) + " tok/s",
                row.children.isEmpty ? "" : expanded ? language.text("Collapse subagents", "收起子任务") : language.text("Click to show subagents","点击展开子任务")].filter { !$0.isEmpty }.joined(separator:" · "))
-        .onChange(of: rank) {
-            if passing && motion { passTime = Date.timeIntervalSinceReferenceDate }
-        }
-        .onChange(of: motion) { if !motion { passTime = nil } }
-        .task(id: passTime) {
-            guard passTime != nil else { return }
-            do { try await Task.sleep(for: .milliseconds(820)) } catch { return }
-            withAnimation(.easeOut(duration: 0.15)) { passTime = nil }
-        }
     }
 
     @ViewBuilder private var badge: some View {

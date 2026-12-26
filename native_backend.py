@@ -125,6 +125,7 @@ class NativeBackend:
             if request.get("cached") is True:
                 return self.history.cached(enabled, request.get("first"), hosts=selected_hosts, local=local)
             return self.history.report(enabled, self.prices.table, request.get("first"), force=force,
+                                       rebuild=force and request.get("rebuild") is True,
                                        hosts=selected_hosts, local=local, configured=hosts,
                                        offline=self.live.offline_hosts() if selected_hosts else ())
         if action == "report" and request.get("report") == "mac-quota":
@@ -134,7 +135,8 @@ class NativeBackend:
             snapshot = {} if request.get("trafficOnly") is True else self.activity.snapshot(
                 selected, compact=request.get("compact") is True, prices=self.prices.table,
                 remote={h: s for h, s in remote.items() if h in live_hosts},
-                local=request.get("live_local") is not False, scan_for_mock=preview is not None, board=board)
+                local=request.get("live_local") is not False, scan_for_mock=preview is not None, board=board,
+                detail=request.get("boardDetail") if board else None)
             if preview is not None:
                 snapshot["mock"] = preview.sample(self.activity, remote, snapshot["timestamp"],
                     interval=self.integer(request, "reportInterval", 5, 5, 300),

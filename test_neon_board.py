@@ -78,6 +78,21 @@ class NeonBoardTests(unittest.TestCase):
                 self.assertEqual(sample["agents"][0]["performance"].get("score"),
                                  sample["board"]["agents"][0]["score"])
 
+    def test_compact_details_only_for_selected_contributor_and_no_fake_zero(self):
+        self.write_codex("root", 90)
+        self.write_codex("child", 30, "root")
+        def board(t, detail=None):
+            return self.reader.snapshot(self.sources, now=self.now+t, board="all", compact=True, detail=detail)["board"]
+        sample = board(0)
+        self.assertNotIn("performance", json.dumps(sample))
+        selected = sample["agents"][0]["id"]
+        self.assertEqual([a["id"] for a in board(0, selected)["agents"] if "performance" in a], [selected])
+        with (self.root / "sessions/root.jsonl").open("a") as f:
+            f.write(self.event(-4, "event_msg", payload=dict(type="task_started")))
+        active = board(7)
+        self.assertGreater(active["speed"], 0)
+        self.assertIsNone(active["spend"])
+
     def test_remote_links_are_opaque_and_only_requested_when_needed(self):
         self.write_codex("sensitive-parent",90)
         self.write_codex("child",30,"sensitive-parent")

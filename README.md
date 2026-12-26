@@ -8,7 +8,7 @@ See how fast Codex and Claude are writing in the menu bar. Open the dashboard fo
 
 ![Day and night meters showing lightning around the digits as simulated output jumps from 42 to 154 tok/s](img/macos/day-night.png)
 
-> **[v0.3.0 · Build 23](CHANGELOG.md#v030)** combines token rates across your Mac and SSH hosts. Explore [usage history](#usage-history) by device or try the [Neon cockpit](#neon-cockpit). Public speed sharing starts off on every launch. [Data and privacy](docs/privacy.md)
+> **[v0.3.1 · Build 24](CHANGELOG.md#v031)** improves [usage history](#usage-history) retention, model pricing, SSH clock alignment and [Neon cockpit](#neon-cockpit) overtakes. Public speed sharing starts off on every launch. [Data and privacy](docs/privacy.md)
 
 ## Download
 
@@ -34,6 +34,10 @@ The top-right device picker defaults to **All devices** across this Mac and conf
 
 This page deduplicates completed requests across devices and archives, then groups them by the Mac’s local date. An offline notice identifies cached hosts and hosts excluded for lack of data. CSV includes the scope and offline counts. Traffic covers this Mac only and is hidden when viewing a remote host alone. Both Claude clients share a traffic counter. Unsampled dates remain blank.
 
+**Saved days.** Only completed responses enter totals. Unfinished Claude messages appear separately until completed. CSV includes `unfinished_requests` and a `retained_day` flag. If fewer requests remain for a past day, Usage can retain that provider’s whole saved day for the same device scope and enabled sources. The comparison combines Claude Code and Desktop. Today always follows current logs.
+
+Choose **Rebuild** beside the saved-day notice to replace the saved totals for that device scope and enabled sources using logs in the loaded date range. Confirm only if you want to discard older saved totals. Original logs are unchanged. Reconnect missing devices first. Removing the application cache also removes these saved totals.
+
 ## Use
 
 | In the menu | What to look for |
@@ -51,13 +55,15 @@ This page deduplicates completed requests across devices and archives, then grou
 
 ## Neon cockpit
 
-![Neon cockpit showing an example lead change and the measured peak](img/macos/neon-cockpit.jpg)
+![Neon cockpit showing an example lead change and the measured peak](img/macos/neon-overtake.jpg)
 
 Open **Settings → Floating windows → Neon cockpit**. This independent ranking board starts off. [Preview the three sizes and day or night appearance](img/macos/cockpit-en.png) without turning it on. The settings sample runs on simulated data. The live board follows the devices selected in Connections. Choose Codex, Claude or both independently of the floating meter.
 
 Drag to move, release near an edge to snap and right-click for quick controls. Click a group with `+N` to see subagents. Their speeds already count toward the group. The LED strip marks current speed and today’s peak. The side gauge can show performance, measured reasoning speed and estimated cost per second. Restore interaction in Settings if click-through is enabled.
 
 The strip fills as speed increases. A gold marker tracks the measured daily peak. A streak marks a pass, and the new leader briefly lights the border gold. With at least two spare rows, a 30-second speed trace fills the gap. A break in sampling clears the trace. To reduce animation, select **Settings → Effects → Soft** or **Off**. The cockpit also respects Reduce Motion.
+
+A badge like `▲2` shows places gained. Large subagent groups open in a scrollable list. Hover over a live scored row or the top score to inspect the contributing agent. Hover over the speed to check whether it includes estimates. When cost cannot yet be measured, the rate shows a dash.
 
 ## Live activity and floating meter
 
@@ -90,6 +96,8 @@ Click a price to compare request counts and subtotals by tier. At launch the bun
 | `≥US$7.46` | Partial total with some unpriced requests |
 | `<US$0.01` | Positive estimate below one cent. With unpriced requests too, the label reads `>US$0.00`. |
 | `—` | Data unavailable or every request unpriced |
+
+Pricing recognizes known provider prefixes, version aliases and context suffixes such as `[1m]`. Unknown versions and unavailable tiers stay unpriced. If the local sample includes multiple identifiable Codex accounts, Usage hides window spend and capacity estimates while keeping provider percentages visible.
 
 **Auto-review estimates.** Usage counts tokens and requests from identifiable ChatGPT guardian reviews. The estimator assigns zero cost to those `codex-auto-review` records from 2026-10-06 UTC onward. Earlier matching records remain unpriced. A model name alone does not qualify.
 
@@ -130,6 +138,8 @@ Use **Test with sample data** or **Simulate locally** for in-memory verification
 
 To publish, enable **Share for this launch** and confirm. Usage checks [Codex Radar](https://deng.codexradar.com/), registers or recognizes the device using a dedicated Keychain key, and submits required aggregates for enabled providers across this Mac and all configured SSH hosts. History and meter filters are independent. No historical usage is replayed.
 
+At most one unsent window waits in memory for the previous acknowledgement. The API pane counts expired and replaced windows. No request with an uncertain result is resent. Stop clears the waiting window.
+
 Stop in Settings or from the API button in the menu. Closing the window keeps Usage running. Quit with `⌘Q`. Stopping prevents new requests and does not retract previously delivered data. Read the [privacy guide](docs/privacy.md).
 
 ## Track Codex and Claude Code on SSH hosts
@@ -140,6 +150,8 @@ Local history comes directly from session files. Online Codex limits require an 
 2. Add an SSH alias or `user@host` under **Settings → Connections → SSH hosts**. For LAN access, allow Usage under **System Settings → Privacy & Security → Local Network**.
 3. Under **Live token speed**, include this Mac and any combination of SSH hosts. All devices start enabled. At least one must stay selected. The menu and floating meter show the combined output rate for the selected devices, subject to the existing provider filter.
 4. **History scope** controls the dashboard independently. Account limits, CPU, memory and network sampling stay local.
+
+Under **Settings → Connections**, hover over a device’s round-trip time for the last sync, clock offset and missing log directories. The estimate excludes remote scan time. File updates, discovery and screen polling add latency. The live rate compensates for clock drift. History keeps original event timestamps.
 
 While the meter is active, Usage keeps a single live SSH session per selected host. After the first read it collects changes to recent logs. A known disconnect stops that host's speed immediately. A silent stream drops out of the total after three seconds. The app retries automatically. Already synced requests remain in memory during retries. Turn off a host’s switch to exclude it from live totals. The minus button removes it from both live and historical collection.
 

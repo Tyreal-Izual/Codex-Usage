@@ -108,9 +108,10 @@ struct NeonArtwork: View {
     let record: TimeInterval
     let margin: CGFloat
     @State private var clock = NeonClock()
+    @State private var boost = false
 
     private var moving: Bool { active && effects != .off && !ink.contrast }
-    private var velocity: Double { moving ? 1 / (7 - 5.4 * ink.heat) : 0 }
+    private var velocity: Double { moving ? (boost ? 1.65 : 1) / (7 - 5.4 * ink.heat) : 0 }
     private var fps: Double { effects == .soft ? 20 : effects == .full || ink.heat > 0.68 ? 60 : 30 }
 
     var body: some View {
@@ -127,6 +128,12 @@ struct NeonArtwork: View {
             }
         }
         .onChange(of: velocity, initial: true) { clock.set(velocity, time: Date.timeIntervalSinceReferenceDate) }
+        .task(id: leader) {
+            boost = moving && effects.hasLightning && leader > 0
+            guard boost else { return }
+            do { try await Task.sleep(for: .milliseconds(1550)) } catch { return }
+            boost = false
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

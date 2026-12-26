@@ -533,19 +533,12 @@ class UsageWebHandler(BaseHTTPRequestHandler):
                              "defaultReport": self.server.default_report,
                              "adminEnabled": bool(codex_usage.admin_api_key())})
         body = INDEX_HTML.replace("__DASHBOARD_CONFIG__", config).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        if include_body:
-            try:
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError):
-                pass  # Browser navigation or a source switch cancelled this response.
+        self.send_html_bytes(body, include_body)
 
     def send_maintenance_html(self, include_body: bool = True) -> None:
-        body = MAINTENANCE_HTML.encode("utf-8")
+        self.send_html_bytes(MAINTENANCE_HTML.encode("utf-8"), include_body)
+
+    def send_html_bytes(self, body: bytes, include_body: bool) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

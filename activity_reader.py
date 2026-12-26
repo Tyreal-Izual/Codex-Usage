@@ -94,6 +94,8 @@ class Session:
         self.session_tier = self.session_effort = self.request_tier = ""
         self.tools = ToolTimeline()
         self.responses = {}
+        # A replacement invalidates append-only consumers even when length is unchanged.
+        self.epoch = object()
         self.changed = False
         self.incomplete = False
 
@@ -281,6 +283,7 @@ class Session:
                 already_ended = self.phase == "idle"
                 self.replaced_legacy.add(pending)
                 del self.responses[pending]
+                self.epoch = object()
                 self.changed = True
         if stamp >= self.midnight - 1800:
             if self.pending is not None:
@@ -377,6 +380,8 @@ class Session:
                 if self.pending is not None:
                     self.pending.add(key)
                 has_cache = "cache_read_input_tokens" in usage or (old and old.cached is not None)
+                if old:
+                    self.epoch = object()
                 self.responses[key] = Response(
                     start, end, inputs, output, self.model, tier,
                     final=stop is not None or bool(old and old.final), first=min(old.first, stamp) if old else stamp,
@@ -410,6 +415,7 @@ class TranscriptReader:
             self.selection = midnight, selected
             self.next_scan = 0
             self.summary = None
+        scanned = {}
         if now >= self.next_scan:
             paths = {}
             for source in selected:
@@ -421,6 +427,7 @@ class TranscriptReader:
                             info = path.lstat()
                             if filemode.S_ISREG(info.st_mode) and info.st_mtime >= midnight - 1800:
                                 paths[path] = self.files.get(path) or self.session_type(path, source, midnight, self.namespace)
+                                scanned[path] = info
                         except OSError:
                             continue
             if paths.keys() != self.files.keys():
@@ -430,7 +437,7 @@ class TranscriptReader:
         self.skipped = 0
         for path, session in self.files.items():
             try:
-                stat = path.lstat()
+                stat = scanned.get(path) or path.lstat()
                 if not filemode.S_ISREG(stat.st_mode):
                     raise OSError("not a transcript")
                 if session.signature == (stat.st_ino, stat.st_size, stat.st_mtime_ns):

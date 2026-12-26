@@ -44,6 +44,28 @@ class ActivityTests(unittest.TestCase):
     def read(self, t, enabled=("codex", "claude")):
         return self.reader.snapshot(enabled, now=self.base + t)
 
+    def test_append_reuses_index_and_matches_cold_rescan_including_overlap(self):
+        from report_preview import PreviewWindow
+        self.path.write_text(self.start() + self.usage(6))
+        report = PreviewWindow("test")
+        old = self.read(6)
+        report.sample(self.reader, {}, self.base+6, tick=0)
+        with patch("local_activity.indexed_responses", side_effect=AssertionError("unexpected rebuild")), \
+             patch("report_preview.indexed_responses", side_effect=AssertionError("duplicate index")):
+            for i in range(1, 29):
+                end = 6 + i * 0.75
+                with self.path.open("a") as f:
+                    f.write(self.row(end-.5, "event_msg", dict(type="task_started")) +
+                            self.usage(end, f"extra-{i}", 10+i))
+                result = self.read(end)
+                report.sample(self.reader, {}, self.base+end, tick=i*.75)
+        self.assertEqual(old["sources"]["codex"]["requests"], 1)
+        self.assertEqual(old["sources"]["codex"]["modes"]["standard"]["requests"], 1)
+        cold = LocalActivity(self.root / "codex", self.root / "claude")
+        expected = cold.snapshot(("codex","claude"), now=self.base+end)
+        for key in ("speed","peak","peakAt","history","sources","average"):
+            self.assertEqual(result[key], expected[key], key)
+
     def test_correction_incremental_tail_and_duplicate_suppression(self):
         self.path.write_text(self.start() + self.usage(6) +
                              self.row(7, "response_item", dict(type="custom_tool_call_output", output="private")) +
@@ -313,6 +335,19 @@ class ActivityTests(unittest.TestCase):
         self.assertNotIn("codex", result["sources"])
         self.assertNotIn("private", json.dumps(result))
 
+    def test_incomplete_desktop_message_counts_only_after_finalization(self):
+        def part(stamp, output, stop):
+            return self.row(stamp, "assistant", message=dict(id="same", model="claude-opus-5",
+                            usage=dict(output_tokens=output), stop_reason=stop))
+        self.claude.write_text(self.row(1, "api-request", entrypoint="claude-desktop") +
+                               part(2, 8, None) + self.row(3, "system", subtype="api_error"))
+        row = self.read(4, ("claude",))["sources"]["desktop"]
+        self.assertEqual((row["requests"], row["output"], row["unfinished"]), (0, 0, 1))
+        with self.claude.open("a") as f:
+            f.write(part(5, 24, "end_turn"))
+        row = self.read(6, ("claude",))["sources"]["desktop"]
+        self.assertEqual((row["requests"], row["output"], row["unfinished"]), (1, 24, 0))
+
     def test_codex_cli_desktop_parallel_totals_and_filtering(self):
         # Three overlapping 3-second requests at 30, 20 and 10 tok/s.
         self.path.write_text(self.start() + self.usage(5, output=90))
@@ -405,7 +440,8 @@ class ActivityTests(unittest.TestCase):
                          message=dict(model="<synthetic>", id="limit", usage=dict(output_tokens=1))))
         result = self.read(7, ("claude",))
         self.assertEqual(result["generating"], 0)
-        self.assertEqual(result["sources"]["claude"]["requests"], 1)
+        self.assertEqual(result["sources"]["claude"]["requests"], 0)
+        self.assertEqual(result["sources"]["claude"]["unfinished"], 1)
 
     def test_price_cache_tier_and_unknown(self):
         self.assertAlmostEqual(api_estimate("gpt-6.1-sol", 100, 20, 10), 262 / 1e6)

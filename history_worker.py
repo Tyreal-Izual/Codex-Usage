@@ -106,9 +106,9 @@ def inventory(roots, sources, floor, namespace, known):
                     continue
                 rows = {}
                 for k, r in session.responses.items():
-                    if r.final and r.end >= floor:
+                    if r.end >= floor:
                         rows[fingerprint(k)] = [r.start, r.end, r.inputs, r.output, r.model, r.tier,
-                                                True, 0, r.cached, 0, r.writes, r.hour_writes]
+                                                r.final, 0, r.cached, 0, r.writes, r.hour_writes]
                 files[key] = dict(signature=signature, source=session.source, child=session.child,
                                   chatgpt_review=session.chatgpt_review,
                                   created=session.created, incomplete=session.incomplete,

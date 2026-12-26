@@ -27,18 +27,20 @@ struct CostSummary {
         CostSummary(rows: rows.map { $0["modes"][mode.rawValue] })
     }
 
-    static func dollars(_ amount: Double, compact: Bool = false) -> String {
+    static func dollars(_ amount: Double, compact: Bool = false, partial: Bool = false,
+                        abbreviateAt: Double = .infinity, wholeDollars: Bool = false) -> String {
         let unit = compact ? "$" : "US$"
-        if amount > 0 && amount < 0.01 { return "<" + unit + "0.01" }
-        return unit + amount.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "en_US")))
+        if amount > 0 && amount < 0.01 { return partial ? ">" + unit + "0" : "<" + unit + "0.01" }
+        let prefix = (partial ? "≥" : "") + unit
+        if amount >= abbreviateAt { return prefix + MeterFormat.tokens(amount) }
+        let places = wholeDollars && amount >= 100 ? 0 : 2
+        let value = partial && places == 0 ? floor(amount) : amount
+        return prefix + value.formatted(.number.precision(.fractionLength(places)).locale(Locale(identifier: "en_US")))
     }
 
     func label(compact: Bool = false) -> String {
         guard let amount else { return "—" }
-        if unknown > 0 && amount > 0 && amount < 0.01 {
-            return ">" + Self.dollars(0, compact: compact)
-        }
-        return (unknown > 0 ? "≥" : "") + Self.dollars(amount, compact: compact)
+        return Self.dollars(amount, compact: compact, partial: unknown > 0)
     }
 }
 

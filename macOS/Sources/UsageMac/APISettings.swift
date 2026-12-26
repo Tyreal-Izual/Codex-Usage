@@ -200,6 +200,11 @@ struct APISettings: View {
                 }
             }
             if uploader.runID != nil {
+                if uploader.discarded > 0 {
+                    Text(l.text("\(uploader.discarded) unsent windows expired or were replaced.",
+                                "有 \(uploader.discarded) 批未发送数据已过期或被更新的批次替换。"))
+                        .font(.caption).foregroundStyle(.orange)
+                }
                 HStack {
                     reading(uploader.speed, connected: uploader.connected)
                     Spacer()

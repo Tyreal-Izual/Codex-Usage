@@ -19,6 +19,7 @@ final class ReportUploader {
     @ObservationIgnored private var service: RadarServiceClient?
     @ObservationIgnored private var signer: ReportSigner?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var pending: (sample: PreviewSample, captured: Date)?
     @ObservationIgnored private var cycle = UUID()
     @ObservationIgnored var demandChanged: ((String?) -> Void)?
     let deviceID: String
@@ -32,6 +33,7 @@ final class ReportUploader {
     private(set) var connected = 0
     private(set) var speed: Double?
     private(set) var count = 0
+    private(set) var discarded = 0
     private(set) var lastAccepted: Date?
 
     init(defaults: UserDefaults, demo: Bool,
@@ -104,13 +106,28 @@ final class ReportUploader {
     }
 
     func consume(_ value: JSONValue) {
-        guard !demo, enabled, let signer, let client = service else { return }
+        guard !demo, enabled, signer != nil, service != nil else { return }
         do {
             let sample = try JSONDecoder().decode(PreviewSample.self, from: JSONEncoder().encode(value))
             speed = sample.live.outputTokS
             connected = sample.connected
-            // One request at a time. Never queue a stale window or retry its token delta.
-            guard sample.frame != nil, task == nil else { return }
+            guard sample.frame != nil else { return }
+            // One unsent window at most. A sent window is never replayed.
+            if pending != nil { discarded += 1 }
+            pending = (sample, .now)
+            deliverPending()
+        } catch {
+            stop(error: .rejected)
+        }
+    }
+
+    private func deliverPending() {
+        guard enabled, task == nil, let signer, let client = service, let next = pending else { return }
+        pending = nil
+        let age = -next.captured.timeIntervalSinceNow
+        guard age >= 0, age <= schedule.maxAge else { discarded += 1; return }
+        let sample = next.sample
+        do {
             let packet = try signer.report(sample, sequence: count + 1, now: .now)
             let token = cycle
             task = Task { [weak self] in
@@ -123,6 +140,7 @@ final class ReportUploader {
                     lastAccepted = .now
                     schedule = client.schedule
                     task = nil
+                    deliverPending()
                 } catch {
                     if cycle == token { stop(error: error as? ReportingFailure ?? .connection) }
                 }
@@ -140,6 +158,7 @@ final class ReportUploader {
         runID = nil
         task?.cancel()
         task = nil
+        pending = nil
         service?.cancel()
         service = nil
         signer = nil
@@ -148,6 +167,7 @@ final class ReportUploader {
         speed = nil
         lastAccepted = nil
         count = 0
+        discarded = 0
         connected = 0
         failure = error
         if wasActive { demandChanged?(previous) }

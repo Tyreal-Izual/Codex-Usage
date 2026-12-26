@@ -121,10 +121,22 @@ class PriceTable:
         self.data = {key: data[key] for key in ("schema", "version", "updated", "currency", "unit")}
         self.data["models"] = supported
 
-    def rates(self, model, mode, inputs, stamp):
+    def resolve(self, model):
+        """Strip known routing decorations only. Never match a model by prefix."""
         key = model.strip().lower().split("/")[-1]
+        if key in self.lookup:
+            return self.lookup[key]
         key = re.sub(r"-(?:fast|ultrafast|superfast)$", "", key)
-        entry = self.lookup.get(key) or self.lookup.get(re.sub(r"-\d{4}-?\d{2}-?\d{2}$", "", key))
+        key = re.sub(r"(?::(?:nitro|exacto|thinking))+$", "", key)
+        key = re.sub(r"^(?:(?:global|us|eu|apac)\.)?anthropic\.(?=claude-)", "", key)
+        key = re.sub(r"^duo-chat-(?=sonnet-|opus-|haiku-)", "claude-", key)
+        if key.startswith("claude-"):
+            key = re.sub(r"(?:\[1m\]|@default|-v\d+(?::\d+)?|-thinking-(?:low|medium|high|max)|-off)$", "", key)
+            key = re.sub(r"(?<=\d)\.(?=\d)", "-", key)
+        return self.lookup.get(key) or self.lookup.get(re.sub(r"-\d{4}-?\d{2}-?\d{2}$", "", key))
+
+    def rates(self, model, mode, inputs, stamp):
+        entry = self.resolve(model)
         if not entry:
             return None
         row = entry if mode == "standard" else entry.get(mode)

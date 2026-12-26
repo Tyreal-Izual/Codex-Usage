@@ -2,6 +2,14 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## v0.3.1
+
+![A new leader gains one rank in Neon cockpit / 坐舱模拟超车与领跑提示](../img/macos/neon-overtake.jpg)
+
+The colored badge shows places gained. Hover over a live score to inspect the agent behind it. When an expanded group would displace other groups, it opens in a scrollable list.
+
+彩色标记表示本次上升的名次。悬停实时性能分查看贡献分数的任务。子任务超出剩余空间时会打开可滚动列表，主组仍停留在原来的排名位置。
+
 ## v0.3.0
 
 All captures use demo data. The cockpit follows the devices selected for live readings. Usage history opens on all configured devices and has its own picker.

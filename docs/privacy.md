@@ -44,6 +44,10 @@ Usage history defaults to this Mac and configured SSH hosts. Temporary read-only
 
 The default Mac cache is `~/Library/Caches/codex-usage`. Public service snapshots and the private `ssh-usage` and `claude-ssh-usage` subdirectories share this root. The last successful host snapshot supports offline viewing. See [path overrides](development.md#configuration) and [Claude snapshot settings](claude-setup.md).
 
+Saved days can outlive their source logs. Usage compares daily request counts within one device and provider scope, preserves earlier aggregates when fewer records remain and labels retained days. A confirmed rebuild replaces saved totals for this scope with the loaded range. Removing the cache deletes saved aggregates. A rebuild never deletes logs.
+
+SSH clock samples and missing-directory labels stay on the Mac. Hovering a scored cockpit row requests the selected performance details over the private pipe. The local quota reader compares process-local account markers to avoid combining identified Codex accounts. None of these fields enter public speed reports.
+
 ## Public reporting and local simulation
 
 Both switches start off on every launch and are mutually exclusive. Demo mode cannot publish. Settings store the editable nickname and a random device ID. Public reporting uses a dedicated Mac Keychain signing key and a new run ID per start. Treat the device ID and signed headers as private.
@@ -52,7 +56,7 @@ Only a confirmed start checks discovery at `deng.codexradar.com` and authorizes 
 
 Required data covers all configured devices for enabled providers, including those hidden in the meter. This includes public identity, app and OS versions, times, activity, rates, peaks, estimate share, agent counts, request and token increments, measured duration and dial level. Registration includes a public key. No hostnames, SSH addresses, project names, conversations, models, costs, quotas, network traffic or account credentials are included.
 
-Your nickname and speed can be public. The service can see your IP and activity times. Stopping cancels pending work. Previously received data follows the [service policy](https://deng.codexradar.com/agent-speed/privacy/). Closing the window keeps the app running. The separate simulator uses an ephemeral identity. Local request views stay in memory except for explicit clipboard copies.
+Your nickname and speed can be public. The service can see your IP and activity times. At most one unsent window waits in memory, for at most 15 seconds or a shorter service limit. A newer waiting window can replace it. Settings shows a discard count. Stopping clears pending work and cancels the active request. Previously received data follows the [service policy](https://deng.codexradar.com/agent-speed/privacy/). Closing the window keeps the app running. The separate simulator uses an ephemeral identity. Local request views stay in memory except for explicit clipboard copies.
 
 ## Before sharing
 

@@ -10,6 +10,26 @@ from native_backend import NativeBackend
 
 
 class ModelPricesTests(unittest.TestCase):
+    def test_decorated_model_names_keep_the_same_price_and_tier(self):
+        for base, variants in {
+            "claude-opus-5-6": ["claude-opus-5-6[1m]", "anthropic/claude-opus-5.6",
+                "global.anthropic.claude-opus-5-6", "claude-opus-5-6-thinking-high", "claude-opus-5-6@default"],
+            "claude-sonnet-4-5": ["us.anthropic.claude-sonnet-4-5-20250929-v1:0", "anthropic/claude-sonnet-4.5"],
+            "claude-3-7-sonnet": ["anthropic/claude-3.7-sonnet:thinking"],
+            "claude-sonnet-4-6": ["duo-chat-sonnet-4-6"],
+            "gpt-5.2": ["openai/gpt-5.2:nitro:exacto"],
+        }.items():
+            for variant in variants:
+                with self.subTest(variant=variant):
+                    expected = api_estimate(base, 2000, 600, 400)
+                    self.assertIsNotNone(expected)
+                    self.assertEqual(api_estimate(variant, 2000, 600, 400), expected)
+        self.assertEqual(api_estimate("claude-opus-5.6[1m]", 2000, 600, 400, tier="fast"),
+                         api_estimate("claude-opus-5-6", 2000, 600, 400, tier="fast"))
+        for unknown in ["claude-opus-5-9", "claude-opus-5.9[1m]", "claude-opus-5-6-unsafe",
+                        "gpt-5.5-ultrafast", "claude-sonnet-5-6-fast"]:
+            self.assertIsNone(api_estimate(unknown, 2000, 600, 400))
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

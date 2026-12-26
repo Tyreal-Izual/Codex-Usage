@@ -13,6 +13,7 @@ final class MenuInspector {
     @ObservationIgnored private var offset = CGVector.zero
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var hovering: String?
+    @ObservationIgnored private weak var cockpitMonitor: LocalMonitor?
 
     @ObservationIgnored private var hoveredAnchor: ObjectIdentifier?
 
@@ -26,7 +27,8 @@ final class MenuInspector {
         hoveredAnchor = view.map(ObjectIdentifier.init)
         pending?.cancel()
         pending = Task { [weak self, weak view] in
-            do { try await Task.sleep(for: .milliseconds(id.hasPrefix("quota-") ? 520 : 180)) } catch { return }
+            let delay = id.hasPrefix("quota-") ? 520 : id.hasPrefix("neon-") ? 350 : 180
+            do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
             self?.show(id, at: view, monitor: monitor, pinned: false)
         }
     }
@@ -46,6 +48,10 @@ final class MenuInspector {
     }
 
     func close() {
+        if let monitor = cockpitMonitor, let id = monitor.boardDetail, selected == "neon-" + id {
+            monitor.boardDetail = nil
+        }
+        cockpitMonitor = nil
         pending?.cancel()
         pending = nil
         if let panel {
@@ -76,12 +82,15 @@ final class MenuInspector {
     }
 
     private func show(_ id: String, at view: NSView?, monitor: LocalMonitor, pinned: Bool) {
+        let cockpit = id.hasPrefix("neon-")
         guard let view, let menu = view.window, menu.isVisible, let screen = menu.screen,
-              monitor.panelVisible, !view.visibleRect.isEmpty else { return }
+              (cockpit ? monitor.neon.enabled : monitor.panelVisible), !view.visibleRect.isEmpty else { return }
         let quotaID = String(id.dropFirst("quota-".count))
         let quota = id.hasPrefix("quota-")
         if quota {
             guard monitor.quotaWindows.contains(where: { $0.id == quotaID }) else { return }
+        } else if cockpit {
+            guard monitor.data["board"]["agents"].items.contains(where: { "neon-" + $0["id"].text == id }) else { return }
         } else {
             guard monitor.data["agents"].items.contains(where: { $0["id"].text == id }) else { return }
         }
@@ -92,6 +101,10 @@ final class MenuInspector {
             return
         }
         close()
+        if cockpit {
+            cockpitMonitor = monitor
+            monitor.boardDetail = String(id.dropFirst("neon-".count))
+        }
         selected = id
         self.pinned = pinned
         hovering = id

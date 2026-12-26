@@ -21,8 +21,13 @@ private struct NeonSurface: View {
         let dim = options.fadeIdle && !sample.active && (!hovered || options.ignoreClicks)
         let motion = !reduceMotion && monitor.options.effects != .off
         NeonBoard(value:sample, options:options, language:l, scale:monitor.options.redline,
-                  effects:monitor.options.effects, light:monitor.neonLight, showCost:monitor.options.showCost, allowExpansion:allowExpansion)
-            .id(options.source)
+                  effects:monitor.options.effects, light:monitor.neonLight, showCost:monitor.options.showCost,
+                  monitor: monitor, allowExpansion:allowExpansion)
+            .id(NeonScope(source: options.source, providers: monitor.sources,
+                           online: monitor.model.liveDevices.filter { device in
+                               guard let host = device.remoteHost else { return true }
+                               return monitor.data["devices"][host]["state"].text == "online"
+                           }))
             .opacity(faded ? monitor.options.fadeFraction : 1)
             .animation(motion ? .easeInOut(duration:0.28) : nil, value:faded)
             .task(id:dim) {
@@ -48,6 +53,12 @@ private struct NeonSurface: View {
                 Button(l.text("Hide cockpit","隐藏坐舱")) { monitor.neon.enabled = false }
             }
     }
+}
+
+private struct NeonScope: Hashable {
+    let source: String
+    let providers: [String]
+    let online: [UsageScope]
 }
 
 private final class CockpitPanel: NSPanel {

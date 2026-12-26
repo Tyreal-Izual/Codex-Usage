@@ -62,6 +62,10 @@ struct QuotaCard: View {
         if !monitor.allowsWindowCosts {
             Text(l.text("Include this Mac in Connections to estimate its subscription window.",
                         "在「连接」中开启本机，即可估算本机的订阅周期用量。"))
+        } else if row["multipleAccounts"].flag == true {
+            Text(l.text("Multiple Codex accounts detected in local logs. Window estimates are hidden.",
+                        "本机日志中检测到多个 Codex 账号，已隐藏周期金额和预计额度。"))
+                .font(.callout).foregroundStyle(.secondary)
         } else if w.request(at: .now) == nil {
             Text(l.text("Waiting for a current reset time and usage snapshot.", "等待有效的重置时间和用量快照。"))
         } else if row == .null {
@@ -95,7 +99,9 @@ struct QuotaCard: View {
                 Text(l.text("\(Int(missing)) unpriced requests excluded.", "有 \(Int(missing)) 笔请求未定价，未计入金额。"))
                     .font(.caption).foregroundStyle(.orange)
             }
-            if row["incomplete"].flag == true {
+            if let unfinished = row["unfinished"].number, unfinished > 0 {
+                UnfinishedNotice(count: Int(unfinished), language: l)
+            } else if row["incomplete"].flag == true {
                 Text(l.text("Some logs were unreadable.", "部分日志未完整读取。")).font(.caption).foregroundStyle(.orange)
             }
             let scope = w.source == "claude" ? l.text("Claude Code + Desktop", "Claude Code 和 Desktop") : "Codex"
