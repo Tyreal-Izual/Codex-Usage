@@ -4,6 +4,10 @@
 
 原生应用通过进程间管道连接 SwiftUI 界面和 Python 采集器，不启动 HTTP 服务。[旧版网页](../WEB_DASHBOARD.md)需要单独运行。
 
+## 安装时的网络访问
+
+可选的[终端安装命令](../README.zh-CN.md#一条命令安装)会执行 GitHub 仓库中的 [install.sh](../install.sh)，从 GitHub Releases 获取安装包与校验文件，并在本机检查应用标识和签名。安装脚本不读取会话日志或账号凭据，不安装常驻服务，也不更改 macOS 安全设置。默认安装后打开 Usage，添加 `--no-launch` 可只安装。应用启动后按数据来源设置采集。
+
 ## 怎样暂停采集
 
 | 目标 | 操作 |

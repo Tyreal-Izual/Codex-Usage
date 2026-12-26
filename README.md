@@ -4,6 +4,37 @@
 
 See live Codex and Claude output on your Mac and selected SSH hosts. Keep a combined rate in the menu bar or give each source its own desktop meter. The dashboard shows account limits, daily usage and model costs.
 
+## One-command install
+
+On an **Apple silicon Mac running macOS 14.4 or later**, paste this into Terminal.
+
+```sh
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh
+```
+
+This runs the [installer](install.sh) from `main`. It downloads the latest stable ZIP and SHA-256 file from GitHub, verifies the archive and app signature, installs Usage and opens it. No `sudo`, Homebrew or separate Python installation is needed.
+
+**Update** by quitting Usage with `⌘Q` and running the same command. The installer reuses an existing copy in `/Applications` or `~/Applications`. A fresh install goes into `/Applications` when writable, otherwise into `~/Applications`. The installer leaves settings in place. The app is ad-hoc signed and has not been notarized by Apple. See [Apple’s opening instructions](https://support.apple.com/en-us/102445) if prompted.
+
+<details>
+<summary>Install without opening, choose a folder or pin a release</summary>
+
+Install without starting the app.
+
+```sh
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --no-launch
+```
+
+Install a specific version in your user Applications folder.
+
+```sh
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.2
+```
+
+Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
+
+</details>
+
 [Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.2) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
@@ -12,16 +43,21 @@ See live Codex and Claude output on your Mac and selected SSH hosts. Keep a comb
 
 ## Download
 
+If you prefer to install manually, use the Apple silicon download above.
+
 To verify a release, download `Usage-macOS-arm64.zip` and `Usage-macOS-arm64.zip.sha256` from the same [release page](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest). Run `shasum -a 256 -c Usage-macOS-arm64.zip.sha256` in the download directory. Check that the result ends in `OK`. If you are upgrading, quit the previous version with `⌘Q` before replacing it.
 
-1. On an **Apple silicon Mac running macOS 14.4 or later**, unzip the download and move `Usage.app` to Applications. The release includes Python. The app uses an ad-hoc signature and has not been notarized. See [Apple’s opening instructions](https://support.apple.com/en-us/102445) if macOS prompts you.
-2. Open Usage and press `⌘,` for **Settings → Data sources**. On first launch, Usage detects local Codex and Claude installations and enables Isambard and Codex Radar. Either client works independently.
-3. Click the arc and rate in the menu bar to open the [live panel](img/macos/menu-en.jpg). Select **Floating meter** in the footer to enable the always-on-top dial. Press `Esc`, click outside or click the menu bar icon again to dismiss the panel.
+Unzip the verified download, move `Usage.app` to Applications and open it.
+
+## First launch
+
+1. Open Usage and press `⌘,` for **Settings → Data sources**. On first launch, Usage detects local Codex and Claude installations and enables Isambard and Codex Radar. Either client works independently.
+2. Click the arc and rate in the menu bar to open the [live panel](img/macos/menu-en.jpg). Select **Floating meter** in the footer to enable the always-on-top dial. Press `Esc`, click outside or click the menu bar icon again to dismiss the panel.
 
 **Try it with sample data.** Quit Usage with `⌘Q`, then run this in Terminal. Demo mode leaves account files and saved preferences untouched. Quit and reopen normally to return to your data.
 
 ```sh
-open /Applications/Usage.app --args --demo
+open -b com.tyreal.codex-usage.mac --args --demo
 ```
 
 ## Usage history

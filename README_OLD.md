@@ -38,7 +38,9 @@ The supported formats are `txt` (default), `json` and `csv`. Choose `all` (defau
 The release includes Python. For a source build, replace `/Applications/Usage.app` below with the actual app path.
 
 ```sh
-HELPER="/Applications/Usage.app/Contents/Resources/helper/usage-helper"
+APP="/Applications/Usage.app"
+if [ ! -d "$APP" ]; then APP="$HOME/Applications/Usage.app"; fi
+HELPER="$APP/Contents/Resources/helper/usage-helper"
 "$HELPER" --codex local-usage --no-colour
 "$HELPER" --codex export --report local-usage --format json --output-dir ./exports
 ```

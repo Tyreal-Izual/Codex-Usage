@@ -58,7 +58,7 @@ Previous screens show the original dashboard, menu and settings. The current too
 
 ![Idle, all 13 speed tiers and two day-mode examples / 待机、13 种动态造型和两款日间车身](../img/macos/vehicles.png)
 
-Choose **Settings → Effects → Vehicle** and press **Preview effects**. The last two dials show the car and sports car in daylight. To explore without using an account, quit Usage first and launch the installed app with `open /Applications/Usage.app --args --demo`.
+Choose **Settings → Effects → Vehicle** and press **Preview effects**. The last two dials show the car and sports car in daylight. To explore without using an account, quit Usage first and launch the installed app with `open -b com.tyreal.codex-usage.mac --args --demo`.
 
 在「设置 → 特效 → 预览载具」中选择造型，点击「预览特效」即可观看动作。图中最后两格为汽车和跑车的日间样式。若要以模拟数据浏览整个应用，请先完全退出 Usage，再运行上方命令。
 

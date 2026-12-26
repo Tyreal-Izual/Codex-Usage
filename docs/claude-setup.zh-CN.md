@@ -22,10 +22,12 @@
 
 ## 状态栏采集
 
-将应用移到「应用程序」后，在终端依次检查当前状态、安装采集并确认安装结果。
+请先安装 Usage。以下命令会检查[一键安装脚本](../README.zh-CN.md#一条命令安装)使用的两个「应用程序」目录。如果安装时自定义了目录，请将 `APP` 设置为实际的应用路径。
 
 ```sh
-HELPER="/Applications/Usage.app/Contents/Resources/helper/usage-helper"
+APP="/Applications/Usage.app"
+if [ ! -d "$APP" ]; then APP="$HOME/Applications/Usage.app"; fi
+HELPER="$APP/Contents/Resources/helper/usage-helper"
 "$HELPER" --statusline --status
 "$HELPER" --statusline --install
 "$HELPER" --statusline --status

@@ -54,6 +54,9 @@ jobs:
       - name: Validate bundled helper
         if: matrix.python == '3.14'
         run: python3 scripts/check_bundle.py dist/Usage.app
+      - name: Test one-line installer offline
+        if: matrix.python == '3.14'
+        run: python3 -B scripts/check_installer.py dist/Usage.app
       - name: Verify build-mode cleanup
         if: matrix.python == '3.14'
         run: |

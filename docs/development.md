@@ -132,6 +132,27 @@ python3 -B scripts/check_bundle.py "$CHECK_DIR/Usage.app" --expect-sdk "$SDK"
 
 Both READMEs use the stable [GitHub Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases) asset name `Usage-macOS-arm64.zip`. Publish `Usage-macOS-arm64.zip.sha256` alongside it. Write the archive basename into the checksum file so verification works after downloading. Confirm the tag resolves to the tested commit and download both published assets to verify the checksum again. Release notes should identify the architecture, SHA-256, ad-hoc signature and notarization status. Include the application license and the bundled helper’s third-party notices.
 
+### One-command installer
+
+The [macOS installer](../install.sh) reads the stable ZIP and its adjacent checksum from GitHub Releases over HTTPS. The script on `main` can serve existing releases without repackaging the application. Keep both asset basenames, the application bundle identifier and the executable name stable. A pinned tag must match the embedded version. The checksum and ZIP share a distribution channel. The checksum detects inconsistent downloads, and the ad-hoc signature checks bundle integrity. Neither establishes an Apple-verified developer identity.
+
+Run these checks on macOS after building the self-contained app.
+
+```sh
+/bin/sh -n install.sh
+python3 -B scripts/check_installer.py dist/Usage.app
+```
+
+The [offline check](../scripts/check_installer.py) packages the signed app in a temporary directory. It substitutes downloads and launch actions in the test process. It covers fresh installation, repeat runs, paths with spaces, a pinned version, platform detection, invalid checksums, a busy app, name conflicts and recovery after a failed replacement. CI runs this check on the native Python 3.14 job.
+
+To test the published assets without launching Usage or replacing your installed copy, run this from a checkout.
+
+```sh
+CHECK_DIR="$(mktemp -d)"
+/bin/sh install.sh --dir "$CHECK_DIR" --no-launch
+codesign --verify --deep --strict "$CHECK_DIR/Usage.app"
+```
+
 ### Release checklist
 
 - Match the version and build in [Info.plist](../macOS/Info.plist), both READMEs and the [changelog](../CHANGELOG.md). Update the [report client fallback](../macOS/Sources/UsageMac/MockReport.swift) used outside the application bundle. Verify both paths report the same version.

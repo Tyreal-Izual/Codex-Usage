@@ -4,24 +4,58 @@
 
 在 Mac 菜单栏查看本机和所选 SSH 设备的 Codex、Claude 合计输出速度，或为各个来源单独设置桌面悬浮球。主窗口可查看账号额度、每日用量和模型费用。
 
+## 一条命令安装
+
+在运行 **macOS 14.4 或更高版本的 Apple 芯片 Mac** 上，打开「终端」，粘贴下面这行命令并回车。
+
+```sh
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh
+```
+
+这条命令会运行 `main` 分支的[安装脚本](install.sh)，从 GitHub 下载最新正式版 ZIP 和 SHA-256 校验文件。脚本会校验安装包和应用签名，安装完成后自动打开 Usage。无需 `sudo`、Homebrew 或另装 Python。
+
+**更新时**，按 `⌘Q` 完全退出 Usage，再运行同一条命令。脚本会沿用 `/Applications` 或 `~/Applications` 中已有的安装位置，保留原有设置。首次安装优先使用 `/Applications`，没有写入权限时使用 `~/Applications`。应用采用临时签名，未经 Apple 公证。如遇系统提示，请参考 [Apple 的说明](https://support.apple.com/zh-cn/102445)。
+
+<details>
+<summary>只安装不启动、指定目录或指定版本</summary>
+
+只安装，不启动应用。
+
+```sh
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --no-launch
+```
+
+将指定版本安装到个人应用程序目录。
+
+```sh
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.2
+```
+
+目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
+
+</details>
+
 [下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.2) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
 > **[v0.3.2 · 构建 27](CHANGELOG.md#v032)** 支持最多 8 个[独立悬浮球](#悬浮球与特效)，可按来源拆分、单击切换单位，并为每个球选择不同表盘。公开上报每次启动都关闭。详见[隐私与数据范围](docs/privacy.zh-CN.md)。
 
+## 手动安装
+
+也可直接使用上方下载链接。从[同一版本页面](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest)下载 `Usage-macOS-arm64.zip` 和 `Usage-macOS-arm64.zip.sha256`，在下载目录运行 `shasum -a 256 -c Usage-macOS-arm64.zip.sha256`。结果应显示 `OK`。升级前先按 `⌘Q` 退出旧版，再替换应用。
+
+校验通过后解压，将 `Usage.app` 拖入「应用程序」并打开。
+
 ## 第一次使用
 
-如需校验，从[同一版本页面](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest)下载 `Usage-macOS-arm64.zip` 和 `Usage-macOS-arm64.zip.sha256`，在下载目录运行 `shasum -a 256 -c Usage-macOS-arm64.zip.sha256`。结果应显示 `OK`。升级前先按 `⌘Q` 退出旧版，再替换应用。
-
-1. 在运行 **macOS 14.4 或更高版本的 Apple 芯片 Mac** 上解压下载包，将 `Usage.app` 拖入「应用程序」。发布包内置 Python。应用采用临时签名，未经 Apple 公证。首次打开如遇提示，可参考 [Apple 的说明](https://support.apple.com/zh-cn/102445)。
-2. 按 `⌘,` 打开 **设置 → 数据来源**。首次启动会检测本机 Codex 和 Claude，默认开启 Isambard 与 Codex Radar。两个客户端可以独立使用。
-3. 点击菜单栏的圆弧和数字，打开[实时面板](img/macos/menu-zh.jpg)。点击底部 **悬浮球** 开启置顶仪表。再次点菜单栏图标、点面板外或按 `Esc` 即可收起面板。
+1. 按 `⌘,` 打开 **设置 → 数据来源**。首次启动会检测本机 Codex 和 Claude，默认开启 Isambard 与 Codex Radar。两个客户端可以独立使用。
+2. 点击菜单栏的圆弧和数字，打开[实时面板](img/macos/menu-zh.jpg)。点击底部 **悬浮球** 开启置顶仪表。再次点菜单栏图标、点面板外或按 `Esc` 即可收起面板。
 
 **想先看效果？** 按 `⌘Q` 完全退出 Usage，然后在终端运行以下命令。演示模式不会读取账户文件，也不会保存设置。退出后正常打开即可恢复本机数据。
 
 ```sh
-open /Applications/Usage.app --args --demo
+open -b com.tyreal.codex-usage.mac --args --demo
 ```
 
 ## 用量历史副页

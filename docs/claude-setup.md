@@ -22,10 +22,12 @@ Local commands such as `/model` can write user-shaped lines without sending a re
 
 ## Status line capture
 
-Move the app to Applications first. In Terminal, check the current status, register capture and check again.
+Install Usage first. The commands below check both Applications folders used by the [one-command installer](../README.md#one-command-install). For a custom destination, set `APP` to the installed app path.
 
 ```sh
-HELPER="/Applications/Usage.app/Contents/Resources/helper/usage-helper"
+APP="/Applications/Usage.app"
+if [ ! -d "$APP" ]; then APP="$HOME/Applications/Usage.app"; fi
+HELPER="$APP/Contents/Resources/helper/usage-helper"
 "$HELPER" --statusline --status
 "$HELPER" --statusline --install
 "$HELPER" --statusline --status

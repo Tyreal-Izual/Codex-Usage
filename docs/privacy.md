@@ -4,6 +4,10 @@
 
 Usage connects the SwiftUI app to its Python helper with private pipes. The native app opens no HTTP listener. The [legacy web server](../WEB_DASHBOARD.md) runs separately.
 
+## Installation
+
+The optional [Terminal command](../README.md#one-command-install) executes the repository’s [install.sh](../install.sh) from GitHub. It fetches the ZIP and checksum from GitHub Releases. The installer checks application metadata and signature locally. It does not read session logs or account credentials, install a background agent or change macOS security settings. By default it opens Usage after verification. Use `--no-launch` to install only. The app’s normal data-source settings take effect when it opens.
+
 ## Control collection
 
 | Goal | What to do |
