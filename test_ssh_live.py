@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -178,6 +178,9 @@ class LiveUsageTests(unittest.TestCase):
 
     def test_stale_speed_expires_without_losing_today_or_replaying_old_agents(self):
         self.lab_file.write_text(self.codex() + self.row(4, "event_msg", payload=dict(type="task_started")))
+        # Keep the file clock aligned with the fixture. The scanner retains
+        # files modified in the half hour before the next local midnight.
+        os.utime(self.lab_file, (self.now, self.now))
         first = self.snap(self.lab)
         for age, expected in [(1, "online"), (STALE_AFTER, "delayed"), (OFFLINE_AFTER, "offline")]:
             current = first.current(self.now + age)
@@ -192,9 +195,28 @@ class LiveUsageTests(unittest.TestCase):
         resumed = self.snap(self.lab, after)
         self.assertEqual(resumed.status, "online")
         self.assertIs(resumed.revision, first.revision)
-        reset = self.lab.read(self.sources, self.midnight+86400)
+        tomorrow = (datetime.fromtimestamp(self.midnight) + timedelta(days=1)).timestamp()
+        reset = self.lab.read(self.sources, tomorrow)
         self.assertTrue(reset["reset"])
-        self.assertEqual(first.apply("lab", self.sources, reset, self.now+86400).files, {})
+        self.assertEqual(first.apply("lab", self.sources, reset, tomorrow + 64).files, {})
+
+    def test_recently_touched_log_does_not_replay_yesterdays_usage(self):
+        self.lab_file.write_text(self.codex())
+        tomorrow = (datetime.fromtimestamp(self.midnight) + timedelta(days=1)).timestamp()
+        for age, retained in [(1801, False), (1800, True), (1, True)]:
+            with self.subTest(seconds_before_midnight=age):
+                stamp = tomorrow - age
+                os.utime(self.lab_file, (stamp, stamp))
+                stream = Stream(self.root / "lab", self.root / "lab", "lab")
+                frame = stream.read(self.sources, tomorrow)
+                after = Snapshot().apply("lab", self.sources, frame, tomorrow + 64)
+                self.assertEqual(bool(after.files), retained)
+                result = self.reader.snapshot(self.sources, now=tomorrow + 64, remote={"lab": after}, local=False)
+                self.assertEqual(result["sources"]["codex"]["requests"], 0)
+                self.assertEqual(result["sources"]["codex"]["output"], 0)
+                self.assertEqual(result["speed"], 0)
+                self.assertEqual(result["generating"], 0)
+                self.assertEqual(result["agents"], [])
 
     def test_remote_claude_command_and_final_record_patch(self):
         self.pc_file.write_text(self.row(1, "user", sessionId="s1", message=dict(content="query")) +
