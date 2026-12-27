@@ -26,9 +26,29 @@ final class ReportUploader {
         static let device = "radar.v1.deviceId"
         static let name = "radar.v1.nickname"
         static let keyed = "radar.v1.keyedDevice"
+        static let binding = "radar.v1.registration"
         static let fields = "radar.v1.optionalFields"
         static let quotaInstall = "radar.v1.quotaInstall"
     }
+    /// A Keychain entry proves possession of the key, not server registration.
+    /// Bind the local receipt to the pinned service, device and public key.
+    private struct DeviceBinding: Codable, Equatable {
+        enum State: String, Codable { case initial, unverified, registered, recovery }
+        let device: String
+        let authority: String
+        let fingerprint: Data
+        var state: State
+        var name: String?
+        var lastRecovery: Date?
+
+        var recoveryWait: Int {
+            guard state == .recovery, let lastRecovery else { return 0 }
+            return Int(ceil(min(3600, max(0, 3600 + lastRecovery.timeIntervalSinceNow))))
+        }
+    }
+    @ObservationIgnored private var binding: DeviceBinding?
+    @ObservationIgnored private var syncName = false
+    @ObservationIgnored private var retriedName = false
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let demo: Bool
     @ObservationIgnored private let keyLoader: KeyLoader
@@ -66,6 +86,23 @@ final class ReportUploader {
     private(set) var count = 0
     private(set) var discarded = 0
     private(set) var lastAccepted: Date?
+    private(set) var reconnects = 0
+    private(set) var registrations = 0
+    private(set) var reuses = 0
+    private(set) var rateLimits = 0
+
+    // Bounded, opt-in local QA. Only transitions and counters, never request data.
+    @ObservationIgnored private let diagnosticDeadline: Date? = {
+        guard let raw = ProcessInfo.processInfo.environment["USAGE_REPORT_DIAGNOSTICS_SECONDS"],
+              let seconds = Int(raw), (1...3600).contains(seconds) else { return nil }
+        return Date.now.addingTimeInterval(Double(seconds))
+    }()
+
+    private func trace(_ event: String) {
+        guard let diagnosticDeadline, Date.now < diagnosticDeadline else { return }
+        let line = "usage-report \(Date.now.timeIntervalSince1970) \(event) \(stage) \(count) \(reconnects) \(registrations) \(reuses) \(rateLimits)\n"
+        try? FileHandle.standardOutput.write(contentsOf: Data(line.utf8))
+    }
 
     init(defaults: UserDefaults, demo: Bool,
          keyLoader: @escaping KeyLoader = ReportIdentity.signingKey,
@@ -81,9 +118,42 @@ final class ReportUploader {
         nickname = (demo ? nil : defaults.string(forKey: Preference.name).flatMap(ReportIdentity.normalized))
             ?? ReportIdentity.guest()
         if !demo {
+            if let data = defaults.data(forKey: Preference.binding),
+               let saved = try? JSONDecoder().decode(DeviceBinding.self, from: data), saved.device == deviceID {
+                binding = saved
+            }
             fields = Set((defaults.stringArray(forKey: Preference.fields) ?? []).compactMap(PreviewField.init(rawValue:)))
             if !fields.contains(.models) { fields = fields.filter { !$0.needsModels } }
         }
+    }
+
+    private func saveBinding(_ value: DeviceBinding) {
+        guard binding != value else { return }
+        binding = value
+        defaults.set(try? JSONEncoder().encode(value), forKey: Preference.binding)
+    }
+
+    private func deviceBinding(for signer: ReportSigner, existing: Bool) throws -> DeviceBinding {
+        let fingerprint = Data(SHA256.hash(data: signer.key.publicKey.x963Representation))
+        if let binding {
+            guard binding.authority == signer.authority, binding.device == signer.device,
+                  binding.fingerprint == fingerprint else { throw ReportingFailure.identity }
+            return binding
+        }
+        // Older builds saved the key marker before the first registration.
+        // Try a signed report with that identity, and wait for server evidence.
+        let value = DeviceBinding(device: signer.device, authority: signer.authority,
+                                  fingerprint: fingerprint, state: existing ? .unverified : .initial)
+        saveBinding(value)
+        defaults.set(deviceID, forKey: Preference.keyed)
+        return value
+    }
+
+    private func confirmName(_ name: String) {
+        guard var value = binding else { return }
+        value.state = .registered
+        value.name = name
+        saveBinding(value)
     }
 
     func select(_ field: PreviewField, enabled value: Bool) {
@@ -140,6 +210,11 @@ final class ReportUploader {
     func startConfirmed() {
         guard !demo, !enabled, ReportIdentity.normalized(nickname) == nickname else { return }
         saveProfile()
+        reconnects = 0
+        registrations = 0
+        reuses = 0
+        rateLimits = 0
+        retriedName = false
         enabled = true
         connect()
     }
@@ -152,6 +227,8 @@ final class ReportUploader {
         retryAt = nil
         failure = nil
         stage = .collector
+        if retryAttempt > 0 { reconnects += 1 }
+        trace("connect")
         task = Task { [weak self] in
             guard let self, enabled, cycle == token, !Task.isCancelled else { return }
             do {
@@ -163,28 +240,55 @@ final class ReportUploader {
                 try await client.confirmService()
                 guard cycle == token else { return }
                 stage = .key
-                let key = try await keyLoader(deviceID, defaults.string(forKey: Preference.keyed) == deviceID)
+                let existing = binding != nil || defaults.string(forKey: Preference.keyed) == deviceID
+                let key = try await keyLoader(deviceID, existing)
                 guard cycle == token else { return }
-                defaults.set(deviceID, forKey: Preference.keyed)
                 let identity = ReportSigner(device: deviceID, nickname: nickname, key: key,
                                             authority: RadarServiceClient.authority, userAgent: RadarServiceClient.agent)
-                stage = .registration
-                let packet = try identity.registration(now: .now)
-                let result = try await client.send(packet)
-                guard cycle == token else { return }
-                if result["username"].text != nickname {
-                    guard result["status"].text == "exists" else { throw ReportingFailure.invalidName }
+                var record = try deviceBinding(for: identity, existing: existing)
+                if record.state == .initial || record.state == .recovery {
+                    stage = .registration
+                    let wait = record.recoveryWait
+                    if wait > 0 {
+                        scheduleRetry(.unknownDevice, after: wait)
+                        return
+                    }
+                    let packet = try identity.registration(now: .now)
+                    if record.state == .recovery {
+                        record.lastRecovery = .now
+                        saveBinding(record)
+                    }
+                    registrations += 1
+                    trace("register")
+                    let result = try await client.send(packet)
+                    guard cycle == token else { return }
+                    let acceptedName = result["username"].text
+                    guard result["status"].text == "exists" || acceptedName == nickname else {
+                        throw ReportingFailure.invalidName
+                    }
+                    confirmName(acceptedName)
+                    registration = packet
+                    syncName = acceptedName != nickname
+                } else {
+                    reuses += 1
+                    trace("reuse")
+                    if let name = record.name, name != nickname { syncName = true }
+                }
+                if syncName {
                     stage = .rename
+                    trace("rename")
                     let changed = try await client.send(identity.rename(now: .now))
                     guard cycle == token else { return }
                     guard changed["username"].text == nickname else { throw ReportingFailure.invalidName }
+                    confirmName(nickname)
+                    syncName = false
                 }
-                registration = packet
                 signer = identity
                 schedule = client.schedule
                 activeFields = fields.intersection(client.capabilities.supported)
                 stage = .reporting
                 runID = identity.runID
+                trace("ready")
                 task = nil
                 demandChanged?(nil)
             } catch {
@@ -241,13 +345,16 @@ final class ReportUploader {
             task = Task { [weak self] in
                 guard let self, enabled, cycle == token, !Task.isCancelled else { return }
                 do {
-                    _ = try await client.send(packet)
+                    let reply = try await client.send(packet)
                     guard cycle == token else { return }
+                    confirmName(nickname)
+                    retriedName = false
                     latest = packet
                     omitted = dropped
                     if let quotas, !dropped.contains(.quotas) { quotaCadence.sent(quotas, now: now) }
                     sequence += 1
                     count += 1
+                    trace(reply["status"].text == "accepted" ? "ack" : "duplicate")
                     retryAttempt = 0
                     lastAccepted = .now
                     schedule = client.schedule
@@ -293,11 +400,39 @@ final class ReportUploader {
 
     private func interrupt(_ reason: ReportingFailure) {
         guard enabled else { return }
-        guard let delay = reason.retryDelay(attempt: retryAttempt + 1, retryAfter: service?.retryAfter) else {
+        switch reason {
+        case .unknownDevice:
+            guard stage == .reporting || stage == .rename, var record = binding else {
+                stop()
+                failure = .identity
+                return
+            }
+            record.state = .recovery
+            saveBinding(record)
+            trace("unknown-device")
+        case .nicknameMismatch:
+            guard stage == .reporting, !retriedName else {
+                stop()
+                failure = .invalidName
+                return
+            }
+            syncName = true
+            retriedName = true
+            trace("wrong-name")
+        case .rateLimited:
+            rateLimits += 1
+            trace("limited")
+        default: trace("interrupted")
+        }
+        guard let backoff = reason.retryDelay(attempt: retryAttempt + 1, retryAfter: service?.retryAfter) else {
             stop()
             failure = reason
             return
         }
+        scheduleRetry(reason, after: max(backoff, binding?.recoveryWait ?? 0))
+    }
+
+    private func scheduleRetry(_ reason: ReportingFailure, after delay: Int) {
         disconnect()
         failure = reason
         retryAttempt += 1
@@ -311,7 +446,9 @@ final class ReportUploader {
     }
 
     func stop() {
+        if enabled { trace("stop") }
         enabled = false
+        syncName = false
         disconnect()
         retryAttempt = 0
         count = 0

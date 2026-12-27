@@ -3,6 +3,7 @@ import CryptoKit
 import Security
 
 enum ReportingFailure: Error, Equatable {
+    case unknownDevice, nicknameMismatch
     case keychain, nameTaken, invalidName, identity, service, signature, clock, rejected, invalidSample, signing
     case offline, timeout, dns, unreachable, connection, tls, rateLimited, http(Int), expired, runConflict
     case collectorDisconnected, collectorBusy, collectorTimeout, collectorRead
@@ -38,7 +39,8 @@ enum ReportingFailure: Error, Equatable {
             return max(delay, retryAfter ?? 60)
         case .http(let code) where code == 408 || code == 425 || (500...599).contains(code):
             return max(delay, retryAfter ?? 0)
-        case .offline, .timeout, .dns, .unreachable, .connection, .expired, .runConflict, .handshake, .keychainLocked,
+        case .unknownDevice, .nicknameMismatch,
+             .offline, .timeout, .dns, .unreachable, .connection, .expired, .runConflict, .handshake, .keychainLocked,
              .collectorDisconnected, .collectorBusy, .collectorTimeout, .collectorRead:
             return delay
         default: return nil
@@ -52,6 +54,8 @@ enum ReportingFailure: Error, Equatable {
         case .nameTaken: language.text("Nickname taken. Choose another name.", "昵称已被使用，请换一个。")
         case .invalidName: language.text("Choose another public nickname.", "请换一个符合规则的公开昵称。")
         case .identity: language.text("The device identity could not be verified.", "无法核对设备身份，请检查钥匙串。")
+        case .unknownDevice: language.text("The service needs this device to register again.", "服务端要求重新注册此设备。")
+        case .nicknameMismatch: language.text("The saved nickname needs to sync.", "需要同步已保存的昵称。")
         case .service: language.text("Service settings changed or are unavailable.", "服务配置有变或暂不可用。")
         case .signature: language.text("The server rejected the signature.", "服务端拒绝了签名。")
         case .clock: language.text("Timestamp rejected. Check the Mac clock.", "时间戳被拒绝，请检查 Mac 系统时间。")
@@ -268,8 +272,10 @@ final class RadarServiceClient {
             if (500...599).contains(code) { throw ReportingFailure.http(code) }
             switch value["error"]["code"].text {
             case "username_taken": throw ReportingFailure.nameTaken
-            case "username_invalid", "username_mismatch": throw ReportingFailure.invalidName
-            case "unknown_device", "device_conflict", "device_mismatch": throw ReportingFailure.identity
+            case "username_invalid": throw ReportingFailure.invalidName
+            case "username_mismatch": throw ReportingFailure.nicknameMismatch
+            case "unknown_device": throw ReportingFailure.unknownDevice
+            case "device_conflict", "device_mismatch": throw ReportingFailure.identity
             case "signature_invalid": throw ReportingFailure.signature
             case "clock_skew", "timestamp_out_of_window": throw ReportingFailure.clock
             case "report_stale": throw ReportingFailure.expired

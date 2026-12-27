@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.8
+
+**Apple silicon · macOS 14.4+ · Build 53** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.8) · [Screenshots / 界面](docs/screenshots.md#v038)
+
+### English
+
+- **Reporting reconnects** reuse the device ID and Keychain signing key. This reduces unnecessary registration requests after timeouts, network interruptions and local collector restarts.
+- **Device recovery** registers an existing device again only when the service explicitly returns `unknown_device`, at most once per hour. Nickname changes use a separate signed update.
+- **Settings → API** shows reconnects, identity reuse attempts, registration requests and rate limits for the current sharing session. Review requests shows the latest accepted report even when no registration was needed.
+- **Sharing stays off at launch.** Your selected fields are saved locally. After a reconnect, Usage checks server support again and starts a fresh reporting window without replaying earlier requests.
+- **Upgrade** from v0.3.3 through v0.3.7 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **上报重连** 沿用原设备 ID 和钥匙串中的签名密钥，减少请求超时、网络中断或本机采集器重启后产生的重复注册请求。
+- **设备恢复** 只有服务端明确返回 `unknown_device` 时，已有设备才会补注册，每小时最多一次。修改昵称会单独发送签名请求。
+- **连接计数** 在「设置 → API」查看本次上报的重连、身份复用、注册请求和限流次数。复用身份后也可点击「查看请求」核对最近一份已接收的报文。
+- **启动时默认关闭上报** 已勾选的字段保存在本机。重连时会重新检查服务端支持的字段，并从新的统计窗口开始上报，不重发旧请求。
+- **升级方式** v0.3.3 至 v0.3.7 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.7
 
 **Apple silicon · macOS 14.4+ · Build 51** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.7) · [Screenshots / 界面](docs/screenshots.md#v037)

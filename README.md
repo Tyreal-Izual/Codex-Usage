@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.7
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.8
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.7) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.8) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.7 · Build 51](CHANGELOG.md#v037)** lets you choose [eight optional report fields](docs/screenshots.md#v037) and preview them locally before sharing. To upgrade from v0.3.3–v0.3.6, choose **Settings → About → Software update → Update and Restart**.
+> **[v0.3.8 · Build 53](CHANGELOG.md#v038)** reuses your device identity after a reporting interruption. [Settings → API](docs/screenshots.md#v038) shows when Usage reconnects, registers or encounters a rate limit. To upgrade from v0.3.3–v0.3.7, choose **Settings → About → Software update → Update and Restart**.
 
 ## Download
 
@@ -210,7 +210,11 @@ Under **Settings → API → Local preview fields**, select fields and choose **
 
 Choose what to share in **Settings → API → [Public report fields](img/macos/public-fields-en.png)**. All eight options are off by default. Turn off sharing to change them. Checking client counts, speed modes, effort or performance also checks models. Quotas include a service-specific account tag, the plan and window costs even when cost sharing is off. Your choices stay on this Mac. To try them offline, choose **Copy public selection** under **Local preview fields**, then test with sample data.
 
-To publish, enable **Share for this launch** and confirm the listed fields. Usage checks [Codex Radar](https://deng.codexradar.com/), registers or recognizes the device using a dedicated Keychain key, and sends required aggregates and supported selections for enabled providers across this Mac and all configured SSH hosts. History and meter filters are independent. No historical requests are replayed. **Review requests** shows the last accepted report. A field can be absent if the server does not support it, a packet reaches its size limit, or no fresh data is available. [See what the service receives](docs/privacy.md#public-reporting).
+To publish, enable **Share for this launch** and confirm the listed fields. Usage checks [Codex Radar](https://deng.codexradar.com/), uses a dedicated Keychain key to identify the device, and sends required aggregates and supported selections for enabled providers across this Mac and all configured SSH hosts. History and meter filters are independent. No historical requests are replayed. **Review requests** shows the last accepted report. A field can be absent if the server does not support it, a packet reaches its size limit, or no fresh data is available. [See what the service receives](docs/privacy.md#public-reporting).
+
+**Device registration.** Usage registers a new device once. After a disconnect, it checks the service and reuses the existing device ID and signing key. Only an explicit `unknown_device` response triggers registration again, at most once per hour. Changing the nickname sends a signed update.
+
+**[Connection counters](img/macos/reconnect-en.png).** Settings → API counts reconnection attempts, identity reuse attempts, registration requests and rate limits for the current sharing session. The initial connection can reuse an identity, so the reuse count can be one higher than the reconnect count. Each new sharing session starts the counters at zero.
 
 A network interruption, DNS error, timeout, temporary server failure or local collector outage leaves the sharing switch on. Status shows the stage, reason and countdown. Retries start at 5 seconds and double up to 5 minutes. Rate limits and server instructions can delay the next attempt further. Certificate, identity, signature and nickname failures stop sharing and require attention.
 

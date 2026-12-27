@@ -2,6 +2,16 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## v0.3.8
+
+Build 53 · In this simulated session, the first connection and one reconnect both reused the existing device identity. That gives two identity reuses, one reconnect and zero registration requests. The green count shows acknowledged reports.
+
+构建 53 · 这个模拟示例中，首次连接和随后一次重连都沿用了原设备身份，因此显示复用 2 次、重连 1 次、注册请求 0 次。绿色数字表示已收到服务端确认的报文数量。
+
+| View / 界面 | English | 中文 |
+| --- | --- | --- |
+| Settings → API / 设置 → API | [Connection counters](../img/macos/reconnect-en.png) | [连接计数](../img/macos/reconnect-zh.png) |
+
 ## v0.3.7
 
 Build 51 · The example selects all eight public groups and leaves local preview clear. Both groups of checkboxes start clear for new users. Selecting fields does not start sharing.

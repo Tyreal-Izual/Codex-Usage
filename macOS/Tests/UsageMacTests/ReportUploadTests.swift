@@ -237,6 +237,155 @@ final class ReportUploadTests: XCTestCase {
         XCTAssertEqual(RadarHTTPS.retrySeconds("Thu, 01 Jan 1970 00:01:30 GMT", now: Date(timeIntervalSince1970:0)),90)
     }
 
+    @MainActor func testLegacyDeviceTriesSignedReportsWithoutRegisteringOnLaunchOrRetry() async throws {
+        let defaults = isolatedDefaults()
+        let mock = RecordingTransport(), gate = RetryGate()
+        let device = UUID().uuidString.lowercased()
+        defaults.set(device, forKey:"radar.v1.deviceId")
+        defaults.set(device, forKey:"radar.v1.keyedDevice")
+        defaults.set("Established", forKey:"radar.v1.nickname")
+        mock.serverName = "Established"
+        let upload = retrying(mock, gate, defaults: defaults)
+        defer { upload.stop(); gate.resume() }
+        upload.startConfirmed()
+        await waitFor { upload.runID != nil }
+        XCTAssertEqual(mock.requests.map(\.httpMethod), ["GET"])
+        XCTAssertNil(upload.registration)
+        let firstRun = upload.runID
+        upload.consume(try sample(requests:1))
+        await waitFor { upload.count == 1 }
+        mock.status = 429
+        mock.retryAfter = 75
+        upload.consume(try sample(requests:2))
+        await waitFor { gate.pending != nil }
+        XCTAssertEqual(upload.rateLimits, 1)
+        XCTAssertEqual(gate.delays, [75])
+        mock.status = nil
+        gate.resume()
+        await waitFor { upload.runID != nil }
+        XCTAssertNotEqual(upload.runID, firstRun)
+        XCTAssertEqual(upload.registrations, 0)
+        XCTAssertEqual(upload.reuses, 2)
+        XCTAssertEqual(upload.reconnects, 1)
+        upload.consume(try sample(requests:3))
+        await waitFor { upload.count == 2 }
+        XCTAssertEqual(mock.requests.compactMap { $0.url?.lastPathComponent },
+                       ["agent-speed-report","reports","reports","agent-speed-report","reports"])
+        XCTAssertEqual(upload.deviceID, device)
+    }
+
+    @MainActor func testRegisteredDeviceChangesNameWithPatchOnlyAfterRelaunch() async throws {
+        let mock = RecordingTransport(), defaults = isolatedDefaults()
+        let first = make(defaults, mock)
+        XCTAssertTrue(first.edit("FirstName"))
+        first.startConfirmed()
+        await waitFor { first.runID != nil }
+        first.stop()
+        mock.requests.removeAll()
+        let next = make(defaults, mock)
+        defer { next.stop() }
+        XCTAssertFalse(next.enabled)
+        XCTAssertTrue(next.edit("NewName"))
+        XCTAssertTrue(mock.requests.isEmpty)
+        next.startConfirmed()
+        await waitFor { next.runID != nil }
+        XCTAssertEqual(mock.requests.map(\.httpMethod), ["GET","PATCH"])
+        XCTAssertEqual(mock.serverName, "NewName")
+        XCTAssertEqual(next.registrations, 0)
+        next.consume(try sample(requests:1))
+        await waitFor { next.count == 1 }
+    }
+
+    @MainActor func testOnlyUnknownDeviceMayRepairAndRecoveryIsBoundedAcrossLaunches() async throws {
+        let mock = RecordingTransport(), gate = RetryGate(), defaults = isolatedDefaults()
+        let upload = retrying(mock, gate, defaults: defaults)
+        defer { upload.stop(); gate.resume() }
+        upload.startConfirmed()
+        await waitFor { upload.runID != nil }
+        let oldID = upload.deviceID
+        let oldRun = upload.runID
+        mock.reject = "unknown_device"
+        upload.consume(try sample(requests:1))
+        await waitFor { gate.pending != nil }
+        XCTAssertEqual(upload.failure,.unknownDevice)
+        XCTAssertEqual(upload.registrations,1)
+        mock.reject = nil
+        mock.serverName = nil
+        gate.resume()
+        await waitFor { upload.runID != nil }
+        XCTAssertEqual(upload.registrations,2)
+        XCTAssertEqual(upload.deviceID,oldID)
+        XCTAssertNotEqual(oldRun,upload.runID)
+        XCTAssertEqual(mock.requests.filter { $0.url?.lastPathComponent == "reports" }.count,1)
+        upload.consume(try sample(requests:2))
+        await waitFor { upload.count == 1 }
+        mock.reject = "unknown_device"
+        upload.consume(try sample(requests:3))
+        await waitFor { gate.pending != nil }
+        XCTAssertGreaterThan(try XCTUnwrap(gate.delays.last),3500)
+        upload.stop()
+        gate.resume()
+        let next = retrying(mock,gate,defaults:defaults)
+        defer { next.stop() }
+        mock.reject = nil
+        next.startConfirmed()
+        await waitFor { gate.pending != nil }
+        XCTAssertGreaterThan(try XCTUnwrap(gate.delays.last),3500)
+        XCTAssertEqual(next.registrations,0)
+        XCTAssertEqual(mock.requests.filter { $0.url?.lastPathComponent == "devices" }.count,2)
+    }
+
+    @MainActor func testServerNameMismatchRenamesOnceAndNeverRegistersAgain() async throws {
+        let mock = RecordingTransport(), gate = RetryGate()
+        let upload = retrying(mock,gate)
+        defer { upload.stop(); gate.resume() }
+        upload.startConfirmed()
+        await waitFor { upload.runID != nil }
+        mock.reject = "username_mismatch"
+        upload.consume(try sample(requests:1))
+        await waitFor { gate.pending != nil }
+        mock.reject = nil
+        gate.resume()
+        await waitFor { upload.runID != nil }
+        XCTAssertEqual(mock.requests.last?.httpMethod,"PATCH")
+        mock.reject = "username_mismatch"
+        upload.consume(try sample(requests:2))
+        await waitFor { !upload.enabled }
+        XCTAssertEqual(upload.failure,.invalidName)
+        XCTAssertEqual(upload.registrations,1)
+        XCTAssertEqual(mock.requests.filter { $0.httpMethod == "PATCH" }.count,1)
+    }
+
+    @MainActor func testConflictsAndInvalidSignaturesNeverCauseRegistration() async throws {
+        for code in ["device_mismatch","device_conflict","signature_invalid","username_invalid"] {
+            let mock = RecordingTransport()
+            let upload = make(isolatedDefaults(),mock)
+            upload.startConfirmed()
+            await waitFor { upload.runID != nil }
+            mock.reject = code
+            upload.consume(try sample(requests:1))
+            await waitFor { !upload.enabled }
+            XCTAssertNil(upload.retryAt)
+            XCTAssertEqual(upload.registrations,1)
+            XCTAssertEqual(mock.requests.count,3)
+        }
+    }
+
+    @MainActor func testUnexpectedKeyChangeDoesNotRebindDevice() async throws {
+        let defaults = isolatedDefaults(), original = RecordingTransport()
+        let first = make(defaults, original)
+        first.startConfirmed()
+        await waitFor { first.runID != nil }
+        first.stop()
+        let replacement = RecordingTransport()
+        let next = make(defaults, replacement)
+        next.startConfirmed()
+        await waitFor { next.failure != nil }
+        XCTAssertEqual(next.failure,.identity)
+        XCTAssertFalse(next.enabled)
+        XCTAssertEqual(replacement.requests.map(\.httpMethod),["GET"])
+    }
+
     @MainActor func testRetryKeepsConsentAndBacksOffAcrossStages() async throws {
         let mock = RecordingTransport(), gate = RetryGate()
         let upload = retrying(mock, gate)
@@ -261,6 +410,8 @@ final class ReportUploadTests: XCTestCase {
         await waitFor { gate.pending != nil }
         XCTAssertEqual(upload.failure, .rateLimited)
         XCTAssertEqual(gate.delays, [5,10,97])
+        XCTAssertEqual(upload.registrations, 2)
+        XCTAssertEqual(upload.rateLimits, 1)
         mock.status = nil
         mock.retryAfter = nil
         gate.resume()
@@ -312,6 +463,9 @@ final class ReportUploadTests: XCTestCase {
         XCTAssertEqual(sent.map { $0["delta"]["requests"].number }, [1,2,5])
         XCTAssertEqual(sent.map { $0["run"]["seq"].number }, [1,2,1])
         XCTAssertEqual(sent.last?["run"]["id"].text, upload.runID)
+        XCTAssertEqual(upload.registrations, 1)
+        XCTAssertEqual(upload.reuses, 1)
+        XCTAssertNil(upload.registration)
     }
 
     @MainActor func testStopWhileWaitingPreventsRetryAndReopeningIsOff() async throws {
@@ -361,6 +515,8 @@ final class ReportUploadTests: XCTestCase {
         await Task.yield()
         XCTAssertEqual(upload.count, 0)
         XCTAssertNil(upload.latest)
+        XCTAssertEqual(upload.registrations,1)
+        XCTAssertEqual(upload.reuses,1)
     }
 
     @MainActor func testPreviousRetryCannotRestartAfterManualOffAndNewConsent() async throws {

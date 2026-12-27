@@ -230,6 +230,13 @@ struct APISettings: View {
                 Text("speed-api.codexradar.com").foregroundStyle(.secondary).textSelection(.enabled)
             }
             sharingStatus
+            if isPublic {
+                Text(l.text("Reconnects \(uploader.reconnects) · Identity reuses \(uploader.reuses) · Registration requests \(uploader.registrations) · Rate limits \(uploader.rateLimits)",
+                            "重连 \(uploader.reconnects) 次 · 复用身份 \(uploader.reuses) 次 · 注册请求 \(uploader.registrations) 次 · 限流 \(uploader.rateLimits) 次"))
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("api.connections")
+            }
             if uploader.runID != nil {
                 if uploader.discarded > 0 {
                     Text(l.text("\(uploader.discarded) unsent windows discarded.",
@@ -242,6 +249,7 @@ struct APISettings: View {
                     Button(l.text("Review requests…", "查看请求…")) {
                         review = ReportReview(registration: uploader.registration, report: uploader.latest, sample: false, uploaded: true)
                     }
+                    .disabled(uploader.registration == nil && uploader.latest == nil)
                 }
             }
             if monitor.model.demo || simulation.enabled || !available {
@@ -288,7 +296,7 @@ struct APISettings: View {
                      accepted.formatted(.dateTime.hour().minute().second().locale(l.locale))).foregroundStyle(.green)
             } else {
                 Text(uploader.retryAttempt > 0 ? l.text("Reconnected · waiting for new activity", "已重连 · 等待新活动")
-                                               : l.text("Registered · waiting for activity", "已注册 · 等待活动数据"))
+                                               : l.text("Connected · waiting for activity", "已连接 · 等待活动数据"))
                     .foregroundStyle(.secondary)
             }
         }
@@ -489,11 +497,15 @@ struct ReportReviewSheet: View {
                     .foregroundStyle(.secondary)
             }
             HStack {
-                Picker(l.text("Packet", "报文"), selection: $isReport) {
-                    Text(l.text("Registration", "注册")).tag(false)
-                    Text(l.text("Report", "上报")).tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 184)
-                    .disabled(review.report == nil)
+                if review.registration != nil {
+                    Picker(l.text("Packet", "报文"), selection: $isReport) {
+                        Text(l.text("Registration", "注册")).tag(false)
+                        Text(l.text("Report", "上报")).tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 184)
+                        .disabled(review.report == nil)
+                } else {
+                    Text(l.text("Report · existing device", "上报 · 复用设备身份"))
+                }
                 Spacer()
                 Toggle(l.text("Raw request with headers", "原始请求（含请求头）"), isOn: $raw)
                     .toggleStyle(.checkbox)

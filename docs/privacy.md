@@ -72,7 +72,7 @@ Quota preview uses existing recent five-hour and seven-day snapshots and local l
 
 ### Public reporting
 
-Both switches start off on every launch and are mutually exclusive. Demo mode cannot publish. Settings store the editable nickname and a random device ID. Public reporting uses a dedicated Mac Keychain signing key and a new run ID per start. Treat the device ID and signed headers as private.
+Both switches start off on every launch and are mutually exclusive. Demo mode cannot publish. Settings store the editable nickname and a random device ID. Public reporting uses a dedicated Mac Keychain signing key and a new run ID per start. The Mac remembers the registration state, device ID, service, public key fingerprint, last confirmed nickname and time of the last recovery attempt. This lets the uploader reuse the identity after a disconnect. The private key stays in Keychain. The connection counters cover only the current sharing session. Starting a new session resets the counters. Treat the device ID and signed headers as private.
 
 Only a confirmed start checks discovery at `deng.codexradar.com` and authorizes registration, rename and reporting at `speed-api.codexradar.com`. Redirects and changed destinations are rejected. The v1 wire format requires the AgentSpeed client literal. The public User-Agent identifies Usage.
 
