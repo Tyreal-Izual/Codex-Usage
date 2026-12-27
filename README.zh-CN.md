@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.9
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.10
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.9) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.10) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.9 · 构建 55](CHANGELOG.md#v039)** 优化了坐舱嵌入时的总览滚动，调整了自动量程的下降时间，并支持横向浏览[多台 SSH 设备](docs/screenshots.md#v039)。使用 v0.3.3 至 v0.3.8 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
+> **[v0.3.10 · 构建 56](CHANGELOG.md#v0310)** 霓虹坐舱默认展示近 2 分钟的速度。Codex 和 Claude Code 的[每日记录](docs/screenshots.md#v0310)新增可点击的趋势图。使用 v0.3.3 至 v0.3.9 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
 
 ## 手动安装
 
@@ -61,6 +61,14 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 ```sh
 open -b com.tyreal.codex-usage.mac --args --demo
 ```
+
+## Codex 和 Claude Code 的每日记录
+
+打开 **Codex** 或 **Claude Code**，向下滚动到「每日记录」。可选择本机、单台 SSH 设备或全部主机。[Codex](img/macos/codex-daily-zh.png) 将整段会话的用量计入会话开始日，[Claude Code](img/macos/claude-daily-zh.png) 按每次请求的日期汇总。标题旁会注明统计方式。
+
+可切换总 token、输入、输出，以及 Codex 会话数或 Claude 请求数。合计、日均和最高值覆盖所有已加载且该指标有值的日期。真实的零值参与日均计算，缺失值和未知日期不参与。悬停柱子可查看精确数值，点击即可跳到对应明细。每页列出 7 条，点击表格左下角的范围可直接选页。窗口较宽时，表格还会根据数据展示缓存读取、缓存写入或推理输出。
+
+在「设置 → 通用 → 每日历史行数」可选择加载 1 至 365 条，默认 30 条。单独的「用量历史」页按请求结束日期统计，两处总量可能有差异。
 
 ## 用量历史副页
 
@@ -95,7 +103,11 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 ## 霓虹坐舱
 
-![霓虹坐舱模拟画面，显示三行排行和 30 秒曲线](img/macos/neon-ranking.png)
+![霓虹坐舱模拟画面，显示两分钟曲线、平均和最高速度](img/macos/neon-live-zh.png)
+
+**实时曲线** 默认显示近 **2 分钟**。右键点击坐舱，选择「实时曲线范围」，或打开「设置 → 悬浮窗 → 霓虹坐舱 → 数据显示」。可选 30 秒、1 分钟、2 分钟或 5 分钟。悬浮和嵌入总览时共用同一设置，重启后仍然有效。
+
+虚线对应已采样时段的时间加权均速。「最高」显示当前曲线上的最高速度，底部「峰值」显示今日实测峰值。悬停曲线可查看多少秒前的速度。启动后曲线随采样逐渐填满。切换来源、参与统计的设备变化、数据不可用或采样间隔超过 4 秒时，曲线会重新开始。
 
 **手动悬浮**　启用霓虹坐舱后，在全屏总览右上角的刷新按钮旁点击「悬浮坐舱」。再点同一位置的「嵌回总览」即可恢复自动嵌入。也可以在坐舱右键菜单或「设置 → 悬浮窗 → 霓虹坐舱」切换「全屏总览自动嵌入」。选择保存在本机，重启后仍然有效。
 
@@ -109,7 +121,7 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 拖动看板可移动，松开时靠近屏幕边缘自动吸附。带 `+N` 的分组已包含子任务速度，点击展开。亮色横线表示该组的速度占比。副表显示性能分、近三秒已计时的思考速度和 API 等值费用。右键可切换尺寸、来源、置顶或隐藏。启用穿透后在设置中恢复操作。
 
-速度旁的载具与悬浮球共用量程。数字占用的空间变大时，载具会淡入读数背景，空间充足时自动回到数字旁边。灯条随速度逐段点亮，金色标记指向今日实测峰值。超车时对应行会扫过一道流光，领跑者易主时边框短暂变为金色。三种尺寸都在排行下方保留近 30 秒的速度曲线，采样中断后重新起画。可在「设置 → 特效」选择「柔和」或「关闭」。坐舱也遵循系统的「减弱动态效果」。
+速度旁的载具与悬浮球共用量程。数字占用的空间变大时，载具会淡入读数背景，空间充足时自动回到数字旁边。灯条随速度逐段点亮，金色标记指向今日实测峰值。超车时对应行会扫过一道流光，领跑者易主时边框短暂变为金色。可在「设置 → 特效」选择「柔和」或「关闭」。坐舱也遵循系统的「减弱动态效果」。
 
 上升标记如 `▲2` 表示本次超过两组。空间不足时子任务进入滚动列表。悬停有分数的行或顶部性能分，会按需显示对应任务的性能卡。悬停主读数可区分估算和实测。仅有估速而无可用费用时，每秒费用显示「—」。
 

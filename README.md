@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.9
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.10
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.9) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.10) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.9 · Build 55](CHANGELOG.md#v039)** improves scrolling with a docked cockpit, updates automatic scaling and puts four or more [SSH hardware cards](docs/screenshots.md#v039) in a single scrollable row. To upgrade from v0.3.3–v0.3.8, choose **Settings → About → Software update → Update and Restart**.
+> **[v0.3.10 · Build 56](CHANGELOG.md#v0310)** brings a two-minute Live chart to the cockpit and interactive [daily charts](docs/screenshots.md#v0310) to Codex and Claude Code. To upgrade from v0.3.3–v0.3.9, choose **Settings → About → Software update → Update and Restart**.
 
 ## Download
 
@@ -63,6 +63,14 @@ Unzip the verified download, move `Usage.app` to Applications and open it.
 ```sh
 open -b com.tyreal.codex-usage.mac --args --demo
 ```
+
+## Daily history on Codex and Claude Code
+
+Open **Codex** or **Claude Code** and scroll to **Daily history**. Choose this Mac, an SSH host or all hosts. [Codex](img/macos/codex-daily-en.png) groups session totals by start date. [Claude Code](img/macos/claude-daily-en.png) groups requests by request date. The headings show which rule applies.
+
+Select total tokens, input, output or the activity count (Codex sessions or Claude requests). The summary and bars cover all loaded dates with a value for that metric. A recorded zero counts toward the average. Missing values and unknown dates do not. Hover for exact values or click a bar to find its row. Use the range menu below the table to jump between pages of seven records. Widen the window for extra columns such as cache reads, cache writes and reasoning output when available.
+
+**Settings → General → Daily history rows** controls how many records to load, from 1 to 365. The default is 30. The separate Usage history page groups completed requests by end date, so totals can differ.
 
 ## Usage history
 
@@ -97,7 +105,11 @@ Choose **Rebuild** beside the saved-day notice to replace the saved totals for t
 
 ## Neon cockpit
 
-![Simulated cockpit with three ranked groups and a 30-second speed chart](img/macos/neon-ranking.png)
+![Simulated cockpit with a two-minute Live chart, average and maximum speed](img/macos/neon-live-en.png)
+
+**Live** shows the last **2 minutes** by default. Right-click the cockpit and choose **Live chart range** or use **Settings → Floating windows → Neon cockpit → Readouts**. Choose 30 seconds, 1 minute, 2 minutes or 5 minutes. The floating and docked views share the saved range.
+
+The dashed line marks the time-weighted **Avg** over the observed part of the chart. **Max** is the highest rate on the visible line. The footer’s **Peak** tracks today's measured high. Hover to see an earlier rate and its age. A new trace fills as readings arrive. Changing the source or contributing devices, losing data or a gap over four seconds starts a fresh trace.
 
 **Manual placement** · With the cockpit enabled, click **Float cockpit** next to Refresh in the full-screen Overview toolbar. Click **Dock cockpit** in the same spot to restore automatic docking. You can also toggle **Auto-dock in full screen** in the cockpit’s context menu or under **Settings → Floating windows → Neon cockpit**. Usage remembers your choice on this Mac.
 
@@ -111,7 +123,7 @@ Under [**Agent ranking**](img/macos/ranking-en.png), choose the visible row coun
 
 Drag to move, release near an edge to snap and right-click for quick controls. Click a group with `+N` to see subagents. Their speeds already count toward the group. The side gauge can show performance, measured reasoning speed and estimated cost per second. Restore interaction in Settings if click-through is enabled.
 
-The vehicle beside the speed follows the same scale as the floating meter. When space gets tight, it fades into the background behind the readout. The strip fills as speed increases. A gold marker tracks the measured daily peak. A streak marks a pass, and the new leader briefly lights the border gold. The 30-second trace stays below the ranking at all three sizes. A break in sampling clears the trace. To reduce animation, select **Settings → Effects → Soft** or **Off**. The cockpit also respects Reduce Motion.
+The vehicle beside the speed follows the same scale as the floating meter. When space gets tight, it fades into the background behind the readout. The strip fills as speed increases. A gold marker tracks the measured daily peak. A streak marks a pass, and the new leader briefly lights the border gold. To reduce animation, select **Settings → Effects → Soft** or **Off**. The cockpit also respects Reduce Motion.
 
 A badge like `▲2` shows places gained. Large subagent groups open in a scrollable list. Hover over a live scored row or the top score to inspect the contributing agent. Hover over the speed to check whether it includes estimates. When cost cannot yet be measured, the rate shows a dash.
 

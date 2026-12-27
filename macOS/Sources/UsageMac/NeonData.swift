@@ -16,6 +16,15 @@ enum NeonSize: Int, Codable, CaseIterable {
     var digits: CGFloat { switch self { case .small: 34; case .medium: 40; case .large: 46 } }
 }
 
+enum NeonLiveRange: Int, CaseIterable, Codable {
+    case halfMinute = 30, minute = 60, twoMinutes = 120, fiveMinutes = 300
+
+    func title(_ l: Language) -> String {
+        if self == .halfMinute { return l.text("30 s", "30 秒") }
+        return l.text("\(rawValue / 60) min", "\(rawValue / 60) 分钟")
+    }
+}
+
 struct NeonOptions: Equatable, Codable {
     var enabled = false
     var autoDock = true
@@ -32,6 +41,7 @@ struct NeonOptions: Equatable, Codable {
     var cost = true
     var rankCount = 3
     var returnSeconds = 5
+    var liveRange: NeonLiveRange = .twoMinutes
     static let delayRange = 1...60
     // A smaller window caps the visible count without losing the larger preference.
     var visibleRanks: Int { min(size.maxRanks, max(1, rankCount)) }
@@ -45,6 +55,8 @@ struct NeonOptions: Equatable, Codable {
         fields["autoDock"] = fields["autoDock"] as? Bool ?? defaults.autoDock
         fields["rankCount"] = fields["rankCount"] as? Int ?? defaults.rankCount
         fields["returnSeconds"] = fields["returnSeconds"] as? Int ?? defaults.returnSeconds
+        let interval = fields["liveRange"] as? Int ?? 0
+        fields["liveRange"] = (NeonLiveRange(rawValue: interval) ?? defaults.liveRange).rawValue
         guard let payload = try? JSONSerialization.data(withJSONObject: fields),
               var options = try? JSONDecoder().decode(Self.self, from: payload) else { return defaults }
         options.rankCount = min(NeonSize.large.maxRanks, max(1, options.rankCount))
@@ -262,7 +274,7 @@ struct NeonRanking {
 }
 
 /// Keep every ranked group scrollable. Children only expand inline if doing
-/// so leaves the chosen ranking height and the 30-second trace intact.
+/// so leaves the chosen ranking height and the live trace intact.
 struct NeonList {
     let viewportRows: Int
     let children: [NeonAgent]
@@ -286,7 +298,7 @@ final class NeonBoardHistory {
     private(set) var ranking = NeonRanking()
     private(set) var rows: [NeonAgent] = []
 
-    func update(_ reading: NeonReading, scope: NeonScope?) {
+    func update(_ reading: NeonReading, scope: NeonScope?, demo: Bool = false) {
         if self.scope != scope {
             self.scope = scope
             previous = nil
@@ -297,6 +309,7 @@ final class NeonBoardHistory {
         // count as a second vote for an overtake.
         guard previous != reading else { return }
         previous = reading
+        if demo && reading.available && trace.points.isEmpty { trace.seedDemo(before: reading) }
         trace.append(reading)
         rows = ranking.update(reading.rows)
     }
@@ -304,18 +317,34 @@ final class NeonBoardHistory {
 
 /// A short in-memory strip of the displayed rate. Never interpolate across
 /// sleep, an offline interval or a switch of data source.
-struct NeonTrace {
-    static let seconds = 30.0
+struct NeonTrace: Equatable {
+    // Changing the visible interval must not reset the ranking or lose recent history.
+    static let retention = Double(NeonLiveRange.fiveMinutes.rawValue)
     private(set) var points: [CGPoint] = []
 
+    // Only the settings sample and demo mode start with a populated chart.
+    fileprivate mutating func seedDemo(before sample: NeonReading) {
+        for age in (1...Int(Self.retention)).reversed() {
+            let t = Double(age)
+            let wave = sin(t * 0.14) * 0.18 + sin(t * 0.42) * 0.11 + cos(t * 1.5) * 0.045
+            let peak = pow(max(0, sin(t * 0.19)), 8) * 0.56
+            let rate = min(sample.peak, sample.speed * (0.54 + wave + peak * 0.6))
+            points.append(CGPoint(x: sample.tick - t, y: rate))
+        }
+    }
+
     mutating func append(_ reading: NeonReading) {
-        guard reading.available else { points.removeAll(); return }
+        guard reading.available, reading.tick.isFinite, reading.speed.isFinite, reading.speed >= 0
+        else { points.removeAll(); return }
         if let last = points.last {
             let gap = reading.tick - last.x
             if gap < 0 || gap > 4 { points.removeAll() }
             else if gap == 0 { points.removeLast() }
         }
-        points.removeAll { $0.x < reading.tick - Self.seconds }
+        if let first = points.first, first.x < reading.tick - Self.retention {
+            let cutoff = reading.tick - Self.retention
+            points.removeFirst(points.prefix { $0.x < cutoff }.count)
+        }
         points.append(CGPoint(x: reading.tick, y: reading.speed))
     }
 }

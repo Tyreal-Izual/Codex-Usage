@@ -195,12 +195,15 @@ final class NeonTests: XCTestCase {
         var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         fields.removeValue(forKey: "rankCount")
         fields.removeValue(forKey: "returnSeconds")
+        fields.removeValue(forKey: "liveRange")
         var settings = NeonOptions.load(try JSONSerialization.data(withJSONObject: fields))
+        XCTAssertEqual(settings.liveRange.rawValue, 120)
         XCTAssertEqual(settings, prior)
         XCTAssertEqual(settings.visibleRanks, 3)
         XCTAssertEqual(settings.returnSeconds, 5)
         settings.rankCount = 7
         settings.returnSeconds = 13
+        settings.liveRange = .fiveMinutes
         settings.size = .small
         XCTAssertEqual(settings.visibleRanks, 3)
         var reopened = NeonOptions.load(try JSONEncoder().encode(settings))
@@ -209,7 +212,10 @@ final class NeonTests: XCTestCase {
         XCTAssertEqual(reopened.visibleRanks, 7)
         fields["rankCount"] = 200
         fields["returnSeconds"] = -1
+        fields["liveRange"] = 999
         let bounded = NeonOptions.load(try JSONSerialization.data(withJSONObject: fields))
+        XCTAssertEqual(bounded.liveRange, .twoMinutes)
+        XCTAssertTrue(bounded.enabled)
         XCTAssertEqual(bounded.visibleRanks, 7)
         XCTAssertEqual(bounded.returnSeconds, 1)
     }
@@ -271,14 +277,58 @@ final class NeonTests: XCTestCase {
 
     func testLiveTraceBoundsSamplesAndClearsGaps() {
         var trace = NeonTrace()
-        for i in 0...45 { trace.append(NeonReading(speed: 10, tick: Double(i))) }
-        XCTAssertEqual(trace.points.count, 31)
-        trace.append(NeonReading(speed: 15, tick: 45))
-        XCTAssertEqual(trace.points.count, 31)
+        for i in 0...345 { trace.append(NeonReading(speed: 10, tick: Double(i))) }
+        XCTAssertEqual(trace.points.count, 301)
+        trace.append(NeonReading(speed: 15, tick: 345))
+        XCTAssertEqual(trace.points.count, 301)
         XCTAssertEqual(trace.points.last?.y, 15)
-        trace.append(NeonReading(tick: 51))
+        for range in NeonLiveRange.allCases {
+            let view = NeonLiveSeries(trace: trace, range: range)
+            XCTAssertEqual(view.samples.count, range.rawValue + 1)
+            XCTAssertEqual(view.samples.first?.x, 345 - Double(range.rawValue))
+            XCTAssertEqual(view.peak, 15)
+        }
+        trace.append(NeonReading(tick: 351))
         XCTAssertEqual(trace.points.count, 1)
         trace.append(NeonReading(available: false))
         XCTAssertTrue(trace.points.isEmpty)
+    }
+
+    func testOnlyPreviewsSeedTheLiveChart() throws {
+        let sample = NeonReading.demo(step: 2, source: "all", scale: SpeedScale.standard)
+        let live = NeonBoardHistory()
+        live.update(sample, scope: nil)
+        XCTAssertEqual(live.trace.points.count, 1)
+        let preview = NeonBoardHistory()
+        preview.update(sample, scope: nil, demo: true)
+        let series = NeonLiveSeries(trace: preview.trace, range: .twoMinutes)
+        XCTAssertEqual(series.samples.count, 121)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(series.peak), sample.peak)
+        XCTAssertEqual(series.samples.last?.y, CGFloat(sample.speed))
+    }
+
+    func testLiveWindowUsesRecordedTimeAndDoesNotInventWarmupData() throws {
+        var trace = NeonTrace()
+        for (tick, rate) in [(10.0, 0.0), (11, 20), (14, 20)] {
+            trace.append(NeonReading(speed: rate, tick: tick))
+        }
+        let series = NeonLiveSeries(trace: trace, range: .twoMinutes)
+        XCTAssertEqual(try XCTUnwrap(series.average), 17.5, accuracy: 0.001)
+        XCTAssertNil(series.nearest(0.5))
+        XCTAssertEqual(series.nearest(1)?.y, 20)
+        trace.append(NeonReading(speed: 5, tick: 8))
+        XCTAssertEqual(trace.points.count, 1)
+        XCTAssertNil(NeonLiveSeries(trace: trace, range: .minute).average)
+    }
+
+    func testLiveWindowInterpolatesLeftEdgeAndExcludesOlderPeaks() throws {
+        var trace = NeonTrace()
+        trace.append(NeonReading(speed: 200, tick: 0))
+        for i in 1...8 { trace.append(NeonReading(speed: 40, tick: Double(i) * 4)) }
+        let short = NeonLiveSeries(trace: trace, range: .halfMinute)
+        XCTAssertEqual(short.samples.first, CGPoint(x: 2, y: 120))
+        XCTAssertEqual(short.peak, 120)
+        XCTAssertEqual(try XCTUnwrap(short.average), 40 + 80.0 / 30, accuracy: 0.001)
+        XCTAssertEqual(NeonLiveSeries(trace: trace, range: .twoMinutes).peak, 200)
     }
 }

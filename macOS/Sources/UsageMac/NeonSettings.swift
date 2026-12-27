@@ -69,11 +69,18 @@ struct NeonSettings: View {
                     .labelsHidden().accessibilityValue(delay)
                     .accessibilityIdentifier("neon.returnSeconds")
             }
-            Text(l.text("This size fits up to \(settings.size.maxRanks) rows above the 30-second chart. The timer starts after your last interaction and pauses while the subagent popover is open.",
-                        "当前尺寸最多显示 \(settings.size.maxRanks) 行，下方保留 30 秒曲线。停止操作后开始计时，查看子任务弹窗时暂停。"))
+            Text(l.text("This size fits up to \(settings.size.maxRanks) rows above the live chart. The timer starts after your last interaction and pauses while the subagent popover is open.",
+                        "当前尺寸最多显示 \(settings.size.maxRanks) 行，下方保留实时曲线。停止操作后开始计时，查看子任务弹窗时暂停。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         Section(l.text("Readouts", "数据显示")) {
+            Picker(l.text("Live chart range", "实时曲线范围"), selection: $monitor.neon.liveRange) {
+                ForEach(NeonLiveRange.allCases, id: \.self) { range in
+                    Text(range.title(l)).tag(range)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("neon.liveRange")
             SpeedScaleControls(monitor: monitor, source: settings.source, fixed: $monitor.options.primary.redline)
             HStack {
                 Toggle(l.text("Performance", "性能"),isOn:$monitor.neon.performance)
@@ -115,7 +122,7 @@ struct NeonSettings: View {
         let ratio = min(1, 298 / settings.size.side)
         return NeonBoard(value:value,options:settings,language:l,scale:scale,
                          effects:monitor.options.effects,light:monitor.neonLight,
-                         showCost:monitor.options.showCost, paused: !animating)
+                         showCost:monitor.options.showCost, paused: !animating, demo: true)
             .id(settings.source)
             .scaleEffect(ratio)
             .frame(width:316,height:320)

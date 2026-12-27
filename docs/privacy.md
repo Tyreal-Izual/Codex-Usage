@@ -26,7 +26,7 @@ Only **Update and Restart** requests the ZIP and SHA-256 file. The updater accep
 ## Local data and previews
 
 - Automatic scaling stores each source mix’s current limit and next adjustment time, plus the time fixed mode paused the clock, in local preferences. Live readings include in-flight estimates. Reset a limit in **Settings → Floating windows**. Demo and settings examples do not train the scale. Limits and timing stay on this Mac.
-- Neon cockpit is off by default. It reuses enabled live sources. SSH workers can include a hashed parent link for grouping while the board is on. This field never enters API reports. The settings illustration uses synthetic readings. The optional 30-second trace lives only in the panel’s memory. Turning on the cockpit does not enable public reporting.
+- Neon cockpit is off by default. It reuses enabled live sources. SSH workers can include a hashed parent link for grouping while the board is on. This field never enters API reports. The settings illustration uses synthetic readings. The cockpit holds up to five minutes of speed samples in memory for range switching. It shows two minutes by default. The trace stays on this Mac and is discarded when the app quits. Turning on the cockpit does not enable public reporting.
 
 - With costs enabled and this Mac selected, the open menu can read up to 14 days of local Codex and Claude usage metadata for subscription estimates. These estimates stay in memory. SSH spend is excluded. No extra sign-in or provider requests are needed.
 

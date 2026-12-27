@@ -27,7 +27,7 @@ private struct NeonSurface: View {
                               online: LiveDeviceStatus.contributors(devices: monitor.model.liveDevices, data: monitor.data))
         NeonBoard(value:sample, options:options, language:l, scale:scale,
                   effects:monitor.options.effects, light:monitor.neonLight, showCost:monitor.options.showCost,
-                  paused: embedded && monitor.dockEffectsPaused,
+                  paused: embedded && monitor.dockEffectsPaused, demo: monitor.model.demo,
                   monitor: monitor, embedded: embedded, history: history, scope: scope, allowExpansion:allowExpansion)
             .id(scope)
             .opacity(!embedded && faded ? monitor.options.fadeFraction : 1)
@@ -48,6 +48,13 @@ private struct NeonSurface: View {
                     Text("Codex + Claude").tag("all")
                     Text("Codex").tag("codex")
                     Text("Claude").tag("claude")
+                }
+                Menu(l.text("Live chart range", "实时曲线范围")) {
+                    Picker(l.text("Live chart range", "实时曲线范围"), selection: $monitor.neon.liveRange) {
+                        ForEach(NeonLiveRange.allCases, id: \.self) { range in
+                            Text(range.title(l)).tag(range)
+                        }
+                    }.pickerStyle(.inline)
                 }
                 Toggle(l.text("Auto-dock in full screen", "全屏总览自动嵌入"), isOn: $monitor.neon.autoDock)
                 Toggle(l.text("Always on top","始终置顶"),isOn:$monitor.neon.alwaysOnTop)

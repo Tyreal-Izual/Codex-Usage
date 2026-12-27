@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.10
+
+**Apple silicon · macOS 14.4+ · Build 56** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.10) · [Screenshots / 界面](docs/screenshots.md#v0310)
+
+### English
+
+- **Live** now shows two minutes by default in both floating and docked cockpits. Right-click the cockpit or open Settings → Floating windows → Neon cockpit to choose 30 seconds, 1 minute, 2 minutes or 5 minutes. Usage remembers your choice.
+- **Speed at a glance.** The dashed line marks the time-weighted average. Max covers the visible trace and Peak tracks today's measured high. Hover over the line to see an earlier rate. The trace stays in memory.
+- **Daily history** on Codex and Claude Code now pairs a bar chart with the total, daily average and busiest day. Switch between total tokens, input, output and either Codex sessions or Claude requests. The chart uses the selected local, SSH or combined report.
+- **Find a day.** Hover over a bar for the exact count or click it to jump to the corresponding row. The table shows seven rows per page and adds cache and reasoning details when available and space permits.
+- **Upgrade** from v0.3.3 through v0.3.9 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **实时曲线** 默认展示近 2 分钟，悬浮和嵌入总览时共用设置。右键点击坐舱，或打开「设置 → 悬浮窗 → 霓虹坐舱」，可选 30 秒、1 分钟、2 分钟或 5 分钟。应用会记住选择。
+- **速度读数** 虚线表示按时间加权的平均速度。「最高」对应当前曲线，「峰值」保留今日实测最高速度。指针悬停可查看此前的速度。曲线仅保存在内存中。
+- **每日记录** Codex 和 Claude Code 各自的页面新增柱状图、合计、日均和最高用量日期。可切换总 token、输入、输出，以及 Codex 会话数或 Claude 请求数。图表跟随本机、单台 SSH 或全部主机的选择。
+- **按日查看** 悬停柱子可看精确数值，点击即可跳到对应记录。明细每页显示 7 条，宽度和数据允许时还会显示缓存和推理用量。
+- **升级方式** v0.3.3 至 v0.3.9 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.9
 
 **Apple silicon · macOS 14.4+ · Build 55** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.9) · [Screenshots / 界面](docs/screenshots.md#v039)

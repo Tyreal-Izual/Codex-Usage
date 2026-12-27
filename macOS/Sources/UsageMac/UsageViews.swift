@@ -41,11 +41,8 @@ struct LocalDetails: View {
                        updatedAt: UsageScope.local.updatedMilliseconds(in: data, claude: claude),
                        unavailable: models == .null,
                        totalTokens: UsageScope.local.totalTokens(in: data, claude: claude))
-            Panel(title: language.text("Daily history", "每日记录"), symbol: "calendar",
-                  subtitle: claude ? "" : language.text("Session totals grouped by session start date", "按会话开始日期汇总的会话累计量")) {
-                RecordTable(headers: [language.text("Date", "日期"), language.text("Sessions", "会话"), "Tokens", language.text("Input", "输入"), language.text("Output", "输出")],
-                            rows: rows(local["daily_usage"].items.reversed(), identity: "date", keys: ["date", "sessions", "total_tokens", "input_tokens", "output_tokens"], language: language), language: language)
-            }
+            ProviderDailyHistory(items: local["daily_usage"].items, claude: claude, language: language)
+                .equatable()
             if claude {
                 Panel(title: language.text("Projects", "项目"), symbol: "folder") {
                     RecordTable(headers: [language.text("Project", "项目"), language.text("Requests", "请求"), "Tokens"],

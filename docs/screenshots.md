@@ -2,6 +2,18 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## v0.3.10
+
+Build 56 · Simulated data in the two-minute cockpit and the two Daily history panels. Each panel shows 30 dated records with the seven most recent rows below the chart.
+
+构建 56 · 以下截图均使用模拟数据。坐舱展示近 2 分钟的速度。两个每日记录面板各展示 30 天数据，图表下方列出最近 7 条明细。
+
+| View / 界面 | English | 中文 |
+| --- | --- | --- |
+| Neon cockpit / 霓虹坐舱 | [Two-minute Live chart](../img/macos/neon-live-en.png) | [两分钟实时曲线](../img/macos/neon-live-zh.png) |
+| Codex | [Daily history by session start](../img/macos/codex-daily-en.png) | [按会话开始日统计](../img/macos/codex-daily-zh.png) |
+| Claude Code | [Daily history by request date](../img/macos/claude-daily-en.png) | [按请求日期统计](../img/macos/claude-daily-zh.png) |
+
 ## v0.3.9
 
 Build 55 · Five simulated machines share a single row. The example shows the second through fourth cards after scrolling one step to the right. One machine is offline.

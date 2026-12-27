@@ -10,6 +10,7 @@ struct NeonBoard: View {
     let light: Bool
     var showCost = true
     var paused = false
+    var demo = false
     var monitor: LocalMonitor?
     var embedded = false
     var history: NeonBoardHistory?
@@ -105,7 +106,7 @@ struct NeonBoard: View {
 
     private func update(_ old: NeonReading, _ next: NeonReading) {
         let session = history ?? previewHistory
-        session.update(next, scope: scope)
+        session.update(next, scope: scope, demo: demo)
         trace = session.trace
         let nextRanking = session.ranking
         let sorted = session.rows
@@ -319,36 +320,9 @@ struct NeonBoard: View {
     }
 
     private var trend: some View {
-        VStack(spacing: 4) {
-            HStack {
-                Text(l.text("Live", "实时"))
-                Spacer()
-                Text("30 s · tok/s")
-            }.font(.system(size: 9, weight: .medium, design: .monospaced)).foregroundStyle(ink.secondary)
-            Canvas { c, size in
-                let samples = trace.points
-                guard let last = samples.last else { return }
-                let maxRate = max(10, samples.map(\.y).max() ?? 0)
-                let h = max(1, size.height - 6)
-                func position(_ point: CGPoint) -> CGPoint {
-                    CGPoint(x: 3 + (1 - (last.x - point.x) / NeonTrace.seconds) * (size.width - 6),
-                            y: 3 + h * (1 - point.y / maxRate))
-                }
-                var path = Path()
-                path.addLines(samples.map(position))
-                let tip = position(last)
-                var area = path
-                area.addLine(to: CGPoint(x: tip.x, y: size.height))
-                if let first = samples.first {
-                    area.addLine(to: CGPoint(x: position(first).x, y: size.height))
-                }
-                area.closeSubpath()
-                let colors = Gradient(colors: [ink.accent.opacity(0.23), ink.accent.opacity(0)])
-                c.fill(area, with: .linearGradient(colors, startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-                c.stroke(path, with: .color(ink.accent), style: StrokeStyle(lineWidth: 1.3, lineJoin: .round))
-                c.fill(Path(ellipseIn: CGRect(x: tip.x - 2.5, y: tip.y - 2.5, width: 5, height: 5)), with: .color(ink.accent))
-            }
-        }.padding(.horizontal, 5).accessibilityHidden(true)
+        NeonLiveChart(trace: trace, range: options.liveRange, ink: ink, language: language, paused: paused)
+            .equatable()
+            .padding(.horizontal, 5)
     }
 
     private func groupRow(_ row: NeonAgent, rank: Int, overflow: [NeonAgent]) -> some View {

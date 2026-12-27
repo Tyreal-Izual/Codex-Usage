@@ -272,15 +272,8 @@ private struct HostHistory: View {
                            language: language, subtitle: modelSource, totalTokens: claude ? summary["totals"]["total_tokens"] : nil)
             }
             if summary != .null {
-                Panel(title: language.text("Daily history", "每日记录"), symbol: "calendar",
-                      subtitle: claude ? language.text("Usage grouped by request date", "按请求日期汇总用量")
-                                    : language.text("Session totals grouped by session start date", "按会话开始日期汇总的会话累计量")) {
-                    RecordTable(headers: [language.text("Date", "日期"), claude ? language.text("Requests", "请求") : language.text("Sessions", "会话"), "Tokens",
-                                          language.text("Input", "输入"), language.text("Output", "输出")],
-                                rows: rows(summary["daily"].items.reversed(), identity: "date",
-                                           keys: ["date", claude ? "requests" : "sessions", "total_tokens", "input_tokens", "output_tokens"],
-                                           language: language), language: language)
-                }
+                ProviderDailyHistory(items: summary["daily"].items, claude: claude, language: language)
+                    .equatable()
             }
         }
     }
