@@ -11,6 +11,12 @@ from typing import NamedTuple
 from activity_reader import Response, Session, TranscriptReader, zstd
 from local_performance import performance
 from local_prices import BUNDLED, CostParts, api_cost_parts, price_mode
+from ssh_live import STALE_AFTER
+
+
+# The SSH watchdog and API still see a delayed host at three seconds.
+# The meter can hold its last observed contribution for one more window.
+DISPLAY_EXPIRY = STALE_AFTER + 3
 
 
 def indexed_responses(sessions):
@@ -219,15 +225,16 @@ def reference(recent, session, now, total=False):
     return None
 
 
-def agent_rate(recent, session, phase, now, total=False):
+def agent_rate(recent, session, phase, now, total=False, *, since=0.):
     rows = recent.get(session.identity, [])
+    cutoff = max(now - 3, since)
     rate = sum((r.output + (r.inputs if total else 0))
-               * max(0, min(now, r.end) - max(now - 3, r.end - r.duration))
-               / r.duration for r in rows if r.end > now - 3) / 3
+               * max(0, min(now, r.end) - max(cutoff, r.end - r.duration))
+               / r.duration for r in rows if r.end > cutoff) / 3
     ref = reference(recent, session, now, total)
     start, estimated = None, 0.
     if phase == "generating" and 0 < session.start < now and ref:
-        start = max(session.start, rows[0].end if rows else 0)
+        start = max(since, session.start, rows[0].end if rows else 0)
         estimated = ref * min(3, max(0, now - start)) / 3
     return rate + estimated, estimated, start, ref
 
@@ -316,11 +323,51 @@ def meter_sources(scopes, metrics, field):
     return {source for choice in wanted for source in ORB_SOURCES[choice]}
 
 
+class MeterFrame(NamedTuple):
+    synced: float
+    observed: float
+    agents: list
+
+
 class LocalActivity(TranscriptReader):
     def __init__(self, codex, claude, namespace=""):
         super().__init__(codex, claude, namespace)
         self.day = LiveDay()
         self.remote_revision = self.shared_scope = None
+        self._meter_scope = None
+        self._frames = {}
+
+    def _display_frames(self, remote, scope, now):
+        """Only fresh polls can replace or renew a host's display frame."""
+        frames, held = {}, set()
+        for host, state in remote.items():
+            if state.synced is None:
+                continue
+            if state.status == "online":
+                frames[host] = MeterFrame(state.synced, now, [])
+            elif state.status == "delayed" and scope == self._meter_scope:
+                old = self._frames.get(host)
+                if (old and old.synced <= state.synced <= now and old.observed <= now
+                        and STALE_AFTER <= now - old.synced < DISPLAY_EXPIRY):
+                    frames[host] = old
+                    held.add(host)
+        return frames, held
+
+    @staticmethod
+    def _meter_agents(active, recent, now, frames, held):
+        for s in live_sessions(active, now):
+            phase = s.phase if s.last >= now - 300 else "idle"
+            rows = recent.get(s.identity, [])
+            rate = agent_rate(recent, s, phase, now)
+            if s.host in frames:
+                # Remote sessions are immutable snapshots. Copy the short list
+                # of timed responses because LiveDay updates it in place.
+                frames[s.host].agents.append((s, phase, tuple(rows), rate))
+            yield s, phase, rows, rate, now
+        for host, frame in frames.items():
+            if host in held:
+                for agent in frame.agents:
+                    yield (*agent, frame.observed)
 
     def snapshot(self, enabled, now=None, compact=False, prices=BUNDLED, remote=None, local=True, scan_for_mock=False,
                  board=None, detail=None, orbs=(), orb_metrics=False):
@@ -331,21 +378,28 @@ class LocalActivity(TranscriptReader):
         midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         selected = frozenset(enabled).intersection(self.roots)
         self.scan(selected if local or scan_for_mock else frozenset(), now, midnight)
+        remote = remote or {}
+        scope = (selected, local, midnight)
+        frames, held = self._display_frames(remote, scope, now)
         sessions = list(self.files.values()) if local else []
         active = sessions.copy()
         status = {}
         skipped = self.skipped if local else 0
         revisions = []
-        for host, state in (remote or {}).items():
+        for host, state in remote.items():
             status[host] = dict(state=state.status, speed=0., synced=state.synced,
                                 phase="idle", skipped=state.skipped, rttMs=state.rtt_ms,
                                 clockOffset=state.clock_offset, missingSources=list(state.missing_sources))
+            if host in held:
+                status[host]["held"] = True
             revisions.append((host, state.revision))
             skipped += state.skipped
             sessions.extend(state.files.values())
             if state.status == "online":
                 active.extend(state.files.values())
-        offline = frozenset(host for host, info in status.items() if info["state"] != "online")
+        # Keep the same deduplication winners through a transient delay. The
+        # reporter only reuses this index when its strictly fresh scope matches.
+        offline = frozenset(h for h in remote if remote[h].status != "online" and h not in held)
         revision = (prices.version, tuple(revisions), offline, local, board, orbs)
         if self.summary is None or self.remote_revision != revision:
             self.summary = self.day.update(sessions, midnight, prices, offline, board, now, orbs)
@@ -357,25 +411,23 @@ class LocalActivity(TranscriptReader):
         for source in sources.values():
             source["modes"] = {k: v.copy() for k, v in source["modes"].items()}
             source["costParts"] = source["costParts"].copy()
-        self.shared_scope = (local, {host: snap.revision for host, snap in (remote or {}).items()
-                                     if snap.status == "online"})
+        self.shared_scope = (local, {h: s.revision for h, s in remote.items() if h not in offline})
         agents, estimates, board_rows = [], [], []
         scores = {}
         generating = tools = 0
         local_device = dict(speed=0., phase="idle")
-        for s in live_sessions(active, now):
-            phase = s.phase if s.last >= now - 300 else "idle"
+        for s, phase, rows, reading, observed in self._meter_agents(active, recent, now, frames, held):
             generating += phase == "generating"
             tools += phase == "tools"
-            rate, guess, start, ref = agent_rate(recent, s, phase, now)
-            rows = recent.get(s.identity, [])
+            rate, guess, start, ref = reading
             if s.source not in sources:
                 sources[s.source] = dict(totals[s.source], speed=0.)
             # The hover summary must also work in compact mode, without
             # returning project names or limiting the count to 12 visible rows.
             sources[s.source]["recentAgents"] = sources[s.source].get("recentAgents", 0) + 1
             if start is not None:
-                estimates.append((start, ref))
+                if s.host not in held:
+                    estimates.append((start, ref))
                 sources[s.source]["estimated"] = True
             sources[s.source]["speed"] += rate
             device = status[s.host] if s.host else local_device
@@ -387,13 +439,13 @@ class LocalActivity(TranscriptReader):
             show_board = board and matches_board(board, s.source)
             if show_board or s.source in costs or s.source in scores_needed:
                 source = sources[s.source]
-                rates = live_rates(rows, now, guess > 0)
+                rates = live_rates(rows, observed, guess > 0)
                 if show_board or s.source in scores_needed:
-                    metrics = performance(rows, s.tools, now)
+                    metrics = performance(rows, s.tools, observed)
                     if not compact:
                         scores[s.key] = metrics
                 if show_board:
-                    board_rows.append(cockpit_row(s, rows, phase, rate, now, metrics, detail=detail, rates=rates))
+                    board_rows.append(cockpit_row(s, rows, phase, rate, observed, metrics, detail=detail, rates=rates))
                 if s.source in costs:
                     if rates.partial:
                         source["unpricedRate"] = True
@@ -421,7 +473,7 @@ class LocalActivity(TranscriptReader):
                                tier=s.request_tier or s.tier, average=average, relative=relative))
         snapshot = dict(sources=sources, generating=generating, tools=tools,
                         priceVersion=prices.version, priceDate=prices.updated,
-                        speed=sum(t["speed"] for t in sources.values()), estimated=bool(estimates),
+                        speed=sum(t["speed"] for t in sources.values()), estimated=bool(estimates or held),
                         peak=peak, peakAt=at, timestamp=now, skipped=skipped)
         snapshot["localSpeed"] = local_device["speed"]
         snapshot["localPhase"] = local_device["phase"]
@@ -431,14 +483,19 @@ class LocalActivity(TranscriptReader):
             snapshot["orbPeaks"] = {key: self.day.peaks.get(key, peak) for key in orbs}
             snapshot["orbAvailable"] = [s for s in selected if
                 (local and any(p.is_dir() for p in self.roots[s])) or
-                any(state.status == "online" and s not in state.missing_sources for state in (remote or {}).values())]
+                any(h not in offline and s not in state.missing_sources for h, state in remote.items())]
         if board:
             snapshot["board"] = cockpit_snapshot(board, board_rows, active, sources, board_peak, recent, now, midnight, detail)
+            if held:
+                snapshot["board"]["held"] = True
+        self._meter_scope, self._frames = scope, frames
         if compact:
             return snapshot
         agents.sort(key=lambda a: (a["phase"] == "idle", -a["last"]))
         agents = agents[:12]
         by_id = {s.key: s for s in active}
+        for host in held:
+            by_id.update((s.key, s) for s, *_ in frames[host].agents)
         for agent in agents:
             key = agent["id"]
             session = by_id[key]

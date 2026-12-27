@@ -135,6 +135,7 @@ struct NeonBoard: View {
     }
 
     private var contextLabel: String {
+        if value.held { return l.text("· Sync delayed", "· 同步延迟") }
         if milestone == .leader { return l.text("New leader", "领跑易主") }
         if milestone == .peak { return l.text("New peak", "新峰值") }
         let tools = value.tools == 1 ? "1 tool" : "\(value.tools) tools"
@@ -175,15 +176,17 @@ struct NeonBoard: View {
                         .animation(motion == .off ? nil : .easeInOut(duration: 0.2), value: title)
                     Text(contextLabel)
                         .font(.system(size:small ? 9 : 10,weight:.semibold))
-                        .foregroundStyle(milestone == nil ? ink.secondary : ink.gold)
+                        .foregroundStyle(value.held || milestone != nil ? ink.gold : ink.secondary)
                         .contentTransition(.opacity)
                         .animation(motion == .off ? nil : .easeOut(duration: 0.22), value: milestone)
                 }.minimumScaleFactor(0.74).id(language)
             }
-            .help(value.estimated ? l.text("Includes an in-flight estimate", "含正在生成的估算速度")
-                                  : l.text("Measured output over three seconds", "近三秒实测输出速度"))
+            .help(value.held ? l.text("Includes the last reading from a delayed SSH device", "含同步延迟设备的上次读数")
+                  : (value.estimated ? l.text("Includes an in-flight estimate", "含正在生成的估算速度")
+                                     : l.text("Measured output over three seconds", "近三秒实测输出速度")))
             .accessibilityElement(children:.ignore)
-            .accessibilityLabel("\(number) tok/s · \(value.generating) " + l.text("generating", "生成中"))
+            .accessibilityLabel("\(number) tok/s · \(value.generating) " + l.text("generating", "生成中")
+                                + (value.held ? l.text(" · Sync delayed", " · 同步延迟") : ""))
             Spacer(minLength: 0)
             if hasGauge { gauge }
         }

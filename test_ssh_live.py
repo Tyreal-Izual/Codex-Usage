@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from live_worker import Stream
-from local_activity import LocalActivity
+from local_activity import DISPLAY_EXPIRY, LocalActivity
 from native_backend import NativeBackend
 from ssh_live import LiveHosts, Snapshot, STALE_AFTER, OFFLINE_AFTER
 
@@ -182,14 +182,15 @@ class LiveUsageTests(unittest.TestCase):
         # files modified in the half hour before the next local midnight.
         os.utime(self.lab_file, (self.now, self.now))
         first = self.snap(self.lab)
-        for age, expected in [(1, "online"), (STALE_AFTER, "delayed"), (OFFLINE_AFTER, "offline")]:
+        for age, expected in [(1, "online"), (STALE_AFTER, "delayed"), (DISPLAY_EXPIRY, "delayed"),
+                              (OFFLINE_AFTER, "offline")]:
             current = first.current(self.now + age)
             result = self.reader.snapshot(self.sources, now=self.now+age, remote={"lab":current}, compact=True)
             self.assertEqual(result["devices"]["lab"]["state"], expected)
             self.assertNotIn("agents", result)
             self.assertEqual(result["sources"]["codex"]["output"], 120)
-            self.assertEqual(result["speed"] > 0, expected == "online")
-            self.assertEqual(result["generating"], int(expected == "online"))
+            self.assertEqual(result["speed"] > 0, age < DISPLAY_EXPIRY)
+            self.assertEqual(result["generating"], int(age < DISPLAY_EXPIRY))
         after = replace(first, status="offline")
         self.assertEqual(self.reader.snapshot(self.sources, now=self.now, remote={"lab":after})["agents"], [])
         resumed = self.snap(self.lab, after)
@@ -199,6 +200,74 @@ class LiveUsageTests(unittest.TestCase):
         reset = self.lab.read(self.sources, tomorrow)
         self.assertTrue(reset["reset"])
         self.assertEqual(first.apply("lab", self.sources, reset, tomorrow + 64).files, {})
+
+    def test_meter_holds_last_rate_only_for_the_delayed_host(self):
+        self.lab_file.write_text(self.codex("remote", "a", 1440))
+        self.mac_file.write_text(self.codex("local", "b", 270))
+        frame = self.snap(self.lab)
+
+        def sample(age, current, compact=True):
+            return self.reader.snapshot(self.sources, now=self.now + age, remote={"lab": current},
+                                        compact=compact, board="all", orbs=["codex"])
+
+        fresh = sample(1, frame)
+        rate = fresh["devices"]["lab"]["speed"]
+        self.assertAlmostEqual(rate, 320)
+        self.assertGreater(fresh["localSpeed"], 0)
+        for age in (3, 4, 5.99):
+            # An already old response must not restart the grace period.
+            delayed = replace(frame, synced=self.now + (1 if age > 3 else 0)).current(self.now + age)
+            held = sample(age, delayed, compact=False)
+            self.assertEqual(held["localSpeed"], 0)
+            self.assertEqual(held["devices"]["lab"]["state"], "delayed")
+            self.assertTrue(held["devices"]["lab"]["held"])
+            self.assertTrue(held["board"]["held"])
+            self.assertAlmostEqual(held["board"]["speed"], rate)
+            self.assertAlmostEqual(held["speed"], rate)
+            self.assertEqual(held["sources"]["codex"]["output"], 1710)
+            self.assertEqual(held["peak"], fresh["peak"])
+            self.assertEqual(held["history"][-1], 0)
+        expired = sample(6, replace(frame, synced=self.now + 1).current(self.now + 6))
+        self.assertEqual(expired["speed"], 0)
+        self.assertNotIn("held", expired["board"])
+
+    def test_delayed_remote_only_meter_recovers_or_stops_without_replaying(self):
+        self.lab_file.write_text(self.codex() + self.row(4, "event_msg", payload=dict(type="task_started")))
+        fresh = self.snap(self.lab)
+        def read(age, state, sources=None):
+            return self.reader.snapshot(self.sources if sources is None else sources, now=self.now + age,
+                                        remote={"lab": state} if state else {}, local=False,
+                                        board="all", orbs=["codex"])
+        delayed = fresh.current(self.now + 3)
+        self.assertEqual(read(3, delayed)["speed"], 0)  # No good frame yet.
+        initial = read(2, fresh)
+        held = read(3, delayed)
+        self.assertEqual(held["board"]["agents"], initial["board"]["agents"])
+        self.assertEqual(held["orbAvailable"], ["codex"])
+        self.assertEqual(held["generating"], 1)
+        self.assertEqual(sum(held["estimatedHistory"]), 0)
+        self.assertEqual(held["sources"]["codex"]["output"], 120)
+        self.assertNotIn("held", read(3.5, replace(fresh, synced=self.now + 3.4))["board"])
+        for stop in (None, replace(fresh, status="offline"), replace(fresh, status="connecting")):
+            read(2, fresh)
+            self.assertEqual(read(3, stop)["speed"], 0)
+            self.assertEqual(read(4, delayed)["speed"], 0)
+        read(2, fresh)
+        self.assertEqual(read(3, delayed, {"claude"})["speed"], 0)
+
+    def test_delayed_meter_does_not_reuse_a_stale_reporting_scope(self):
+        from report_preview import PreviewWindow
+        self.lab_file.write_text(self.codex() + self.row(4, "event_msg", payload=dict(type="task_started")))
+        fresh = self.snap(self.lab)
+        preview = PreviewWindow("fixture")
+        for age in (0, 1, 3):
+            now = self.now + age
+            remote = {"lab": fresh.current(now)}
+            display = self.reader.snapshot(self.sources, now=now, remote=remote, board="all")
+            preview.sample(self.reader, remote, now, tick=age)
+        self.assertTrue(display["devices"]["lab"]["held"])
+        self.assertNotIn("lab", preview._online)
+        self.assertNotEqual(self.reader.shared_scope, (True, {}))
 
     def test_recently_touched_log_does_not_replay_yesterdays_usage(self):
         self.lab_file.write_text(self.codex())

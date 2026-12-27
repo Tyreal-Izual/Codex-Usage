@@ -65,7 +65,7 @@ struct ReportClient: Codable, Equatable {
               let number = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               number.count <= 32,
               number.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil
-        else { return "0.3.5" }
+        else { return "0.3.6" }
         return number
     }
     static let current = Self(app: "AgentSpeed", // Required by the v1 schema. The HTTP user agent identifies Usage.
@@ -171,7 +171,7 @@ final class LocalReportReceiver {
 
     init(port: UInt16 = 8765) { authority = "127.0.0.1:\(port)" }
 
-    func receive(_ packet: ReportPacket, now: Date) throws {
+    func receive(_ packet: ReportPacket, now: Date, preview: PreviewDetails = .init()) throws {
         let h = packet.headers
         let allowed = ["Host","Accept","Content-Type","Content-Length","User-Agent",
                        "X-AgentSpeed-Device","X-AgentSpeed-Timestamp","X-AgentSpeed-Nonce","X-AgentSpeed-Signature"]
@@ -199,7 +199,7 @@ final class LocalReportReceiver {
             registration = packet
         case .reports:
             let v = try JSONDecoder().decode(ReportDocument.self, from: packet.body)
-            guard try json(v) == packet.body else { throw PreviewError.unexpectedFields }
+            guard try preview.bytes(for: v).data == packet.body else { throw PreviewError.unexpectedFields }
             try v.validate()
             let format = ISO8601DateFormatter()
             format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -235,7 +235,7 @@ struct ReportSigner {
         return try sign(Rename(username: nickname), route: .rename, now: now)
     }
 
-    func report(_ sample: PreviewSample, sequence: Int, now: Date) throws -> ReportPacket {
+    private func document(_ sample: PreviewSample, sequence: Int, now: Date) throws -> ReportDocument {
         guard let frame = sample.frame else { throw PreviewError.invalid }
         let format = ISO8601DateFormatter()
         format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -244,11 +244,25 @@ struct ReportSigner {
                                   windowMs: frame.windowMs, activity: frame.activity, live: sample.live,
                                   peak: frame.peak, delta: frame.delta, title: .init(output: sample.live.outputTokS))
         try body.validate()
-        return try sign(body, route: .reports, now: now)
+        return body
+    }
+
+    func report(_ sample: PreviewSample, sequence: Int, now: Date) throws -> ReportPacket {
+        try sign(document(sample, sequence: sequence, now: now), route: .reports, now: now)
+    }
+
+    fileprivate func localPacket(_ sample: PreviewSample, sequence: Int, now: Date,
+                                 preview: PreviewDetails) throws -> (ReportPacket, [String]) {
+        guard authority.hasPrefix("127.0.0.1:") else { throw PreviewError.invalid }
+        let result = try preview.bytes(for: document(sample, sequence: sequence, now: now))
+        return (try signBytes(result.data, route: .reports, now: now), result.omitted)
     }
 
     private func sign<T: Encodable>(_ body: T, route: ReportPacket.Route, now: Date) throws -> ReportPacket {
-        let bytes = try json(body)
+        try signBytes(json(body), route: route, now: now)
+    }
+
+    private func signBytes(_ bytes: Data, route: ReportPacket.Route, now: Date) throws -> ReportPacket {
         guard bytes.count <= 16384 else { throw PreviewError.invalid }
         var headers = ["Host": authority, "User-Agent": userAgent,
                        "Accept": "application/json", "Content-Type": "application/json", "Content-Length": String(bytes.count),
@@ -260,12 +274,35 @@ struct ReportSigner {
     }
 }
 
+private extension PreviewDetails {
+    func bytes(for base: ReportDocument) throws -> (data: Data, omitted: [String]) {
+        let basic = try json(base)
+        guard !sections.isEmpty else { return (basic, []) }
+        var fields = try JSONDecoder().decode(JSONValue.self, from: basic).object
+        fields.merge(sections) { existing, _ in existing }
+        var bytes = try json(JSONValue.object(fields))
+        var omitted = [String]()
+        for key in ["models", "sources", "quotas"] where bytes.count > 16_384 {
+            if fields.removeValue(forKey: key) != nil {
+                omitted.append(key)
+                bytes = try json(JSONValue.object(fields))
+            }
+        }
+        return (bytes, omitted)
+    }
+}
+
 final class MockSession {
     let receiver: LocalReportReceiver
     private let signer: ReportSigner
     var runID: String { signer.runID }
     var nickname: String { signer.nickname }
     private(set) var count = 0
+    private(set) var omitted: [String] = []
+    // These are unrelated to real accounts, the public device ID or Keychain.
+    let quotaTags = Dictionary(uniqueKeysWithValues: ["codex", "claudeCode"].map {
+        ($0, String(UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(16)))
+    })
 
     init(port: UInt16 = 8765, now: Date = .now) throws {
         signer = ReportSigner(device: UUID().uuidString.lowercased(),
@@ -276,9 +313,15 @@ final class MockSession {
         try receiver.receive(signer.registration(now: now), now: now)
     }
 
-    func accept(_ sample: PreviewSample, now: Date = .now) throws {
+    func accept(_ sample: PreviewSample, now: Date = .now, details: PreviewDetails = .init()) throws {
         guard sample.frame != nil else { return }
-        try receiver.receive(signer.report(sample, sequence: count + 1, now: now), now: now)
+        let (packet, dropped) = try signer.localPacket(sample, sequence: count + 1, now: now, preview: details)
+        try receiver.receive(packet, now: now, preview: details)
+        omitted = dropped
         count += 1
+    }
+
+    func example(fields: Set<PreviewField>, now: Date = .now) throws {
+        try accept(.example, now: now, details: PreviewDetails.sample(fields, tags: quotaTags))
     }
 }

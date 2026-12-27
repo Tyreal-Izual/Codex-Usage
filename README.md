@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.5
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.6
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.5) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.6) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.5 · Build 43](CHANGELOG.md#v035)** brings limits, 30-day usage and optional SSH hardware monitoring to [Overview](docs/screenshots.md#v035). In full screen, click **Float cockpit** or **Dock cockpit** to choose where the live ranking appears. On v0.3.3 or v0.3.4, choose **Settings → About → Software update → Update and Restart**.
+> **[v0.3.6 · Build 49](CHANGELOG.md#v036)** keeps the cockpit steady during short SSH delays and adds automatic scale adjustments, local report previews and retries for interrupted reporting. To upgrade from v0.3.3–v0.3.5, choose **Settings → About → Software update → Update and Restart**.
 
 ## Download
 
@@ -140,9 +140,11 @@ Open [**Settings → Floating windows → Floating meter**](img/macos/meters-en.
 | Wake-up | Generation and enabled process traffic from selected sources wake the meter. The two transfer rows disappear when traffic stops. |
 | Effects | Vivid is the default. Fast changes send arcs from the digits to the rim. Max adds branches. Soft keeps rolling digits without lightning. Off and Reduce Motion use static readings. |
 
-**Automatic scale** starts at zero. The first live rate of at least 0.5 tok/s fills the dial. Higher readings raise the scale, and lower readings move through the same 13 tiers in proportion to the record. With a 200 tok/s record, 100 shows a fighter jet and 200 a rocket.
+**Automatic scale** starts at zero. The first live rate of at least 0.5 tok/s fills the dial. Each source mix tracks the simultaneous sum across selected devices, including in-flight estimates. The menu, meters and cockpit retain the same 13 tier proportions.
 
-The menu, meters and cockpit share the mode. Each source mix keeps its own highest simultaneous rate across selected devices, including in-flight estimates. This record survives restarts and is separate from today’s measured peak. In **Settings → Floating windows**, choose **Reset peak** for the selected mix or **Fixed** to use the previous manual scales.
+Reaching or exceeding the current limit sets it to the live rate and restarts the clock. After two hours below the limit, each additional full hour lowers it by 5 tok/s, down to 0.5 tok/s. A limit of 200 reached at 10:00 drops to 195 at 13:00 and 190 at 14:00. Reaching 190 at 14:30 postpones the next drop until 17:30.
+
+Idle time, sleep and time away count on the next reading. **Fixed** pauses the clock. **Settings → Floating windows → Reset peak** clears the selected mix and its timer. Existing limits start a fresh clock at first launch after upgrading. Daily measured peaks, history and API reports stay independent.
 
 - **Settings → Effects → Preview effects** plays an eight-second simulation of the floating meter and menu dial side by side. Set **Vehicle** to **Automatic** for a speed sweep, or pick a model to watch it in motion at a steady rate. The preview works with the meter disabled and leaves usage totals unchanged.
 - Click-through disables hover, clicks and dragging. Turn it off for the selected meter in Settings. **Reset position** moves it to the focused screen. Changing keyboard focus alone leaves the meter in place.
@@ -204,9 +206,13 @@ Click the offline count next to **Usage history** to see which devices are missi
 
 Use **Test with sample data** or **Simulate locally** for in-memory verification. Neither mode contacts the leaderboard. Demo mode blocks public sharing.
 
+Under **Settings → API → Local preview fields**, select fields and choose **Test with sample data**. For real measurements, start **Simulate locally** and choose **Review local data** after a reporting window. All eight options start off. They cover sources, models and generating counts, requests per client, acceleration, reasoning effort, performance, API-equivalent costs and subscription windows. See [privacy and scope](docs/privacy.md#local-preview-fields). Public reports keep the original required fields.
+
 To publish, enable **Share for this launch** and confirm. Usage checks [Codex Radar](https://deng.codexradar.com/), registers or recognizes the device using a dedicated Keychain key, and submits required aggregates for enabled providers across this Mac and all configured SSH hosts. History and meter filters are independent. No historical usage is replayed.
 
-At most one unsent window waits in memory for the previous acknowledgement. The API pane counts expired and replaced windows. No request with an uncertain result is resent. Stop clears the waiting window.
+A network interruption, DNS error, timeout, temporary server failure or local collector outage leaves the sharing switch on. Status shows the stage, reason and countdown. Retries start at 5 seconds and double up to 5 minutes. Rate limits and server instructions can delay the next attempt further. Certificate, identity, signature and nickname failures stop sharing and require attention.
+
+At most one unsent window waits in memory during a normal acknowledgement. An interruption discards that window and any request with an uncertain outcome. Reconnecting starts a fresh reporting run from a new baseline. There is no backfill. Turning off sharing or quitting cancels retries. Sharing is off again on relaunch.
 
 Stop in Settings or from the API button in the menu. Closing the window keeps Usage running. Quit with `⌘Q`. Stopping prevents new requests and does not retract previously delivered data. Read the [privacy guide](docs/privacy.md).
 
@@ -231,7 +237,9 @@ Local history comes directly from session files. Online Codex limits require an 
 
 Under **Settings → Connections**, hover over a device’s round-trip time for the last sync, clock offset and missing log directories. The estimate excludes remote scan time. File updates, discovery and screen polling add latency. The live rate compensates for clock drift. History keeps original event timestamps.
 
-While the meter is active, Usage keeps a single live SSH session per selected host. After the first read it collects changes to recent logs. A known disconnect stops that host's speed immediately. A silent stream drops out of the total after three seconds. The app retries automatically. Already synced requests remain in memory during retries. Turn off a host’s switch to exclude it from live totals. The minus button removes it from both live and historical collection.
+While the meter is active, Usage keeps a single live SSH session per selected host. After the first read it collects changes to recent logs. A known disconnect stops that host’s speed immediately. Usage retries automatically and retains synced requests in memory. Turn off a host’s switch to exclude it from live totals. The minus button removes it from both live and historical collection.
+
+After three seconds without a fresh sample, the cockpit shows **Sync delayed** and holds just that host’s last speed and agents. Other devices keep updating. The reading expires when the original sample is six seconds old or immediately on a confirmed disconnect. Held readings never add tokens to totals or reports.
 
 All hosts shows local usage, additional deduplicated SSH usage and the full total. Codex merges by session ID and Claude by request. After the first scan, the worker parses changed files. Offline hosts retain the last successful snapshot. Press `⌘R` to retry. On Windows with PowerShell, if `python3` opens the Microsoft Store, the worker also checks PATH and the user’s Anaconda and Miniconda installations.
 

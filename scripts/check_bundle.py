@@ -39,6 +39,10 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         assert os.access(updater, os.X_OK), "Release updater is missing"
         subprocess.run(["codesign", "--verify", "--strict", str(updater)], check=True)
     helper = app.resolve() / "Contents/Resources/helper/usage-helper"
+    sample = json.loads((helper.parent.parent / "report-preview.json").read_text())
+    assert {row["id"] for row in sample["models"]} == {"gpt-6.1-sol", "claude-opus-5"}
+    assert sum(row["generating"] for row in sample["models"]) == 3
+    assert all("account" not in row and "tokenUsage" not in row for row in sample["quotas"])
     art = json.loads((helper.parent.parent / "vehicles.json").read_text(encoding="utf-8"))
     assert art["version"] == 1 and len(art["vehicles"]) == 13
     assert {model["key"] for model in art["vehicles"]} == {

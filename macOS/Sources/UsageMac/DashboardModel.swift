@@ -245,10 +245,10 @@ final class DashboardModel {
         ])
     }
 
-    func quotaUsage(_ windows: [JSONValue]) async throws -> JSONValue {
-        guard connected, !demo, !connecting, liveDevices.contains(.local) else { throw CancellationError() }
+    func quotaUsage(_ windows: [JSONValue], preview: Bool = false) async throws -> JSONValue {
+        guard connected, !demo, !connecting, preview || liveDevices.contains(.local) else { throw CancellationError() }
         return try await client.request("report", values: [
-            "report": .string("mac-quota"), "windows": .array(windows)
+            "report": .string("mac-quota"), "windows": .array(windows), "quotaPreview": .bool(preview)
         ])
     }
 
@@ -263,7 +263,8 @@ final class DashboardModel {
     func localActivity(traffic: Bool, compact: Bool, trafficOnly: Bool = false,
                        trafficSession: UUID? = nil, mockRun: String? = nil,
                        schedule: ReportSchedule? = nil, board: String? = nil,
-                       boardDetail: String? = nil, orbs: OrbQuery = OrbQuery()) async throws -> JSONValue {
+                       boardDetail: String? = nil, orbs: OrbQuery = OrbQuery(),
+                       previewSections: Set<PreviewField> = []) async throws -> JSONValue {
         guard connected, !demo, !connecting, deferredReports == nil else { throw CancellationError() }
         return try await client.request("report", values: [
             "report": .string("mac-live"), "codex": .bool(codexEnabled),
@@ -274,6 +275,7 @@ final class DashboardModel {
             "live_local": .bool(liveDevices.contains(.local)),
             "claude": .bool(claudeEnabled), "traffic": .bool(traffic), "compact": .bool(compact),
             "trafficOnly": .bool(trafficOnly), "mock_run": mockRun.map(JSONValue.string) ?? .null,
+            "previewSections": .array(previewSections.map(\.rawValue).sorted().map(JSONValue.string)),
             "reportInterval": .integer(schedule?.interval ?? 5),
             "reportHeartbeat": .integer(schedule?.heartbeat ?? 50),
             "trafficSession": trafficSession.map { .string($0.uuidString) } ?? .null

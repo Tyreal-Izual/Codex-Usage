@@ -1,0 +1,263 @@
+"""Opt-in local preview only. Nothing in this module performs I/O.
+
+Inputs have already passed the all-device deduplication and run baseline.
+The only strings emitted are fixed categories and canonical catalogue IDs.
+"""
+from __future__ import annotations
+
+from bisect import bisect_right
+from collections import Counter, defaultdict
+from math import ceil, floor, log
+
+from local_performance import performance
+from local_prices import api_estimate, price_mode
+
+SOURCES = {"codex": "codex", "claude": "claudeCode", "desktop": "claudeDesktop"}
+SECTIONS = frozenset(("sources", "models", "harness", "acceleration", "effort", "performance", "cost", "quotas"))
+FIELDS = ("requests", "output", "input", "cachedInput", "cacheWriteInput", "reasoning",
+          "measuredOutput", "measuredMs")
+MODEL_FIELDS = ("requests", "output", "measuredOutput", "measuredMs")
+PERF_FIELDS = ("n", "outputSum", "durationMsSum", "reasonN", "reasonOutput", "reasonDurationMsSum",
+               "cacheN", "cacheInput", "cacheCached", "toolN", "toolLnSum", "toolFailed", "activeMs")
+EDGES = [ceil(100 * 2 ** (j / 4)) for j in range(1, 64)]
+EFFORTS = frozenset(("minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent", "none"))
+
+
+def selection(raw):
+    if not isinstance(raw, list):
+        return frozenset()
+    fields = SECTIONS.intersection(v for v in raw if isinstance(v, str))
+    return fields if "models" in fields else fields.intersection(("sources", "cost", "quotas"))
+
+
+def rounded(value, places=0):
+    factor = 10 ** places
+    n = floor(value * factor + .5)
+    return n / factor if places else n
+
+
+def micro(value):
+    return rounded(value * 1_000_000)
+
+
+def cost(row, session, table):
+    return api_estimate(row.model, row.inputs, row.cached or 0, row.output, row.writes,
+                        row.hour_writes, tier=row.tier, stamp=row.end, table=table,
+                        chatgpt_review=session.chatgpt_review)
+
+
+def counters(values, fields):
+    return {field: values[field] for field in fields}
+
+
+def modes(row, fields):
+    if "acceleration" in fields:
+        tier = row.tier.lower().replace("-", "").replace("_", "")
+        value = price_mode(row.model, row.tier)
+        if value == "standard" and tier not in ("standard", "default", "normal", "auto"):
+            yield "serviceTier", "unknown", "unknown"
+        else:
+            yield "serviceTier", value, "recorded" if row.recorded_tier else "selected"
+    if "effort" in fields:
+        effort = row.effort.lower()
+        if effort in EFFORTS:
+            yield "effort", effort, "recorded"
+        else:
+            yield "effort", "unknown", "unknown"
+
+
+def score(values):
+    live = [v for active, v, _ in values if active and v is not None]
+    resting = [v for active, v, _ in values if not active and v is not None]
+    result = max(live or resting, default=None)
+    return dict(score=min(10_000_000, rounded(result)) if result is not None else None,
+                form="live" if live else "resting" if resting else "none",
+                thinkingTokS=rounded(sum(v for _, _, v in values), 1))
+
+
+class Details:
+    def __init__(self, fields):
+        self.fields = fields
+        self.tools = {}
+        self.covered = {}
+        self.clear()
+
+    def clear(self):
+        self.delta = defaultdict(Counter)
+        self.usage = defaultdict(Counter)
+        self.mode = defaultdict(Counter)
+        self.stats = defaultdict(Counter)
+        self.bins = defaultdict(Counter)
+        self.peak_cost = 0.
+        self.responses = self.calls = 0
+
+    def tick(self, now, table):
+        self.table = table
+        self.now = now
+        self.live = defaultdict(Counter)
+        self.generating = Counter()
+        self.scores = defaultdict(list)
+        self.tools = {k: t for k, t in self.tools.items() if t >= now - 120}
+        self.covered = {k: t for k, t in self.covered.items() if t >= (now - 1020) * 1000}
+
+    def _interval(self, agent, key, end, duration):
+        stop = rounded(end * 1000)
+        start = stop - duration
+        previous = self.covered.get((agent, key), 0)
+        self.stats[key]["activeMs"] += max(0, stop - max(start, previous))
+        self.covered[agent, key] = max(previous, stop)
+
+    def add(self, session, row, delta):
+        source = SOURCES[session.source]
+        by_source = self.delta[source]
+        by_source.update(delta)
+        if "cost" in self.fields:
+            amount = cost(row, session, self.table)
+            by_source["unknown"] += int(amount is None)
+            by_source["usd"] += amount or 0.
+        if "models" not in self.fields:
+            return
+        key = self.table.public_id(row.model), source
+        measured = counters(delta, MODEL_FIELDS)
+        self.usage[key].update(measured)
+        if "cost" in self.fields:
+            self.usage[key]["usd"] += amount or 0.
+        for mode in modes(row, self.fields):
+            self.mode[key, mode].update(measured)
+        if "performance" not in self.fields or not row.duration or self.responses >= 100_000:
+            return
+        self.responses += 1
+        ms = delta["measuredMs"]
+        stats = self.stats[key]
+        stats.update(n=1, outputSum=row.output, durationMsSum=ms)
+        if row.first and row.start <= row.first <= row.end:
+            self.bins[key][bisect_right(EDGES, rounded((row.first - row.start) * 1000))] += 1
+        if min(row.reasoning, row.output) > 0:
+            stats.update(reasonN=1, reasonOutput=min(row.reasoning, row.output), reasonDurationMsSum=ms)
+        if row.inputs and row.cached is not None:
+            stats.update(cacheN=1, cacheInput=row.inputs, cacheCached=min(row.cached, row.inputs))
+        self._interval(session.identity, key, row.end, ms)
+
+    def _tools(self, session, source, rows, since):
+        occurrences = Counter()
+        for tool in session.tools.calls.values():
+            if tool.end is None or not max(since, self.now - 120) < tool.end <= self.now or not 0 <= tool.end-tool.start <= 900:
+                continue
+            times = tool.start, tool.end
+            occurrences[times] += 1
+            identity = session.identity, times, occurrences[times]
+            if identity in self.tools:
+                continue
+            self.tools[identity] = tool.end
+            if self.calls >= 100_000:
+                continue
+            self.calls += 1
+            previous = next((r for r in rows if r.end <= tool.start), None)
+            model = previous.model if previous else session.model
+            key = self.table.public_id(model), source
+            duration = rounded((tool.end - tool.start) * 1000)
+            self.stats[key].update(toolN=1, toolLnSum=log(max(50, duration)), toolFailed=int(tool.failed is True))
+            self._interval(session.identity, key, tool.end, duration)
+
+    def agent(self, session, phase, rate, total, guess, rows, since):
+        source = SOURCES[session.source]
+        live = self.live[source]
+        live.update(active=1, generating=int(phase == "generating"), tools=int(phase == "tools"),
+                    output=rate, total=total, guess=guess)
+        key = self.table.public_id(session.model), source
+        if phase == "generating":
+            self.generating[key] += 1
+        thinking = 0.
+        if "cost" in self.fields or "performance" in self.fields:
+            cutoff = max(since, self.now - 3)
+            for row in rows:
+                if row.end <= cutoff:
+                    break
+                overlap = max(0., min(self.now, row.end) - max(cutoff, row.end - row.duration))
+                weight = overlap / (3 * row.duration)
+                thinking += min(row.reasoning, row.output) * weight
+                if "cost" in self.fields:
+                    amount = cost(row, session, self.table)
+                    if amount is not None:
+                        live.update(usd=amount * weight, known=row.output * weight)
+        if "performance" in self.fields:
+            self._tools(session, source, rows, since)
+            self.scores[key].append((phase != "idle" or rate > 0,
+                                     performance(rows, session.tools, self.now).get("score"), thinking))
+
+    def finish_tick(self):
+        self.peak_cost = max(self.peak_cost, sum(row["usd"] for row in self.live.values()))
+
+    @staticmethod
+    def _cost(live, delta):
+        return dict(liveMicroUsdPerSecond=micro(live["usd"]), deltaMicroUsd=micro(delta["usd"]),
+                    knownShare=rounded(min(1., live["known"] / live["output"]), 3) if live["output"] else 1.,
+                    unpricedRequests=delta["unknown"])
+
+    def _sources(self):
+        for source in SOURCES.values():
+            live, delta = self.live[source], self.delta[source]
+            if not (live["generating"] or live["tools"] or live["total"] or delta["requests"]):
+                continue
+            row = dict(source=source, agents=counters(live, ("generating", "tools", "active")),
+                       live=dict(outputTokS=rounded(live["output"], 1), totalTokS=rounded(live["total"], 1),
+                                 estimatedShare=rounded(min(1., live["guess"]/live["output"]), 3) if live["output"] else 0.),
+                       delta=counters(delta, FIELDS))
+            if "cost" in self.fields:
+                row["cost"] = self._cost(live, delta)
+            yield row
+
+    def _models(self):
+        keys = set(self.usage) | set(self.generating) | set(self.stats)
+        keys.update(key for key, scores in self.scores.items() if any(v[0] for v in scores))
+        totals = Counter()
+        for key in keys:
+            totals[key[0]] += self.usage[key]["output"]
+        names = sorted(totals, key=lambda name: (-totals[name], name))
+        mapping = {name: ("other" if len(names) > 16 and i >= 15 else name) for i, name in enumerate(names)}
+        groups = defaultdict(list)
+        for key in sorted(keys):
+            groups[mapping[key[0]]].append(key)
+        combined_modes = defaultdict(Counter)
+        for ((name, source), mode), values in self.mode.items():
+            combined_modes[mapping[name], source, mode].update(values)
+        for name in dict.fromkeys(mapping.values()):
+            members = groups[name]
+            sources = [s for s in SOURCES.values() if any(k[1] == s for k in members)]
+            usage = sum((self.usage[k] for k in members), Counter())
+            row = dict(id=name, sources=sources, generating=sum(self.generating[k] for k in members),
+                       **counters(usage, MODEL_FIELDS))
+            if "cost" in self.fields:
+                row["deltaMicroUsd"] = micro(usage["usd"])
+            if "harness" in self.fields:
+                row["harnessRequests"] = [dict(source=s, requests=n) for s in sources
+                    if (n := sum(self.usage[k]["requests"] for k in members if k[1] == s))]
+            if "effort" in self.fields or "acceleration" in self.fields:
+                row["modeUsage"] = [dict(source=s, kind=kind, mode=mode, evidence=evidence, **counters(v, MODEL_FIELDS))
+                    for (model, s, (kind, mode, evidence)), v in sorted(combined_modes.items()) if model == name]
+            if "performance" in self.fields:
+                row["perfScore"] = score([item for k, values in self.scores.items()
+                                          if mapping.get(k[0]) == name for item in values])
+                row["perfStats"] = []
+                for s in sources:
+                    subset = [k for k in members if k[1] == s]
+                    stats = sum((self.stats[k] for k in subset), Counter())
+                    if stats["n"] + stats["toolN"]:
+                        bins = sum((self.bins[k] for k in subset), Counter())
+                        values = counters(stats, PERF_FIELDS)
+                        values["toolLnSum"] = rounded(values["toolLnSum"], 6)
+                        row["perfStats"].append(dict(source=s, latencyBins=sorted(bins.items()), **values))
+            yield row
+
+    def report(self):
+        result = {}
+        if "sources" in self.fields:
+            result["sources"] = list(self._sources())
+        if "models" in self.fields:
+            result["models"] = list(self._models())
+        if "cost" in self.fields:
+            result["cost"] = dict(self._cost(sum(self.live.values(), Counter()), sum(self.delta.values(), Counter())),
+                                  peakMicroUsdPerSecond=micro(self.peak_cost), priceVersion=self.table.version)
+        if "performance" in self.fields:
+            result["perfScore"] = score([v for group in self.scores.values() for v in group])
+        return result

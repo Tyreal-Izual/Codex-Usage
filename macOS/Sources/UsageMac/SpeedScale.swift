@@ -1,12 +1,44 @@
 import Foundation
+import Observation
 
-/// The largest simultaneous live rate observed for each source mix. A combined
-/// record is never the sum of peaks that happened at different times.
-struct SpeedPeaks: Equatable {
+/// The automatic full scale is independent of the measured daily high.
+/// Each source mix has its own deadline, based on elapsed time rather than polls.
+@Observable
+final class SpeedPeaks {
+    private static let hour: TimeInterval = 3600
+    private static let firstDrop = 3 * hour // Two protected hours, then one full hour.
+    private static let step = 5.0
+    private static let key = "liveSpeedPeaks.v2"
+
+    private struct Snapshot: Codable {
+        let values: [String: Double]
+        let deadlines: [String: Date]
+        let pausedAt: Date?
+    }
+
     private(set) var values: [String: Double]
+    @ObservationIgnored private var deadlines: [String: Date] = [:]
+    @ObservationIgnored private var pausedAt: Date?
+    @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private var lastWrite = Date.distantPast
+    @ObservationIgnored private var dirty = false
 
-    init(_ saved: [String: Double] = [:]) {
-        values = saved.filter { OrbSource.choices.contains($0.key) && Self.valid($0.value) }
+    init(_ saved: [String: Double] = [:], defaults: UserDefaults? = nil, automatic: Bool = true, at now: Date = .now) {
+        self.defaults = defaults
+        let state = defaults?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) }
+        let legacy = defaults?.dictionary(forKey: "liveSpeedPeaks.v1") as? [String: Double]
+        values = (state?.values ?? legacy ?? saved).filter { OrbSource.choices.contains($0.key) && Self.valid($0.value) }
+        let reference = min(state?.pausedAt ?? now, now)
+        for source in values.keys {
+            // A legacy peak has no timestamp. Give it the complete grace period.
+            let latest = reference.addingTimeInterval(Self.firstDrop)
+            deadlines[source] = min(state?.deadlines[source] ?? latest, latest)
+        }
+        pausedAt = state?.pausedAt.map { min($0, now) }
+        dirty = !values.isEmpty && (state?.deadlines != deadlines || state?.pausedAt != pausedAt)
+        setAutomatic(automatic, at: now)
+        advance(to: now)
+        flush(at: now)
     }
 
     private static func valid(_ rate: Double) -> Bool {
@@ -15,18 +47,78 @@ struct SpeedPeaks: Equatable {
 
     subscript(_ source: String) -> Double { values[source] ?? 0 }
 
-    mutating func observe(_ rates: [String: Double]) {
+    func setAutomatic(_ enabled: Bool, at now: Date = .now) {
+        if enabled, let pause = pausedAt {
+            let elapsed = max(0, now.timeIntervalSince(pause))
+            deadlines = deadlines.mapValues { $0.addingTimeInterval(elapsed) }
+            pausedAt = nil
+        } else if !enabled && pausedAt == nil {
+            advance(to: now)
+            pausedAt = now
+        } else { return }
+        dirty = !values.isEmpty
+        flush(at: now)
+    }
+
+    /// Catch up after sleep or relaunch in one step. A decay is never a new hit.
+    private func decay(_ source: String, at now: Date) -> Double {
+        let current = self[source]
+        guard let due = deadlines[source], current > SpeedScale.minimum else { return current }
+        let elapsed = now.timeIntervalSince(due)
+        if elapsed < -Self.firstDrop {
+            // A backwards clock adjustment must not suspend decay indefinitely.
+            deadlines[source] = now.addingTimeInterval(Self.firstDrop)
+            dirty = true
+        }
+        guard elapsed >= 0 else { return current }
+        let steps = 1 + floor(elapsed / Self.hour)
+        deadlines[source] = due.addingTimeInterval(steps * Self.hour)
+        return max(SpeedScale.minimum, current - Self.step * steps)
+    }
+
+    func advance(to now: Date = .now) {
+        observe([:], at: now)
+    }
+
+    func observe(_ rates: [String: Double], at now: Date = .now) {
+        guard pausedAt == nil else { return }
+        var changed = false
         for choice in OrbSource.choices {
             let rate = OrbSource.ids(choice).reduce(0.0) { total, id in
                 guard let value = rates[id], value.isFinite, value > 0 else { return total }
                 return total + value
             }
-            if Self.valid(rate), rate > self[choice] { values[choice] = rate }
+            var limit = decay(choice, at: now)
+            if Self.valid(rate), rate >= limit {
+                limit = rate
+                deadlines[choice] = now.addingTimeInterval(Self.firstDrop)
+                dirty = true
+            }
+            if limit != self[choice] {
+                values[choice] = limit
+                changed = true
+                dirty = true
+            }
         }
+        // Repeated equal readings extend the deadline in memory without
+        // rewriting preferences or invalidating the dials on every tick.
+        if changed || now.timeIntervalSince(lastWrite) >= 60 || now < lastWrite { flush(at: now) }
     }
 
-    mutating func reset(_ choice: String) {
-        values.removeValue(forKey: choice)
+    func reset(_ choice: String) {
+        guard values.removeValue(forKey: choice) != nil else { return }
+        deadlines.removeValue(forKey: choice)
+        dirty = true
+        flush()
+    }
+
+    func flush(at now: Date = .now) {
+        guard dirty, let defaults else { return }
+        let state = Snapshot(values: values, deadlines: deadlines, pausedAt: pausedAt)
+        guard let data = try? JSONEncoder().encode(state) else { return }
+        defaults.set(data, forKey: Self.key)
+        lastWrite = now
+        dirty = false
     }
 }
 

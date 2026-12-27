@@ -5,6 +5,12 @@ import SwiftUI
 @MainActor @Observable
 final class ReportSimulation {
     @ObservationIgnored private var session: MockSession?
+    @ObservationIgnored private var quotaBook = QuotaBook()
+    @ObservationIgnored private var quotaTask: Task<Void, Never>?
+    @ObservationIgnored private var nextQuotaRead = ContinuousClock.now
+    private(set) var fields: Set<PreviewField> = []
+    private(set) var omitted: [String] = []
+    private(set) var quotaCount = 0
     @ObservationIgnored private var lastDemoTick: TimeInterval = 0
     private(set) var runID: String?
     private(set) var nickname = ""
@@ -16,8 +22,37 @@ final class ReportSimulation {
     private(set) var failed = false
     var enabled: Bool { runID != nil }
 
+    func select(_ field: PreviewField, enabled value: Bool) {
+        guard !enabled else { return }
+        if value {
+            fields.insert(field)
+            if field.needsModels { fields.insert(.models) }
+        } else {
+            fields.remove(field)
+            if field == .models { fields = fields.filter { !$0.needsModels } }
+        }
+    }
+
+    func refreshQuotasIfNeeded(_ monitor: LocalMonitor) {
+        guard enabled, fields.contains(.quotas), !monitor.model.demo, quotaTask == nil,
+              ContinuousClock.now >= nextQuotaRead else { return }
+        nextQuotaRead = ContinuousClock.now.advanced(by: .seconds(15))
+        let book = quotaBook
+        quotaTask = Task { [weak self, weak monitor] in
+            guard let monitor else { return }
+            await book.refresh(monitor, preview: true)
+            if !Task.isCancelled { self?.quotaTask = nil }
+        }
+    }
+
     func setEnabled(_ value: Bool) {
         guard enabled != value else { return }
+        quotaTask?.cancel()
+        quotaTask = nil
+        nextQuotaRead = .now
+        quotaBook = QuotaBook()
+        omitted = []
+        quotaCount = 0
         session = nil
         runID = nil
         latest = nil
@@ -43,11 +78,25 @@ final class ReportSimulation {
         connected = 0
     }
 
-    func consume(_ value: JSONValue) {
+    func consume(_ value: JSONValue, monitor: LocalMonitor? = nil) {
         guard let session else { return }
         do {
             let sample = try JSONDecoder().decode(PreviewSample.self, from: JSONEncoder().encode(value))
-            try session.accept(sample)
+            if sample.frame != nil {
+                let now = Date.now
+                var quotas = [JSONValue]()
+                if let monitor, fields.contains(.quotas), !quotaBook.failed {
+                    quotas = monitor.quotaWindows.compactMap {
+                        PreviewDetails.quota($0, entry: quotaBook.entry($0, now: now), tags: session.quotaTags, now: now)
+                    }
+                }
+                let catalog = fields.isEmpty ? [] : monitor?.prices.catalog["models"].items.map { $0["id"].text } ?? []
+                let details = try PreviewDetails(value["previewDetails"], fields: fields,
+                                                 catalog: Set(catalog), quotas: quotas)
+                try session.accept(sample, now: now, details: details)
+                omitted = session.omitted
+                quotaCount = quotas.count
+            }
             connected = sample.connected
             speed = sample.live.outputTokS
             failed = false
@@ -67,9 +116,10 @@ final class ReportSimulation {
         if now - lastDemoTick >= 5 {
             lastDemoTick = now
             do {
-                try session?.accept(.example)
+                try session?.example(fields: fields)
                 latest = session?.receiver.report
                 count = session?.count ?? 0
+                quotaCount = fields.contains(.quotas) ? 2 : 0
             } catch { failed = true }
         }
         speed = PreviewSample.example.live.outputTokS
@@ -97,6 +147,7 @@ struct APISettings: View {
         Form {
             identity
             sharing
+            previewOptions
             localTest
             privacy
         }
@@ -107,7 +158,7 @@ struct APISettings: View {
         }
         .sheet(item: $review) { ReportReviewSheet(review: $0, language: l) }
         .onChange(of: simulation.enabled) { if !simulation.enabled { review = nil } }
-        .onChange(of: uploader.enabled) { if !uploader.enabled { review = nil } }
+        .onChange(of: uploader.runID) { if review?.uploaded == true { review = nil } }
         .alert(l.text("Share with Codex Radar?", "开启本次公开上报？"), isPresented: $confirm) {
             Button(l.text("Cancel", "取消"), role: .cancel) {}
             Button(l.text("Start sharing", "确认上报")) {
@@ -117,8 +168,8 @@ struct APISettings: View {
             }
         } message: {
             let user = name ?? ""
-            Text(l.text("Public nickname “\(user)” and combined speed from this Mac and all configured SSH hosts will appear on the leaderboard. speed-api.codexradar.com receives your device ID, public key, platform, activity and token counts. A changed name updates this device’s public nickname. Off again on relaunch.",
-                        "将以「\(user)」公开显示此 Mac 和所有已配置 SSH 主机的合计速度。speed-api.codexradar.com 会收到设备 ID、公钥、平台、活动与 token 计数。修改后的昵称会同步到该设备的公开记录。下次启动仍默认关闭。"))
+            Text(l.text("Public nickname “\(user)” and combined speed from this Mac and all configured SSH hosts will appear on the leaderboard. speed-api.codexradar.com receives your device ID, public key, platform, activity and token counts. A changed nickname syncs to this device. Sharing reconnects automatically without resending past usage. Turn it off to cancel retries. Off again on relaunch.",
+                        "将以「\(user)」公开显示此 Mac 和所有已配置 SSH 主机的合计速度。speed-api.codexradar.com 会收到设备 ID、公钥、平台、活动与 token 计数。昵称变更会同步。断线后会自动重连，不补传历史。关闭开关即停止重试，下次启动仍默认关闭。"))
         }
     }
 
@@ -182,27 +233,11 @@ struct APISettings: View {
                 Spacer()
                 Text("speed-api.codexradar.com").foregroundStyle(.secondary).textSelection(.enabled)
             }
-            HStack {
-                Text(l.text("Status", "状态"))
-                Spacer()
-                if let error = uploader.failure {
-                    Text(error.message(l)).font(.callout).foregroundStyle(.orange)
-                } else if !isPublic {
-                    Text(l.text("Off · always off on launch", "已关闭 · 每次启动默认关闭")).foregroundStyle(.secondary)
-                } else if uploader.runID == nil {
-                    ProgressView().controlSize(.small)
-                    Text(l.text("Verifying service and device…", "正在验证服务和设备…"))
-                } else if let accepted = uploader.lastAccepted {
-                    Text(l.text("Accepted \(uploader.count) · ", "已接收 \(uploader.count) 份 · ") + accepted.formatted(.dateTime.hour().minute().second().locale(l.locale)))
-                        .foregroundStyle(.green)
-                } else {
-                    Text(l.text("Registered · waiting for activity", "已注册 · 等待活动数据")).foregroundStyle(.secondary)
-                }
-            }
+            sharingStatus
             if uploader.runID != nil {
                 if uploader.discarded > 0 {
-                    Text(l.text("\(uploader.discarded) unsent windows expired or were replaced.",
-                                "有 \(uploader.discarded) 批未发送数据已过期或被更新的批次替换。"))
+                    Text(l.text("\(uploader.discarded) unsent windows discarded.",
+                                "已丢弃 \(uploader.discarded) 批未发送数据。"))
                         .font(.caption).foregroundStyle(.orange)
                 }
                 HStack {
@@ -222,10 +257,86 @@ struct APISettings: View {
         }
     }
 
+    private var sharingStatus: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text(l.text("Status", "状态"))
+            Spacer(minLength: 0)
+            if let error = uploader.failure {
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(uploader.stage == .collector || uploader.stage == .key
+                         ? error.message(l) : uploader.stage.title(l) + " · " + error.message(l))
+                        .foregroundStyle(.orange)
+                    if let date = uploader.retryAt {
+                        TimelineView(.periodic(from: .now, by: 1)) { tick in
+                            let seconds = max(0, Int(ceil(date.timeIntervalSince(tick.date))))
+                            Text(l.text("Reconnecting in \(seconds)s · No backfill",
+                                        "\(seconds) 秒后自动重连 · 不补传历史"))
+                                .monospacedDigit()
+                        }
+                        .accessibilityIdentifier("api.retry")
+                    } else {
+                        Text(l.text("Sharing stopped. Resolve the issue before turning it on again.",
+                                    "已停止上报，请处理上述问题后重新开启。"))
+                    }
+                }
+                .font(.callout).foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+            } else if !isPublic {
+                Text(l.text("Off · always off on launch", "已关闭 · 每次启动默认关闭")).foregroundStyle(.secondary)
+            } else if uploader.runID == nil {
+                ProgressView().controlSize(.small)
+                Text((uploader.retryAttempt > 0 ? l.text("Reconnecting", "正在重连") : l.text("Connecting", "正在连接"))
+                     + " · " + uploader.stage.title(l))
+            } else if let accepted = uploader.lastAccepted {
+                Text(l.text("Accepted \(uploader.count) · ", "已接收 \(uploader.count) 份 · ") +
+                     accepted.formatted(.dateTime.hour().minute().second().locale(l.locale))).foregroundStyle(.green)
+            } else {
+                Text(uploader.retryAttempt > 0 ? l.text("Reconnected · waiting for new activity", "已重连 · 等待新活动")
+                                               : l.text("Registered · waiting for activity", "已注册 · 等待活动数据"))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func reading(_ speed: Double?, connected: Int) -> some View {
         HStack {
             Text(l.text("\(connected)/\(devices) online", "\(connected)/\(devices) 台在线")).foregroundStyle(.secondary)
             Text(speed.map { MeterPalette.speed($0) + " tok/s" } ?? "—").font(.headline).monospacedDigit().foregroundStyle(.tint)
+        }
+    }
+
+    private var previewOptions: some View {
+        Section(l.text("Local preview fields", "本地预览字段")) {
+            HStack {
+                Label(l.text("Preview only · no upload", "仅本机模拟，不上传"), systemImage: "lock.shield")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                let all = simulation.fields.count == PreviewField.allCases.count
+                Button(all ? l.text("Clear", "清空") : l.text("Select all", "全选")) {
+                    for field in PreviewField.allCases { simulation.select(field, enabled: !all) }
+                }
+                .disabled(simulation.enabled || isPublic)
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
+                      alignment: .leading, spacing: 10) {
+                ForEach(PreviewField.allCases) { field in
+                    Toggle(field.title(l), isOn: Binding(
+                        get: { simulation.fields.contains(field) },
+                        set: { simulation.select(field, enabled: $0) }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .accessibilityIdentifier("api.preview." + field.rawValue)
+                }
+            }
+            .padding(.vertical, 4)
+            .disabled(simulation.enabled || isPublic)
+            Text(l.text("Model breakdowns include client labels and enable model IDs. Unrecognized IDs become “unknown”. Quotas include plan, reset countdown and local window costs even if cost sharing is off. Account tags are temporary. No window token totals.",
+                        "模型明细含客户端类别，未识别型号记为 unknown。额度使用临时代号，含套餐、重置倒计时和本机周期费用，即使未选费用也会列出。不会附带周期 Token 总量。"))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if simulation.enabled || isPublic {
+                Text(l.text("Stop the current session to change preview fields.", "停止当前模拟或上报后可调整预览字段。"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -246,7 +357,7 @@ struct APISettings: View {
                 Button(l.text("Test with sample data", "用样例自测")) {
                     do {
                         let mock = try MockSession()
-                        try mock.accept(.example)
+                        try mock.example(fields: simulation.fields)
                         review = ReportReview(registration: mock.receiver.registration, report: mock.receiver.report, sample: true)
                         testFailed = false
                     } catch { testFailed = true }
@@ -260,11 +371,20 @@ struct APISettings: View {
                 Label(l.text("Validation failed. The packet was rejected.", "校验失败，报文已拒收。"), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
+            if !simulation.omitted.isEmpty {
+                Text(l.text("Over 16 KiB. Omitted ", "超过 16 KiB，已省略 ") + simulation.omitted.joined(separator: ", "))
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if simulation.enabled && simulation.fields.contains(.quotas) && simulation.quotaCount == 0 {
+                Text(l.text("Waiting for a recent subscription snapshot and a report window.",
+                            "等待有效的近期额度快照和下一份模拟报文。"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
     private var privacy: some View {
-        Section(l.text("Required fields only", "仅限必填字段")) {
+        Section(l.text("Public sharing · required fields only", "公开上报 · 仅限必填字段")) {
             Text(l.text("Sharing combines all configured devices, even those hidden from the meter. Only new usage, rates, counts, timing, dial level, public identity and client versions are sent. The signing key stays in Keychain.",
                         "汇总本机及全部已配置的 SSH 主机，包括仪表中未选中的设备。仅上报新增用量、速度、计数、计时、档位、公开身份和版本信息。签名私钥保存在钥匙串。"))
             Text(l.text("No conversations, paths, hostnames, model names, costs, quotas, traffic or credentials. The service can see your public IP and activity times. Switching off stops new requests and does not erase prior data.",

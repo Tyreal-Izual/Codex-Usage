@@ -24,10 +24,7 @@ private struct NeonSurface: View {
         let dim = !embedded && options.fadeIdle && !sample.active && (!hovered || options.ignoreClicks)
         let motion = !reduceMotion && monitor.options.effects != .off
         let scope = NeonScope(source: options.source, providers: monitor.sources,
-                              online: monitor.model.liveDevices.filter { device in
-                                  guard let host = device.remoteHost else { return true }
-                                  return monitor.data["devices"][host]["state"].text == "online"
-                              })
+                              online: LiveDeviceStatus.contributors(devices: monitor.model.liveDevices, data: monitor.data))
         NeonBoard(value:sample, options:options, language:l, scale:scale,
                   effects:monitor.options.effects, light:monitor.neonLight, showCost:monitor.options.showCost,
                   monitor: monitor, embedded: embedded, history: history, scope: scope, allowExpansion:allowExpansion)

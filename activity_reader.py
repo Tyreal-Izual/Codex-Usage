@@ -58,6 +58,8 @@ class Response:
     reasoning: int = 0
     writes: int = 0
     hour_writes: int = 0
+    effort: str = ""
+    recorded_tier: bool = False
 
     @property
     def duration(self):
@@ -289,6 +291,7 @@ class Session:
             if self.pending is not None:
                 self.pending.add(key)
             self.responses[key] = Response(start, stamp, inputs, output, self.model, request_tier or self.tier,
+                                           effort=self.effort, recorded_tier=bool(request_tier),
                                            first=first, reasoning=count(usage.get("reasoning_output_tokens")),
                                            cached=count(usage["cached_input_tokens"]) if "cached_input_tokens" in usage else None,
                                            writes=count(usage.get("cache_write_input_tokens")))
@@ -384,6 +387,8 @@ class Session:
                     self.epoch = object()
                 self.responses[key] = Response(
                     start, end, inputs, output, self.model, tier,
+                    effort=old.effort if old and "perTurnEffort" not in row and "effort" not in row else self.effort,
+                    recorded_tier=bool(tier),
                     final=stop is not None or bool(old and old.final), first=min(old.first, stamp) if old else stamp,
                     cached=cached if has_cache else None, reasoning=reasoning, writes=writes, hour_writes=hour)
                 self.changed = True

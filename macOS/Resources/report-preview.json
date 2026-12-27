@@ -1,0 +1,312 @@
+{
+  "sources": [
+    {
+      "source": "codex",
+      "agents": {
+        "generating": 2,
+        "tools": 0,
+        "active": 2
+      },
+      "live": {
+        "outputTokS": 90.0,
+        "totalTokS": 290.0,
+        "estimatedShare": 0.0
+      },
+      "delta": {
+        "requests": 2,
+        "output": 270,
+        "input": 600,
+        "cachedInput": 160,
+        "cacheWriteInput": 0,
+        "reasoning": 24,
+        "measuredOutput": 270,
+        "measuredMs": 6000
+      },
+      "cost": {
+        "liveMicroUsdPerSecond": 5155,
+        "deltaMicroUsd": 15464,
+        "knownShare": 1.0,
+        "unpricedRequests": 0
+      }
+    },
+    {
+      "source": "claudeCode",
+      "agents": {
+        "generating": 1,
+        "tools": 0,
+        "active": 1
+      },
+      "live": {
+        "outputTokS": 32.0,
+        "totalTokS": 132.0,
+        "estimatedShare": 0.0
+      },
+      "delta": {
+        "requests": 1,
+        "output": 96,
+        "input": 300,
+        "cachedInput": 80,
+        "cacheWriteInput": 20,
+        "reasoning": 12,
+        "measuredOutput": 96,
+        "measuredMs": 3000
+      },
+      "cost": {
+        "liveMicroUsdPerSecond": 1188,
+        "deltaMicroUsd": 3565,
+        "knownShare": 1.0,
+        "unpricedRequests": 0
+      }
+    }
+  ],
+  "models": [
+    {
+      "id": "gpt-6.1-sol",
+      "sources": [
+        "codex"
+      ],
+      "generating": 2,
+      "requests": 2,
+      "output": 270,
+      "measuredOutput": 270,
+      "measuredMs": 6000,
+      "deltaMicroUsd": 15464,
+      "harnessRequests": [
+        {
+          "source": "codex",
+          "requests": 2
+        }
+      ],
+      "modeUsage": [
+        {
+          "source": "codex",
+          "kind": "effort",
+          "mode": "high",
+          "evidence": "recorded",
+          "requests": 1,
+          "output": 162,
+          "measuredOutput": 162,
+          "measuredMs": 3000
+        },
+        {
+          "source": "codex",
+          "kind": "effort",
+          "mode": "xhigh",
+          "evidence": "recorded",
+          "requests": 1,
+          "output": 108,
+          "measuredOutput": 108,
+          "measuredMs": 3000
+        },
+        {
+          "source": "codex",
+          "kind": "serviceTier",
+          "mode": "fast",
+          "evidence": "recorded",
+          "requests": 1,
+          "output": 108,
+          "measuredOutput": 108,
+          "measuredMs": 3000
+        },
+        {
+          "source": "codex",
+          "kind": "serviceTier",
+          "mode": "ultrafast",
+          "evidence": "recorded",
+          "requests": 1,
+          "output": 162,
+          "measuredOutput": 162,
+          "measuredMs": 3000
+        }
+      ],
+      "perfScore": {
+        "score": 972,
+        "form": "live",
+        "thinkingTokS": 8.0
+      },
+      "perfStats": [
+        {
+          "source": "codex",
+          "latencyBins": [
+            [
+              13,
+              2
+            ]
+          ],
+          "n": 2,
+          "outputSum": 270,
+          "durationMsSum": 6000,
+          "reasonN": 2,
+          "reasonOutput": 24,
+          "reasonDurationMsSum": 6000,
+          "cacheN": 2,
+          "cacheInput": 600,
+          "cacheCached": 160,
+          "toolN": 2,
+          "toolLnSum": 10.596635,
+          "toolFailed": 0,
+          "activeMs": 6000
+        }
+      ]
+    },
+    {
+      "id": "claude-opus-5",
+      "sources": [
+        "claudeCode"
+      ],
+      "generating": 1,
+      "requests": 1,
+      "output": 96,
+      "measuredOutput": 96,
+      "measuredMs": 3000,
+      "deltaMicroUsd": 3565,
+      "harnessRequests": [
+        {
+          "source": "claudeCode",
+          "requests": 1
+        }
+      ],
+      "modeUsage": [
+        {
+          "source": "claudeCode",
+          "kind": "effort",
+          "mode": "medium",
+          "evidence": "recorded",
+          "requests": 1,
+          "output": 96,
+          "measuredOutput": 96,
+          "measuredMs": 3000
+        },
+        {
+          "source": "claudeCode",
+          "kind": "serviceTier",
+          "mode": "standard",
+          "evidence": "recorded",
+          "requests": 1,
+          "output": 96,
+          "measuredOutput": 96,
+          "measuredMs": 3000
+        }
+      ],
+      "perfScore": {
+        "score": 576,
+        "form": "live",
+        "thinkingTokS": 4.0
+      },
+      "perfStats": [
+        {
+          "source": "claudeCode",
+          "latencyBins": [
+            [
+              13,
+              1
+            ]
+          ],
+          "n": 1,
+          "outputSum": 96,
+          "durationMsSum": 3000,
+          "reasonN": 1,
+          "reasonOutput": 12,
+          "reasonDurationMsSum": 3000,
+          "cacheN": 1,
+          "cacheInput": 300,
+          "cacheCached": 80,
+          "toolN": 1,
+          "toolLnSum": 5.298317,
+          "toolFailed": 0,
+          "activeMs": 3000
+        }
+      ]
+    }
+  ],
+  "cost": {
+    "liveMicroUsdPerSecond": 6343,
+    "deltaMicroUsd": 19029,
+    "knownShare": 1.0,
+    "unpricedRequests": 0,
+    "peakMicroUsdPerSecond": 6343,
+    "priceVersion": 20
+  },
+  "perfScore": {
+    "score": 972,
+    "form": "live",
+    "thinkingTokS": 12.0
+  },
+  "quotas": [
+    {
+      "source": "codex",
+      "sources": [
+        "codex"
+      ],
+      "plan": "pro",
+      "tier": null,
+      "window": {
+        "name": null,
+        "kind": "sevenDay",
+        "minutes": 10080
+      },
+      "usedPercent": 12,
+      "percentAgeMs": 30000,
+      "resetsInMs": 432000000,
+      "livePercent": 12,
+      "liveEstimated": false,
+      "usedMicroUsd": 48000000,
+      "observedUsedMicroUsd": 48000000,
+      "unpricedRequests": 0,
+      "priceVersion": 20,
+      "estimate": {
+        "confidence": "low",
+        "capMicroUsd": 400000000,
+        "lowMicroUsd": 360000000,
+        "highMicroUsd": 440000000,
+        "coverage": null,
+        "accountUsedMicroUsd": null,
+        "windows": 1
+      },
+      "mix": [
+        {
+          "model": "gpt-6.1-sol",
+          "share": 1
+        }
+      ]
+    },
+    {
+      "source": "claudeCode",
+      "sources": [
+        "claudeCode",
+        "claudeDesktop"
+      ],
+      "plan": "max",
+      "tier": null,
+      "window": {
+        "name": null,
+        "kind": "fiveHour",
+        "minutes": 300
+      },
+      "usedPercent": 20,
+      "percentAgeMs": 30000,
+      "resetsInMs": 5400000,
+      "livePercent": 20,
+      "liveEstimated": false,
+      "usedMicroUsd": 2200000,
+      "observedUsedMicroUsd": 2200000,
+      "unpricedRequests": 0,
+      "priceVersion": 20,
+      "estimate": {
+        "confidence": "low",
+        "capMicroUsd": 11000000,
+        "lowMicroUsd": 9900000,
+        "highMicroUsd": 12100000,
+        "coverage": null,
+        "accountUsedMicroUsd": null,
+        "windows": 1
+      },
+      "mix": [
+        {
+          "model": "claude-opus-5",
+          "share": 1
+        }
+      ]
+    }
+  ]
+}

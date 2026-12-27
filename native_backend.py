@@ -19,6 +19,7 @@ from local_activity import LocalActivity, ProcessTraffic
 from local_prices import PriceStore
 from quota_usage import QuotaUsage
 from report_preview import PreviewWindow
+from report_details import selection as preview_selection
 from ssh_live import LiveHosts
 from ssh_hardware import HardwareHosts
 from usage_common import cache_directory, tls_diagnostics
@@ -91,8 +92,9 @@ class NativeBackend:
                 traffic_only = request.get("trafficOnly") is True
                 run_id = request.get("mock_run")
                 if not traffic_only and isinstance(run_id, str) and 0 < len(run_id) <= 64:
-                    if self.preview is None or self.preview.run != run_id:
-                        self.preview = PreviewWindow(run_id)
+                    fields = preview_selection(request.get("previewSections"))
+                    if self.preview is None or self.preview.run != run_id or self.preview.fields != fields:
+                        self.preview = PreviewWindow(run_id, fields)
                 else:
                     self.preview = None
                 preview = self.preview
@@ -137,7 +139,8 @@ class NativeBackend:
                                        hosts=selected_hosts, local=local, configured=hosts,
                                        offline=self.live.offline_hosts() if selected_hosts else ())
         if action == "report" and request.get("report") == "mac-quota":
-            return self.quotas.report(request.get("windows", []), enabled, self.prices.table)
+            return self.quotas.report(request.get("windows", []), enabled, self.prices.table,
+                                      preview=request.get("quotaPreview") is True)
         if action == "report" and request.get("report") == "mac-live":
             # Viewing network counters alone must not start reading session logs.
             snapshot = {} if request.get("trafficOnly") is True else self.activity.snapshot(
@@ -149,6 +152,7 @@ class NativeBackend:
                 orb_metrics=request.get("orbMetrics"))
             if preview is not None:
                 snapshot["mock"] = preview.sample(self.activity, remote, snapshot["timestamp"],
+                    prices=self.prices.table,
                     interval=self.integer(request, "reportInterval", 5, 5, 300),
                     heartbeat=self.integer(request, "reportHeartbeat", 50, 30, 900))
             sampling = selected and request.get("traffic") is True

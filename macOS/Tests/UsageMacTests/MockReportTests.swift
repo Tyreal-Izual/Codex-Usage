@@ -111,7 +111,11 @@ final class MockReportTests: XCTestCase {
         XCTAssertEqual(sample.live.outputTokS,122)
         XCTAssertEqual(sample.frame?.delta.output,366)
         let session = try MockSession(port: port)
-        try session.accept(sample)
+        if env["USAGE_MOCK_DETAILS"] == "1" {
+            try session.example(fields: Set(PreviewField.allCases))
+        } else {
+            try session.accept(sample)
+        }
         let requests = [try XCTUnwrap(session.receiver.registration), try XCTUnwrap(session.receiver.report)]
         for packet in requests {
             let filename = packet.route == .devices ? "registration.http" : "report.http"

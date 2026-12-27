@@ -88,6 +88,7 @@ struct NeonReading: Equatable {
     var tick: Double = 0
     var available = true
     var estimated = false
+    var held = false
     var active: Bool { generating > 0 || tools > 0 || speed >= 0.5 }
     var score: Double? {
         top?.score
@@ -125,7 +126,8 @@ struct NeonReading: Equatable {
                     cost: costs.amount, partial: costs.unknown > 0, thinking: b["thinking"].number ?? 0,
                     spend: b["spend"].number, generating: agents.filter { $0.phase == "generating" }.count,
                     tools: agents.filter { $0.phase == "tools" }.count, rows: groups(agents), tick: data["timestamp"].number ?? 0,
-                    estimated: ids.contains { data["sources"][$0]["estimated"].flag == true })
+                    estimated: ids.contains { data["sources"][$0]["estimated"].flag == true },
+                    held: b["held"].flag == true)
     }
 
     static func groups(_ items: [NeonAgent]) -> [NeonAgent] {

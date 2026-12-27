@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.5
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.6
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.5) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.6) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.5 · 构建 43](CHANGELOG.md#v035)** 在[总览](docs/screenshots.md#v035)集中显示额度、近 30 天用量和可选的 SSH 硬件监控。全屏时可点击「悬浮坐舱」或「嵌回总览」切换实时排行的位置。使用 v0.3.3 或 v0.3.4 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
+> **[v0.3.6 · 构建 49](CHANGELOG.md#v036)** 为坐舱加入 SSH 延迟缓冲，支持自动调低量程、预览本地上报字段和断线重连。使用 v0.3.3 至 v0.3.5 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
 
 ## 手动安装
 
@@ -138,9 +138,11 @@ open -b com.tyreal.codex-usage.mac --args --demo
 | 唤醒 | 所选来源开始生成或出现已启用的进程流量时恢复显示。流量停止后，上传和下载两行自动消失。 |
 | 特效 | 默认「灵动」。数字快速变化时出现电弧，「全开」增加分叉。「柔和」保留数字滚动，关闭特效或开启系统「减弱动态效果」时读数直接切换。 |
 
-**自动量程** 从 0 开始。首次达到 0.5 tok/s 的实时读数会点满表盘。新纪录会提高满格值，速度回落后沿用原来的 13 档比例。例如，峰值为 200 tok/s 时，100 对应战斗机，200 对应火箭。
+**自动量程** 从 0 开始。首次达到 0.5 tok/s 的实时读数会点满表盘。各来源组合按所选设备同一时刻的合计速度独立计时，包含生成中的估算。菜单栏、悬浮球和坐舱沿用相同的 13 档比例。
 
-菜单栏、悬浮球和坐舱共用量程模式。各个来源组合分别记录所选设备同一时刻的最高合计速度，含生成中的估算。记录跨天和重启保留，独立于今日实测峰值。在 **设置 → 悬浮窗** 可为当前来源组合「重置峰值」，或切换到「固定」使用原有的手动量程。
+速度达到或超过当前满格值时，量程跟随读数并重新计时。连续 2 小时未触顶后，每满 1 小时下调 5 tok/s，最低为 0.5 tok/s。例如 10:00 触顶 200，之后一直低于满格，13:00 降到 195，14:00 降到 190。若 14:30 达到 190，则最早 17:30 再次下调。
+
+空闲、休眠和退出期间的时间会在下次读取时计入。切换到「固定」会暂停计时。在 **设置 → 悬浮窗** 点击「重置峰值」可清空当前来源的量程和计时。首次升级会保留旧版满格值，从升级后首次启动开始计时。今日实测峰值、历史统计和 API 报文不受影响。
 
 - 打开 **设置 → 特效 → 预览特效**，并排观看悬浮球和菜单栏仪表的 8 秒模拟演示。将「预览载具」设为「自动切换」可观看变速过程，也可以选定一种造型，观察它在固定速度下的动作。预览无需开启桌面悬浮球，也不计入用量。
 - 「鼠标穿透」会停用悬停、点击和拖动。在设置中选中对应的球即可关闭穿透。「重置位置」将该球移至键盘焦点所在屏幕。仅切换焦点不会移动悬浮球。
@@ -204,9 +206,13 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 选择「用样例自测」可查看虚拟数据。打开「本机模拟上报」可用实际读数在应用内验签。两种测试都不联系公开天梯。
 
+在「设置 → API → 本地预览字段」勾选需要的项目，点击「用样例自测」。要看实时数据，打开「本机模拟上报」，等待一个上报周期后点击「审核本机模拟内容」。来源、型号与生成数量、客户端请求数、加速模式、推理强度、性能、API 等值费用和订阅额度各有开关，每次启动默认关闭。详见[模拟数据范围](docs/privacy.zh-CN.md#本地预览字段)。这些选项不改变公开上报内容。
+
 打开 **仅本次启动上报** 并确认后，应用会检查[速蹬雷达](https://deng.codexradar.com/)的服务配置，使用钥匙串中的专用密钥注册或识别设备，按协议上报已启用来源的必填汇总数字。范围为本机和所有已配置的 SSH 主机，独立于悬浮球、历史和菜单栏筛选。仅发送开启后的新增用量，不补传历史。演示模式禁止公开上报。
 
-等待服务确认期间，仅在内存保留最新一批未发送的汇总。过期或被替换的批次会在 API 页提示数量。不会重发结果未知的请求。停止时丢弃待发数据。
+**断线重连**　断网、DNS 失败、请求超时、服务端临时故障或本机采集中断时，分享开关保持开启。「状态」显示失败环节、原因和重连倒计时。首次等待 5 秒，连续失败逐步延长至 5 分钟。限流或服务端要求等待时会延后。证书、身份、签名或昵称校验失败时，应用会停止分享并提示处理。
+
+正常等待确认时，内存里最多保留一批尚未发送的汇总。发生中断后，清空等待数据，丢弃发送结果不明的批次。重连后从新会话的首次采样开始统计，断线期间的历史用量不会补传。手动关闭或退出会取消重试，再次启动默认关闭。
 
 在 API 页关闭开关或点击菜单栏的 API 停止按钮即可停止。关闭窗口仍会在后台运行，完全退出请按 `⌘Q`。停止后不再发起请求，不撤销已送达的数据。详见[隐私说明](docs/privacy.zh-CN.md)。
 
@@ -231,7 +237,9 @@ Linux 需要 Python 3.7+，Windows 硬件监控需要 PowerShell 作为 OpenSSH 
 
 「设置 → 连接」显示最近一次有效的 SSH 往返时间。悬停可查看上次同步、远端相对本机的时差和未检测到的日志目录。往返时间扣除了远端扫描耗时，实际读数还受日志写入、发现和界面轮询间隔影响。实时统计会校准时差，历史仍按原始时间戳归日。
 
-仪表工作时，每台选中的远端使用一条实时 SSH 长连接，首次读取后只传输近期日志的变化。发现断线立即停止计速，连续 3 秒未收到新数据也会暂停计速。自动重连期间，已同步请求保留在内存中。关闭单台设备的开关只影响实时统计，减号会同时移除该设备的实时和历史采集。
+仪表工作时，每台选中的远端使用一条实时 SSH 长连接，首次读取后只传输近期日志的变化。确认断线后该设备立即停止计速，自动重连期间，已同步请求保留在内存中。关闭单台设备的开关只影响实时统计，减号会同时移除该设备的实时和历史采集。
+
+**同步延迟**　样本满 3 秒未更新时，坐舱显示「同步延迟」，暂时保留这台设备上次的速度和任务，其他设备继续刷新。原样本满 6 秒或确认断线时，立即停止计入该设备的速度。暂存读数不会增加累计用量，也不会用于 API 上报。
 
 全部主机视图显示本机用量、SSH 去重新增量和完整合计。Codex 按会话 ID 合并，Claude 按请求去重。首次扫描后只解析变更文件。离线时保留上次成功快照，按 `⌘R` 重试。Windows 主机使用 PowerShell 且 `python3` 指向 Microsoft Store 时，采集器还会查找 PATH 和用户目录下的 Anaconda、Miniconda。
 

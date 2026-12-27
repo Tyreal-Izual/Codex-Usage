@@ -4,6 +4,31 @@ import XCTest
 @testable import UsageMac
 
 final class NeonDashboardTests: XCTestCase {
+    func testHeldDevicePreservesTraceAndRemoteOnlyAvailabilityUntilExpiry() {
+        let history = NeonBoardHistory()
+        let devices: [UsageScope] = [.remote("lab")]
+        func sample(_ state: String, held: Bool, tick: Int) -> NeonReading {
+            let info = JSONValue.object(["state": .string(state), "held": .bool(held)])
+            let data = JSONValue.object([
+                "devices": .object(["lab": info]), "timestamp": .integer(tick),
+                "board": .object(["source": .string("all"), "speed": .integer(85), "held": .bool(held)])
+            ])
+            let online = LiveDeviceStatus.contributors(devices: devices, data: data)
+            let value = NeonReading.read(data, selection: "all", showProjects: false, available: !online.isEmpty)
+            history.update(value, scope: NeonScope(source: "all", providers: ["codex"], online: online))
+            return value
+        }
+        XCTAssertTrue(sample("online", held: false, tick: 1).available)
+        let held = sample("delayed", held: true, tick: 2)
+        XCTAssertTrue(held.held)
+        XCTAssertEqual(held.speed, 85)
+        XCTAssertFalse(sample("online", held: false, tick: 3).held)
+        XCTAssertEqual(history.trace.points.count, 3)
+        XCTAssertFalse(sample("delayed", held: false, tick: 4).available)
+        XCTAssertTrue(history.trace.points.isEmpty)
+        XCTAssertFalse(sample("offline", held: true, tick: 5).available)
+    }
+
     @MainActor
     func testManualFloatOverridesFocusAndRestoresTheSameSurface() throws {
         _ = NSApplication.shared

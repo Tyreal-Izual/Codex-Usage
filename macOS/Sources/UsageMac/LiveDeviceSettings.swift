@@ -1,6 +1,22 @@
 import SwiftUI
 
 enum LiveDeviceStatus {
+    static func isHeld(_ info: JSONValue) -> Bool {
+        info["state"].text == "delayed" && info["held"].flag == true
+    }
+
+    static func hasReading(_ info: JSONValue) -> Bool {
+        info["state"].text == "online" || isHeld(info)
+    }
+
+    static func contributors(devices: [UsageScope], data: JSONValue) -> [UsageScope] {
+        guard data != .null else { return [] }
+        return devices.filter { device in
+            guard let host = device.remoteHost else { return device == .local }
+            return hasReading(data["devices"][host])
+        }
+    }
+
     static func diagnostics(_ info: JSONValue, language l: Language) -> String {
         var lines: [String] = []
         if let ms = info["rttMs"].number {
@@ -27,15 +43,15 @@ enum LiveDeviceStatus {
     }
 
     static func onlineCount(devices: [UsageScope], data: JSONValue) -> Int {
-        guard data != .null else { return 0 }
-        return devices.filter { device in
-            guard let host = device.remoteHost else { return device == .local }
-            return data["devices"][host]["state"].text == "online"
-        }.count
+        contributors(devices: devices, data: data).count
     }
 }
 
 extension LocalMonitor {
+    var holdingLiveReading: Bool {
+        data["devices"].object.values.contains(where: LiveDeviceStatus.isHeld)
+    }
+
     var onlineDeviceCount: Int {
         LiveDeviceStatus.onlineCount(devices: model.liveDevices, data: data)
     }
@@ -45,6 +61,7 @@ extension LocalMonitor {
         if model.demo { return l.text("Demo", "演示") }
         let devices = model.liveDevices
         if devices == [.local] { return l.text("This Mac", "本机") }
+        if holdingLiveReading { return l.text("Sync delayed", "同步延迟") }
         let online = onlineDeviceCount
         return l.text("\(online)/\(devices.count) online", "\(online)/\(devices.count) 台在线")
     }
@@ -71,7 +88,7 @@ struct LiveDeviceSettings: View {
                         HStack(spacing: 5) {
                             if stale || (info["skipped"].number ?? 0) > 0 || !info["missingSources"].items.isEmpty
                                 || abs(info["clockOffset"].number ?? 0) >= 5 {
-                                Image(systemName: stale ? "wifi.slash" : "exclamationmark.triangle")
+                                Image(systemName: LiveDeviceStatus.isHeld(info) ? "clock" : (stale ? "wifi.slash" : "exclamationmark.triangle"))
                                     .foregroundStyle(.orange)
                             }
                             Text(status(device))
@@ -128,7 +145,11 @@ struct LiveDeviceSettings: View {
                 }
                 return LiveDeviceStatus.reading(speed: result["speed"].number ?? 0,
                                                 phase: result["phase"].text, language: l)
-            case "delayed": return l.text("Delayed", "同步延迟")
+            case "delayed":
+                if LiveDeviceStatus.isHeld(result), let speed = result["speed"].number {
+                    return l.text("Delayed · last ", "延迟 · 上次 ") + MeterPalette.speed(speed) + " tok/s"
+                }
+                return l.text("Delayed", "同步延迟")
             case "offline": return l.text("Offline · retrying", "离线 · 自动重试")
             default: return l.text("Connecting…", "正在连接…")
             }

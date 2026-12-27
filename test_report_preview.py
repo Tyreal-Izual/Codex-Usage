@@ -18,7 +18,7 @@ def event(t, kind, **values):
                            type=kind,**values))+"\n"
 
 
-def synthetic_sample():
+def synthetic_sample(preview_fields=()):
     """No account files or real SSH. Replay three local fixtures via the actual snapshot and report readers."""
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
@@ -69,7 +69,7 @@ def synthetic_sample():
                     if not offset:
                         assert "mock" not in backend.handle(request)
                         assert sample.call_args.args[0]==()
-                    data=backend.handle(dict(request,mock_run="run"))
+                    data=backend.handle(dict(request,mock_run="run", previewSections=list(preview_fields)))
                     assert sample.call_args.args[0]==tuple(hosts)
                     assert "devices" not in data and (offset==0 or data["speed"]==36)
             result=data["mock"]
@@ -81,6 +81,47 @@ def synthetic_sample():
 
 
 class PreviewTests(unittest.TestCase):
+    def test_new_run_drops_offline_deltas_and_the_previous_three_second_peak(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "sessions" / "test.jsonl"
+            path.parent.mkdir()
+            start = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+            backend = NativeBackend(sources=frozenset(["codex"]), cache_dir=root)
+            self.addCleanup(backend.close)
+            backend.activity = LocalActivity(root, root)
+
+            def append(key, end, output):
+                with path.open("a") as f:
+                    f.write(event(start+end-2, "event_msg", payload=dict(type="task_started")))
+                    f.write(event(start+end, "token_usage_record", payload=dict(
+                        response_id=key, usage=dict(input_tokens=output*2, output_tokens=output))))
+                    f.write(event(start+end, "event_msg", payload=dict(type="task_complete")))
+                os.utime(path, (start+end, start+end))
+
+            def poll(run, t):
+                with patch("time.time", return_value=start+t), patch("time.monotonic", return_value=100+t):
+                    return backend.handle(dict(action="report", report="mac-live", codex=True, compact=True,
+                                               mock_run=run, live_hosts=[], live_local=True))["mock"]
+
+            append("baseline", -1, 60)
+            poll("first", 0)
+            append("pending", 3, 300)
+            self.assertNotIn("frame", poll("first", 3))
+            append("offline", 9, 900)
+            resumed = poll("second", 10)
+            self.assertNotIn("frame", resumed)
+            self.assertEqual(resumed["live"]["outputTokS"], 0)
+            self.assertEqual(resumed["live"]["totalTokS"], 0)
+            # A late cleanup for the first run must not reset the second baseline.
+            backend.handle(dict(action="stop-preview", mock_run="first", live_hosts=[]))
+            append("delayed-file", 9.5, 1200)
+            append("fresh", 15, 30)
+            report = poll("second", 15)["frame"]
+            self.assertEqual(report["delta"]["requests"], 1)
+            self.assertEqual(report["delta"]["output"], 30)
+            self.assertEqual(report["peak"], {"outputTokS": 10, "totalTokS": 30})
+
     def test_all_devices_dedup_and_no_free_text(self):
         sample=synthetic_sample()
         self.assertEqual(sample["connected"],3)

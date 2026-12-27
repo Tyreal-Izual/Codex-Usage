@@ -301,12 +301,7 @@ final class LocalMonitor {
     private(set) var failed = false
     private(set) var panelVisible = false
     private static let key = "localMeter.v1"
-    private static let peakKey = "liveSpeedPeaks.v1"
-    private(set) var speedPeaks: SpeedPeaks {
-        didSet {
-            if !model.demo { defaults.set(speedPeaks.values, forKey: Self.peakKey) }
-        }
-    }
+    let speedPeaks: SpeedPeaks
 
     func speedScale(for source: String = "all", fixed: Double? = nil) -> Double {
         let peak = speedPeaks[source]
@@ -325,16 +320,17 @@ final class LocalMonitor {
     // Only feed accepted live readings into the scale. Historical peaks and
     // preview samples must never revive a record after the user resets it.
     private func observeSpeed() {
-        guard options.automaticScale, !model.demo, onlineDeviceCount > 0 else { return }
+        guard options.automaticScale, !model.demo, onlineDeviceCount > 0, !holdingLiveReading else { return }
         let rows = data["sources"]
-        var next = speedPeaks
-        next.observe(Dictionary(uniqueKeysWithValues: sources.map { ($0, rows[$0]["speed"].number ?? 0) }))
-        if next != speedPeaks { speedPeaks = next }
+        speedPeaks.observe(Dictionary(uniqueKeysWithValues: sources.map { ($0, rows[$0]["speed"].number ?? 0) }))
     }
 
     var options: MeterOptions {
         didSet {
             guard oldValue != options else { return }
+            if oldValue.automaticScale != options.automaticScale {
+                speedPeaks.setAutomatic(options.automaticScale)
+            }
             if !model.demo, let data = try? options.preferences() { defaults.set(data, forKey: Self.key) }
             if oldValue.showSystem != options.showSystem || oldValue.showNetwork != options.showNetwork {
                 samples = []
@@ -360,9 +356,17 @@ final class LocalMonitor {
         uploader = ReportUploader(defaults: defaults, demo: model.demo)
         prices = PriceBook(model: model, defaults: defaults)
         self.defaults = defaults
-        speedPeaks = model.demo ? SpeedPeaks() : SpeedPeaks(defaults.dictionary(forKey: Self.peakKey) as? [String: Double] ?? [:])
         neon = model.demo ? NeonOptions() : NeonOptions.load(defaults.data(forKey: Self.neonKey))
-        options = model.demo ? MeterOptions() : MeterOptions.load(defaults.data(forKey: Self.key))
+        let loaded = model.demo ? MeterOptions() : MeterOptions.load(defaults.data(forKey: Self.key))
+        options = loaded
+        speedPeaks = model.demo ? SpeedPeaks() : SpeedPeaks(defaults: defaults, automatic: loaded.automaticScale)
+        uploader.prepareCollector = { [weak model] in
+            guard let model else { throw ReportingFailure.collectorDisconnected }
+            if model.needsReconnect { await model.start() }
+            guard model.canReadHistory else {
+                throw model.needsReconnect ? ReportingFailure.collectorDisconnected : .collectorBusy
+            }
+        }
         uploader.demandChanged = { [weak self] previous in self?.reportingChanged(previous) }
         updateBadge()
     }
@@ -390,6 +394,7 @@ final class LocalMonitor {
     }
 
     func stop() {
+        speedPeaks.flush()
         uploader.stop()
         simulation.setEnabled(false)
         prices.stop()
@@ -485,11 +490,12 @@ final class LocalMonitor {
             if !request.activity && !request.processes { value = .null }
             else if model.demo { value = Self.demo(selection) }
             else {
+                if simulation.enabled { simulation.refreshQuotasIfNeeded(self) }
                 value = try await model.localActivity(traffic: request.processes, compact: !panelVisible,
                                                       trafficOnly: !request.activity, trafficSession: session, mockRun: previewID,
                                                       schedule: uploader.runID == nil ? nil : uploader.schedule, board: board,
                                                       boardDetail: board == nil ? nil : boardDetail,
-                                                      orbs: query)
+                                                      orbs: query, previewSections: simulation.enabled && !uploader.enabled ? simulation.fields : [])
             }
             guard !Task.isCancelled, previewID == reportingRun, selection == model.sources,
                   configuredHosts == model.sshHosts else { return }
@@ -497,15 +503,15 @@ final class LocalMonitor {
             if previewID != nil {
                 if model.demo { simulation.demoTick() }
                 else if uploader.runID == previewID { uploader.consume(value["mock"]) }
-                else { simulation.consume(value["mock"]) }
+                else { simulation.consume(value["mock"], monitor: self) }
             }
             guard query == options.orbQuery,
                   board == (neon.enabled ? neon.source : nil), devices == model.liveDevices,
                   request == demand, session == trafficSession else { return }
             if sampledDevices != devices || sampledSources != selection || devices.contains(where: { device in
                 guard let host = device.remoteHost else { return false }
-                return data["devices"][host]["state"].text != "online" &&
-                    value["devices"][host]["state"].text == "online"
+                return !LiveDeviceStatus.hasReading(data["devices"][host]) &&
+                    LiveDeviceStatus.hasReading(value["devices"][host])
             }) {
                 // Adding a device's existing history isn't a new completion.
                 previousRequests = nil
@@ -525,7 +531,7 @@ final class LocalMonitor {
             data = .null
             processSample = .null
             failed = !(error is CancellationError)
-            if uploader.runID != nil { uploader.stop(error: .connection) }
+            if uploader.runID != nil { uploader.collectionFailed(error, connected: model.connected) }
             else if previewID != nil { simulation.interrupted() }
         }
         updateTraffic()

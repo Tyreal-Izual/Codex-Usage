@@ -20,6 +20,10 @@ private final class RecordingTransport: ReportingTransport {
     var signatures = 0
     var interval = 5
     var maxAge = 15
+    var retryAfter: Int?
+    var discoveryError: URLError.Code?
+    var reportError: URLError.Code?
+    var status: Int?
 
     func cancel() { cancelled = true }
 
@@ -37,6 +41,7 @@ private final class RecordingTransport: ReportingTransport {
             XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertNil(request.httpBody)
             if blocked { await withCheckedContinuation { pending = $0 } }
+            if let discoveryError { throw URLError(discoveryError) }
             return try response(200,["protocol":"agent-speed-report","versions":[1],
                 "api":foreign ? "https://outside.invalid" : RadarServiceClient.base, "apiKey":["mode":"none"],
                 "limits":["intervalSeconds":interval,"heartbeatSeconds":50,"maxBodyBytes":16_384,
@@ -56,6 +61,7 @@ private final class RecordingTransport: ReportingTransport {
         XCTAssertTrue(key.publicKey.isValidSignature(try P256.Signing.ECDSASignature(rawRepresentation:bytes),
                                                       for:Data(signed.utf8)))
         signatures += 1
+        if let status { return try response(status, [:]) }
         if let reject { return try response(409,["error":["code":reject]]) }
         if url.path.hasSuffix("/v1/devices") {
             XCTAssertEqual(request.httpMethod,"POST")
@@ -79,7 +85,28 @@ private final class RecordingTransport: ReportingTransport {
         XCTAssertEqual(dict["username"] as? String,serverName)
         XCTAssertEqual(dict["deviceId"] as? String,device)
         if delayReport { await withCheckedContinuation { pending = $0 } }
+        if let reportError { throw URLError(reportError) }
         return try response(200,["status":"accepted","intervalSeconds":8])
+    }
+}
+
+/// Release the sleeper explicitly, even after cancellation, to exercise the
+/// same late-result guards as a slow registration or in-flight request.
+@MainActor
+private final class RetryGate {
+    var delays: [Int] = []
+    var pending: CheckedContinuation<Void, Never>?
+    func wait(_ seconds: Int) async {
+        delays.append(seconds)
+        await withCheckedContinuation { continuation in
+            XCTAssertNil(pending)
+            pending = continuation
+        }
+    }
+    func resume() {
+        let current = pending
+        pending = nil
+        current?.resume()
     }
 }
 
@@ -101,6 +128,205 @@ final class ReportUploadTests: XCTestCase {
 
     @MainActor private func make(_ defaults: UserDefaults, _ mock: RecordingTransport, demo: Bool = false) -> ReportUploader {
         ReportUploader(defaults:defaults,demo:demo,keyLoader:{ _,_ in mock.key },makeTransport:{ mock })
+    }
+
+    @MainActor private func retrying(_ mock: RecordingTransport, _ gate: RetryGate,
+                                    defaults: UserDefaults? = nil) -> ReportUploader {
+        ReportUploader(defaults: defaults ?? isolatedDefaults(), demo: false,
+                       keyLoader: { _,_ in mock.key }, retryWait: { await gate.wait($0) },
+                       makeTransport: { mock })
+    }
+
+    private func sample(requests: Int) throws -> JSONValue {
+        let sample = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(PreviewSample.example))
+        var body = sample.object, frame = sample["frame"].object, delta = sample["frame"]["delta"].object
+        delta["requests"] = .integer(requests)
+        frame["delta"] = .object(delta)
+        body["frame"] = .object(frame)
+        return .object(body)
+    }
+
+    @MainActor func testRecoverableErrorsAndServerDelays() {
+        for (code, reason) in [(URLError.Code.notConnectedToInternet, ReportingFailure.offline),
+                               (.cannotFindHost, .dns), (.dnsLookupFailed, .dns), (.cannotConnectToHost, .unreachable),
+                               (.timedOut, .timeout), (.networkConnectionLost, .connection),
+                               (.secureConnectionFailed, .handshake)] {
+            XCTAssertEqual(ReportingFailure.network(URLError(code)), reason)
+            XCTAssertEqual(reason.retryDelay(attempt: 1, retryAfter: nil), 5)
+        }
+        XCTAssertEqual(ReportingFailure.network(URLError(.serverCertificateUntrusted)), .tls)
+        for error: ReportingFailure in [.tls,.identity,.keychain,.service,.signature,.clock,.http(403),.http(422)] {
+            XCTAssertNil(error.retryDelay(attempt: 1, retryAfter: nil))
+        }
+        XCTAssertEqual(ReportingFailure.rateLimited.retryDelay(attempt: 1, retryAfter: nil), 60)
+        XCTAssertEqual(ReportingFailure.http(503).retryDelay(attempt: 1, retryAfter: 90), 90)
+        XCTAssertEqual(ReportingFailure.http(408).retryDelay(attempt: 50, retryAfter: nil), 300)
+        XCTAssertEqual(ReportingFailure.keychainLocked.retryDelay(attempt: 2, retryAfter: nil), 10)
+        XCTAssertEqual(RadarHTTPS.retrySeconds(" 12 "), 12)
+        XCTAssertEqual(RadarHTTPS.retrySeconds("1"), 5)
+        XCTAssertEqual(RadarHTTPS.retrySeconds("9000"), 3600)
+        XCTAssertNil(RadarHTTPS.retrySeconds("n/a"))
+        XCTAssertEqual(RadarHTTPS.retrySeconds("Thu, 01 Jan 1970 00:01:30 GMT", now: Date(timeIntervalSince1970:0)),90)
+    }
+
+    @MainActor func testRetryKeepsConsentAndBacksOffAcrossStages() async throws {
+        let mock = RecordingTransport(), gate = RetryGate()
+        let upload = retrying(mock, gate)
+        defer { upload.stop(); gate.resume() }
+        mock.discoveryError = .notConnectedToInternet
+        upload.startConfirmed()
+        await waitFor { gate.pending != nil }
+        XCTAssertTrue(upload.enabled)
+        XCTAssertNil(upload.runID)
+        XCTAssertEqual(upload.stage, .discovery)
+        XCTAssertEqual(upload.failure, .offline)
+        XCTAssertNotNil(upload.retryAt)
+        mock.discoveryError = nil
+        mock.status = 503
+        gate.resume()
+        await waitFor { gate.pending != nil }
+        XCTAssertEqual(upload.stage, .registration)
+        XCTAssertEqual(upload.failure, .http(503))
+        mock.status = 429
+        mock.retryAfter = 97
+        gate.resume()
+        await waitFor { gate.pending != nil }
+        XCTAssertEqual(upload.failure, .rateLimited)
+        XCTAssertEqual(gate.delays, [5,10,97])
+        mock.status = nil
+        mock.retryAfter = nil
+        gate.resume()
+        await waitFor { upload.runID != nil }
+        XCTAssertNil(upload.retryAt)
+        XCTAssertNil(upload.failure)
+        upload.consume(try sample(requests: 1))
+        await waitFor { upload.count == 1 }
+        XCTAssertEqual(upload.retryAttempt, 0)
+    }
+
+    @MainActor func testDroppedInFlightAndQueuedReportsAreNeverReplayed() async throws {
+        let mock = RecordingTransport(), gate = RetryGate()
+        let upload = retrying(mock, gate)
+        defer { upload.stop(); gate.resume() }
+        var ended: [String] = []
+        upload.demandChanged = { if let id = $0 { ended.append(id) } }
+        upload.startConfirmed()
+        await waitFor { upload.runID != nil }
+        let old = try XCTUnwrap(upload.runID)
+        upload.consume(try sample(requests: 1))
+        await waitFor { upload.count == 1 }
+        mock.delayReport = true
+        mock.reportError = .timedOut
+        upload.consume(try sample(requests: 2))
+        await waitFor { mock.pending != nil }
+        upload.consume(try sample(requests: 3))
+        mock.pending?.resume()
+        await waitFor { gate.pending != nil }
+        XCTAssertEqual(upload.failure, .timeout)
+        XCTAssertEqual(upload.stage, .reporting)
+        XCTAssertEqual(ended,[old])
+        XCTAssertTrue(upload.enabled)
+        XCTAssertNil(upload.runID)
+        XCTAssertNil(upload.latest)
+        XCTAssertEqual(upload.discarded, 1)
+        upload.consume(try sample(requests: 4))
+        mock.delayReport = false
+        mock.reportError = nil
+        gate.resume()
+        await waitFor { upload.runID != nil }
+        XCTAssertNotEqual(upload.runID, old)
+        XCTAssertEqual(mock.requests.filter { $0.url?.path.hasSuffix("/reports") == true }.count, 2)
+        upload.consume(try sample(requests: 5))
+        await waitFor { upload.count == 2 }
+        let sent = try mock.requests.filter { $0.url?.path.hasSuffix("/reports") == true }.map {
+            try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap($0.httpBody))
+        }
+        XCTAssertEqual(sent.map { $0["delta"]["requests"].number }, [1,2,5])
+        XCTAssertEqual(sent.map { $0["run"]["seq"].number }, [1,2,1])
+        XCTAssertEqual(sent.last?["run"]["id"].text, upload.runID)
+    }
+
+    @MainActor func testStopWhileWaitingPreventsRetryAndReopeningIsOff() async throws {
+        let defaults = isolatedDefaults(), mock = RecordingTransport(), gate = RetryGate()
+        let upload = retrying(mock, gate, defaults: defaults)
+        mock.discoveryError = .cannotFindHost
+        upload.startConfirmed()
+        await waitFor { gate.pending != nil }
+        XCTAssertFalse(retrying(mock, gate, defaults: defaults).enabled)
+        upload.stop()
+        XCTAssertFalse(upload.enabled)
+        XCTAssertNil(upload.failure)
+        XCTAssertNil(upload.retryAt)
+        mock.discoveryError = nil
+        gate.resume()
+        try await Task.sleep(for: .milliseconds(25))
+        XCTAssertEqual(mock.requests.count, 1)
+        XCTAssertNil(upload.runID)
+    }
+
+    @MainActor func testCollectorRecoveryWaitsLocallyAndIgnoresLateAcknowledgement() async throws {
+        let mock = RecordingTransport(), gate = RetryGate()
+        let upload = retrying(mock, gate)
+        defer { upload.stop(); gate.resume() }
+        upload.startConfirmed()
+        await waitFor { upload.runID != nil }
+        let old = upload.runID
+        mock.delayReport = true
+        upload.consume(try sample(requests: 7))
+        await waitFor { mock.pending != nil }
+        upload.collectionFailed(BridgeError.reportTimeout, connected:true)
+        await waitFor { gate.pending != nil }
+        XCTAssertEqual(upload.failure, .collectorTimeout)
+        XCTAssertTrue(upload.enabled)
+        let requests = mock.requests.count
+        upload.prepareCollector = { throw ReportingFailure.collectorDisconnected }
+        gate.resume()
+        await waitFor { gate.pending != nil }
+        XCTAssertEqual(upload.stage,.collector)
+        XCTAssertEqual(upload.failure,.collectorDisconnected)
+        XCTAssertEqual(mock.requests.count, requests)
+        upload.prepareCollector = nil
+        gate.resume()
+        await waitFor { upload.runID != nil }
+        XCTAssertNotEqual(upload.runID, old)
+        mock.pending?.resume()
+        await Task.yield()
+        XCTAssertEqual(upload.count, 0)
+        XCTAssertNil(upload.latest)
+    }
+
+    @MainActor func testPreviousRetryCannotRestartAfterManualOffAndNewConsent() async throws {
+        let mock = RecordingTransport(), gate = RetryGate()
+        let upload = retrying(mock, gate)
+        defer { upload.stop(); gate.resume() }
+        mock.discoveryError = .networkConnectionLost
+        upload.startConfirmed()
+        await waitFor { gate.pending != nil }
+        upload.stop()
+        mock.discoveryError = nil
+        upload.startConfirmed()
+        await waitFor { upload.runID != nil }
+        let current = try XCTUnwrap(upload.runID)
+        let requests = mock.requests.count
+        gate.resume()
+        try await Task.sleep(for: .milliseconds(25))
+        XCTAssertEqual(mock.requests.count, requests)
+        XCTAssertEqual(upload.runID, current)
+        XCTAssertEqual(upload.retryAttempt, 0)
+    }
+
+    @MainActor func testCertificateFailureNeverRetriesOrRegisters() async {
+        let mock = RecordingTransport(), gate = RetryGate()
+        let upload = retrying(mock, gate)
+        defer { upload.stop(); gate.resume() }
+        mock.discoveryError = .serverCertificateUntrusted
+        upload.startConfirmed()
+        await waitFor { upload.failure != nil }
+        XCTAssertEqual(upload.failure, .tls)
+        XCTAssertFalse(upload.enabled)
+        XCTAssertNil(upload.retryAt)
+        XCTAssertEqual(mock.requests.count,1)
+        XCTAssertTrue(gate.delays.isEmpty)
     }
 
     func testNicknameRules() {
@@ -150,6 +376,12 @@ final class ReportUploadTests: XCTestCase {
         sample["source"] = .string("secret-model")
         sample["keys"] = .string("do-not-share")
         sample["host"] = .string("private-host")
+        let preview = try MockSession()
+        try preview.example(fields: Set(PreviewField.allCases))
+        let extended = try JSONDecoder().decode(JSONValue.self, from: XCTUnwrap(preview.receiver.report).body)
+        sample["previewDetails"] = extended
+        sample["models"] = extended["models"]
+        sample["quotas"] = extended["quotas"]
         upload.consume(.object(sample))
         await waitFor { upload.count == 1 }
         XCTAssertEqual(mock.requests.map(\.httpMethod),["GET","POST","PATCH","POST"])
@@ -159,6 +391,10 @@ final class ReportUploadTests: XCTestCase {
         XCTAssertFalse(sent.wireText.contains("secret-model"))
         XCTAssertFalse(sent.wireText.contains("do-not-share"))
         XCTAssertFalse(sent.wireText.contains("private-host"))
+        let body = try JSONDecoder().decode(JSONValue.self, from: sent.body)
+        for key in ["previewDetails", "models", "sources", "quotas", "cost", "perfScore", "traffic"] {
+            XCTAssertNil(body.object[key])
+        }
         let report = try JSONDecoder().decode(ReportDocument.self,from:sent.body)
         XCTAssertEqual(report.live.outputTokS,122)
         XCTAssertEqual(report.run.seq,1)
@@ -211,27 +447,19 @@ final class ReportUploadTests: XCTestCase {
         let upload = make(isolatedDefaults(), mock)
         upload.startConfirmed()
         await waitFor { upload.runID != nil }
-        let first = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(PreviewSample.example))
-        func step(_ count: Int) -> JSONValue {
-            var obj = first.object, frame = first["frame"].object, delta = first["frame"]["delta"].object
-            delta["requests"] = .integer(count)
-            frame["delta"] = .object(delta)
-            obj["frame"] = .object(frame)
-            return .object(obj)
-        }
-        upload.consume(step(2))
+        upload.consume(try sample(requests: 2))
         await waitFor { mock.pending != nil }
-        upload.consume(step(3))
+        upload.consume(try sample(requests: 3))
         mock.delayReport = false
         mock.pending?.resume()
         await waitFor { upload.count == 2 }
         XCTAssertEqual(upload.discarded, 0)
         mock.pending = nil
         mock.delayReport = true
-        upload.consume(step(4))
+        upload.consume(try sample(requests: 4))
         await waitFor { mock.pending != nil }
-        upload.consume(step(5))
-        upload.consume(step(6))
+        upload.consume(try sample(requests: 5))
+        upload.consume(try sample(requests: 6))
         XCTAssertEqual(upload.discarded, 1)
         mock.delayReport = false
         mock.pending?.resume()

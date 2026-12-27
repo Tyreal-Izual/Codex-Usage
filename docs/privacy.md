@@ -25,7 +25,7 @@ Only **Update and Restart** requests the ZIP and SHA-256 file. The updater accep
 
 ## Local data and previews
 
-- Automatic scaling saves only the highest observed live rate per source mix in local preferences. This includes in-flight estimates. Reset a record in **Settings → Floating windows**. Demo and settings samples do not affect records. Scale preferences and records stay on this Mac.
+- Automatic scaling stores each source mix’s current limit and next adjustment time, plus the time fixed mode paused the clock, in local preferences. Live readings include in-flight estimates. Reset a limit in **Settings → Floating windows**. Demo and settings examples do not train the scale. Limits and timing stay on this Mac.
 - Neon cockpit is off by default. It reuses enabled live sources. SSH workers can include a hashed parent link for grouping while the board is on. This field never enters API reports. The settings illustration uses synthetic readings. The optional 30-second trace lives only in the panel’s memory. Turning on the cockpit does not enable public reporting.
 
 - With costs enabled and this Mac selected, the open menu can read up to 14 days of local Codex and Claude usage metadata for subscription estimates. These estimates stay in memory. SSH spend is excluded. No extra sign-in or provider requests are needed.
@@ -64,13 +64,21 @@ SSH clock samples and missing-directory labels stay on the Mac. Hovering a score
 
 ## Public reporting and local simulation
 
+### Local preview fields
+
+All eight optional sections start off and are available only in sample tests and local simulation. Stop simulation before changing them. The model name is a canonical price-table ID or `unknown`. Generating counts are instantaneous. Requests and costs cover a single reporting window. Models beyond the top 15 are grouped into `other` when there are more than 16. A notice identifies sections dropped to fit 16 KiB.
+
+Quota preview uses existing recent five-hour and seven-day snapshots and local logs, with a random tag per provider per simulation. It includes local window costs even when cost preview is off. It may include the top three models by cost when model preview is enabled. No vendor query, account ID, account email, credentials or window token breakdown is added.
+
+### Public reporting
+
 Both switches start off on every launch and are mutually exclusive. Demo mode cannot publish. Settings store the editable nickname and a random device ID. Public reporting uses a dedicated Mac Keychain signing key and a new run ID per start. Treat the device ID and signed headers as private.
 
 Only a confirmed start checks discovery at `deng.codexradar.com` and authorizes registration, rename and reporting at `speed-api.codexradar.com`. Redirects and changed destinations are rejected. The v1 wire format requires the AgentSpeed client literal. The public User-Agent identifies Usage.
 
 Required data covers all configured devices for enabled providers, including those hidden in the meter. This includes public identity, app and OS versions, times, activity, rates, peaks, estimate share, agent counts, request and token increments, measured duration and dial level. Registration includes a public key. No hostnames, SSH addresses, project names, conversations, models, costs, quotas, network traffic or account credentials are included.
 
-Your nickname and speed can be public. The service can see your IP and activity times. At most one unsent window waits in memory, for at most 15 seconds or a shorter service limit. A newer waiting window can replace it. Settings shows a discard count. Stopping clears pending work and cancels the active request. Previously received data follows the [service policy](https://deng.codexradar.com/agent-speed/privacy/). Closing the window keeps the app running. The separate simulator uses an ephemeral identity. Local request views stay in memory except for explicit clipboard copies.
+Your nickname and speed can be public. The service can see your IP and activity times. During normal delivery, one unsent window may wait in memory for up to 15 seconds or the shorter service limit. Usage discards that window before reconnecting. A new run starts from a fresh baseline. Requests with uncertain outcomes are never replayed. Error text omits payloads and device identifiers. Turning off sharing or quitting cancels pending attempts. Neither consent nor retry state is persisted. Previously received data follows the [service policy](https://deng.codexradar.com/agent-speed/privacy/). Closing the window keeps the app running. The separate simulator uses an ephemeral identity. Local request views stay in memory except for explicit clipboard copies.
 
 ## Before sharing
 

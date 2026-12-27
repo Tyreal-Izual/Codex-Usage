@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.6
+
+**Apple silicon · macOS 14.4+ · Build 49** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.6)
+
+### English
+
+- **SSH speed** keeps the last reading and agent ranking for a delayed device from three to six seconds after its last sample. The cockpit shows **Sync delayed** while other devices keep updating. A confirmed disconnect immediately removes that device’s speed. Held readings never add to usage totals or public reports.
+- **Automatic scale** follows a new peak and gives each source combination two hours before the scale starts easing down by 5 tok/s per full hour. The first drop occurs after three hours. Fixed scales and measured daily peaks stay unchanged.
+- **Local report previews** let you inspect eight optional sections in Settings → API, including models, request counts, performance, cost and quotas. All eight start off and stay local. Public sharing still requires confirmation each time you launch Usage.
+- **Reporting** now shows the cause of a temporary interruption and the time until the next retry. Reconnection starts a fresh reporting window without resending previous requests. Turning sharing off cancels retries.
+- **Upgrade** from v0.3.3 through v0.3.5 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **SSH 实时速度** 在设备样本满 3 秒未更新时显示「同步延迟」，保留该设备的上次读数和任务排行，其他设备继续刷新。原样本满 6 秒或确认断线后停止计入该设备的速度。暂存读数不增加累计用量，也不用于公开上报。
+- **自动量程** 按来源组合独立计时。达到满格后先保留 2 小时，此后每满 1 小时下调 5 tok/s，首次下调在第 3 小时。固定量程和实测日峰值不受影响。
+- **本地上报预览** 可在「设置 → API」查看型号、请求数、性能、费用和额度等八组可选字段。所有选项默认关闭，仅用于本机预览。每次启动后仍需确认才能开启公开分享。
+- **上报重连** 在临时中断时显示原因和重试倒计时。重连成功后从新窗口开始统计，不重发旧请求。关闭分享即取消重试。
+- **升级方式** v0.3.3 至 v0.3.5 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.5
 
 **Apple silicon · macOS 14.4+ · Build 43** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.5) · [Screenshots / 界面](docs/screenshots.md#v035)

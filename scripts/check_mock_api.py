@@ -40,7 +40,7 @@ def check_shape(data, shape):
             assert isinstance(data[key], nested)
 
 
-def validate(data, device):
+def validate(data, device, details=False):
     numeric = (float, int)
     client = dict(app=str, version=str, platform=str, osMajor=int)
     shared = dict(schema=int, client=client, username=str, deviceId=str)
@@ -48,6 +48,14 @@ def validate(data, device):
         check_shape(data, dict(**shared, publicKey=dict(x=str, y=str, kty=str, crv=str)))
         assert data["publicKey"]["crv"] == "P-256" and data["publicKey"]["kty"] == "EC"
     else:
+        if details:
+            data = dict(data)
+            expected = json.loads((ROOT / "macOS/Resources/report-preview.json").read_text())
+            extra = {key: data.pop(key) for key in expected}
+            for row in extra["quotas"]:
+                tag = row.pop("account")
+                assert len(tag) == 16 and all(c in "0123456789abcdef" for c in tag)
+            assert extra == expected
         peak = dict(outputTokS=numeric, totalTokS=numeric)
         check_shape(data, dict(**shared, run=dict(id=str, seq=int), sentAt=str, windowMs=int, activity=str,
                    live=dict(**peak, estimatedShare=numeric, agents=dict(active=int, generating=int, tools=int)),
@@ -82,7 +90,7 @@ def verify(headers, path, body, public, directory):
                     "-signature", str(directory/"signature.der")], input=signed.encode(), check=True)
 
 
-def run(destination):
+def run(destination, details=False):
     packets = []
     class Receiver(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -98,7 +106,7 @@ def run(destination):
             body = self.rfile.read(size)
             assert len(body) == size
             data = json.loads(body)
-            validate(data, not packets)
+            validate(data, not packets, details)
             assert abs(time.time() - int(self.headers["X-AgentSpeed-Timestamp"])) < 30
             assert len(raw(self.headers["X-AgentSpeed-Nonce"])) == 16
             assert data["deviceId"] == self.headers["X-AgentSpeed-Device"]
@@ -117,7 +125,8 @@ def run(destination):
         folder = Path(tmp)
         sample = synthetic_sample()
         (folder/"sample.json").write_text(json.dumps(sample))
-        env = dict(os.environ, USAGE_MOCK_PORT=str(server.server_port), USAGE_MOCK_FIXTURE_DIR=tmp)
+        env = dict(os.environ, USAGE_MOCK_PORT=str(server.server_port), USAGE_MOCK_FIXTURE_DIR=tmp,
+                   USAGE_MOCK_DETAILS="1" if details else "0")
         subprocess.run(["xcrun","swift","test","--package-path","macOS","--scratch-path",".build/swift",
                         "--filter","MockReportTests/testLoopbackFixture"], cwd=ROOT, env=env, check=True)
         server.timeout = 6
@@ -133,7 +142,8 @@ def run(destination):
                     assert stream.read().endswith(b'{"accepted":true}')
             thread.join(7)
             assert len(packets)==index+1 and packet == packets[index][0]
-            print(f"{kind}: exact HTTP bytes matched, required fields only, {len(packets[index][2])} body bytes")
+            scope = "local extensions" if details and index else "required fields only"
+            print(f"{kind}: exact HTTP bytes matched, {scope}, {len(packets[index][2])} body bytes")
         if destination:
             destination.mkdir(exist_ok=True,parents=True)
             for kind,(request,parsed,body) in zip(("registration","report"),packets):
@@ -145,4 +155,6 @@ def run(destination):
 if __name__ == "__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, help="Write only the verified synthetic requests, never the signing key.")
-    run(parser.parse_args().out)
+    parser.add_argument("--details", action="store_true", help="Verify all eight optional local preview fields.")
+    args = parser.parse_args()
+    run(args.out, args.details)

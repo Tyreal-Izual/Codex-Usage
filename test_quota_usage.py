@@ -69,6 +69,19 @@ class QuotaUsageTests(unittest.TestCase):
         self.assertNotIn("private-", json.dumps(data))
         self.assertNotIn("cost", data["codex-18000"])
         self.assertNotIn("cap", data["codex-604800"])
+        preview = self.reader.report([self.point()], {"codex"}, BUNDLED, now=self.now, preview=True)
+        self.assertNotIn("observedCost", preview["codex-18000"])
+        self.assertNotIn("mix", preview["codex-18000"])
+
+    def test_local_preview_uses_only_canonical_models_and_separates_the_snapshot_cost(self):
+        self.file.write_text(self.row(300, "turn_context", payload=dict(model="private-route/gpt-6.1-sol")) +
+                             self.response(80, "earlier") + self.response(3, "latest"))
+        data = self.reader.report([self.point()], {"codex"}, BUNDLED, now=self.now, preview=True)["codex-18000"]
+        self.assertEqual(data["mix"], [{"model":"gpt-6.1-sol", "share":1}])
+        self.assertAlmostEqual(data["observedCost"] * 2, data["cost"])
+        self.assertEqual(data["priceVersion"], BUNDLED.version)
+        self.assertNotIn("private-route", json.dumps(data))
+        self.assertNotIn("mix", self.read()["codex-18000"])
 
     def test_low_resolution_expired_and_unpriced_do_not_fabricate_caps(self):
         ledger = Ledger([(self.now-200, 5)])

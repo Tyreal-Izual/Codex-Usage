@@ -86,8 +86,8 @@ final class QuotaBook {
         return row
     }
 
-    func refresh(_ monitor: LocalMonitor) async {
-        guard !loading, monitor.panelVisible, monitor.allowsWindowCosts else { return }
+    func refresh(_ monitor: LocalMonitor, preview: Bool = false) async {
+        guard !loading, preview || (monitor.panelVisible && monitor.allowsWindowCosts) else { return }
         let windows = monitor.quotaWindows
         let query = windows.compactMap { $0.request(at: .now) }
         guard !query.isEmpty, query != lastQuery || Date.now.timeIntervalSince(lastRead) >= 15 else { return }
@@ -115,7 +115,7 @@ final class QuotaBook {
                 }
                 value = .object(rows)
             } else {
-                value = try await monitor.model.quotaUsage(query)
+                value = try await monitor.model.quotaUsage(query, preview: preview)
             }
             result = value
             lastQuery = query

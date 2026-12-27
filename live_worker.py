@@ -20,7 +20,7 @@ def metrics(session, reset):
         if r is not None:
             rows[fingerprint(key)] = [r.start, r.end, r.inputs, r.output, r.model, r.tier,
                                       r.final, r.first, r.cached, r.reasoning,
-                                      r.writes, r.hour_writes]
+                                      r.writes, r.hour_writes, r.effort, r.recorded_tier]
     session.pending.clear()
     # Only equality within this bounded sample matters. Never forward tool
     # names, argument hashes, call IDs, command text, file or project names.

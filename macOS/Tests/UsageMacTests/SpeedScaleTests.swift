@@ -3,7 +3,7 @@ import XCTest
 
 final class SpeedScaleTests: XCTestCase {
     func testPersonalBestStartsAtZeroAndPreservesAllRelativeTiers() {
-        var peaks = SpeedPeaks()
+        let peaks = SpeedPeaks()
         peaks.observe(["codex": 0])
         XCTAssertEqual(peaks["all"], 0)
         XCTAssertEqual(SpeedScale.tier(0, scale: peaks["all"]), .idle)
@@ -21,7 +21,7 @@ final class SpeedScaleTests: XCTestCase {
     }
 
     func testSourcePeaksUseSimultaneousSamplesAndResetIndependently() {
-        var peaks = SpeedPeaks()
+        let peaks = SpeedPeaks()
         peaks.observe(["codex": 100, "claude": 10, "desktop": 20])
         peaks.observe(["codex": 20, "claude": 100, "desktop": 15])
         XCTAssertEqual(peaks["codex"], 100)
@@ -36,7 +36,7 @@ final class SpeedScaleTests: XCTestCase {
     }
 
     func testPeakRejectsInvalidRatesAndHasNoManualScaleLimits() {
-        var peaks = SpeedPeaks(["codex": -.infinity, "all": .nan, "other": 90])
+        let peaks = SpeedPeaks(["codex": -.infinity, "all": .nan, "other": 90])
         peaks.observe(["claude": -1, "codex": .infinity, "desktop": 0.49])
         XCTAssertTrue(peaks.values.isEmpty)
         for rate in [0.5, 3.25, 38.5, 2451.5] {
@@ -45,6 +45,105 @@ final class SpeedScaleTests: XCTestCase {
             XCTAssertEqual(SpeedScale.tier(rate, scale: peaks["all"]), .rocket)
             XCTAssertEqual(MeterPalette.heat(rate, scale: peaks["all"]), 1)
         }
+    }
+
+    private let start = Date(timeIntervalSince1970: 1_770_000_000)
+    private func after(_ hours: Double) -> Date { start.addingTimeInterval(hours * 3600) }
+
+    func testAutoScaleDropsOnlyAtFullHoursAfterGrace() {
+        let peaks = SpeedPeaks()
+        peaks.observe(["codex": 200], at: start)
+        for (seconds, expected) in [(7199,200.0), (7200,200), (10799,200), (10800,195),
+                                    (10800,195), (14399,195), (14400,190), (28800,170)] {
+            peaks.observe(["codex": 60], at: start.addingTimeInterval(Double(seconds)))
+            XCTAssertEqual(peaks["all"], expected, "at \(seconds) seconds")
+        }
+    }
+
+    func testTouchingCurrentLimitRestartsOnlyThatMix() {
+        let peaks = SpeedPeaks()
+        peaks.observe(["codex": 100,"claude": 100], at: start)
+        peaks.observe(["codex": 100,"claude": 40], at: after(2.5))
+        peaks.advance(to: after(3))
+        XCTAssertEqual(peaks["codex"], 100)
+        XCTAssertEqual(peaks["claude"], 95)
+        XCTAssertEqual(peaks["all"], 195)
+        peaks.observe(["codex": 50,"claude": 95], at: after(3.5))
+        peaks.advance(to: after(5.5))
+        XCTAssertEqual(peaks["codex"], 95)
+        XCTAssertEqual(peaks["claude"], 95)
+        XCTAssertEqual(peaks["all"], 185)
+        peaks.advance(to: after(6.5))
+        XCTAssertEqual(peaks["claude"], 90)
+    }
+
+    func testLimitNeverFallsBelowCurrentRateAndCanClimbAgain() {
+        let peaks = SpeedPeaks(["all": 200], at: start)
+        peaks.observe(["codex": 198], at: after(3))
+        XCTAssertEqual(peaks["all"], 198)
+        peaks.advance(to: after(5.99))
+        XCTAssertEqual(peaks["all"], 198)
+        peaks.observe(["codex": 215.5], at: after(6))
+        peaks.advance(to: after(8.99))
+        XCTAssertEqual(peaks["all"], 215.5)
+        peaks.advance(to: after(9))
+        XCTAssertEqual(peaks["all"], 210.5)
+    }
+
+    func testMigrationRestartAndResetKeepTheOriginalSchedule() throws {
+        let name = "SpeedPeaksTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(["all":200.0, "codex":109.0, "invalid":500.0], forKey: "liveSpeedPeaks.v1")
+        let migrated = SpeedPeaks(defaults: defaults, at: start)
+        XCTAssertEqual(migrated.values, ["all":200,"codex":109])
+        let relaunched = SpeedPeaks(defaults: defaults, at: after(4.5))
+        XCTAssertEqual(relaunched["all"], 190)
+        relaunched.advance(to: after(5))
+        XCTAssertEqual(relaunched["all"], 185)
+        relaunched.reset("all")
+        let reset = SpeedPeaks(defaults: defaults, at: after(6))
+        XCTAssertEqual(reset["all"], 0)
+        XCTAssertEqual(reset["codex"], 89)
+        reset.observe(["codex":30], at: after(6))
+        XCTAssertEqual(reset["all"], 30)
+        XCTAssertEqual(reset["codex"], 89)
+    }
+
+    func testFixedModePausesScheduleIncludingWhileAppIsClosed() throws {
+        let name = "SpeedPeaksTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let peaks = SpeedPeaks(defaults: defaults, at: start)
+        peaks.observe(["codex": 150], at: start)
+        peaks.setAutomatic(false, at: after(1))
+        peaks.observe(["codex": 300], at: after(2))
+        let restored = SpeedPeaks(defaults: defaults, automatic: false, at: after(20))
+        XCTAssertEqual(restored["all"], 150)
+        restored.setAutomatic(true, at: after(20))
+        restored.advance(to: after(21.99))
+        XCTAssertEqual(restored["all"], 150)
+        restored.advance(to: after(22))
+        XCTAssertEqual(restored["all"], 145)
+    }
+
+    func testSustainedTouchFlushAndLowRateFloor() throws {
+        let name = "SpeedPeaksTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let peaks = SpeedPeaks(defaults: defaults, at: start)
+        peaks.observe(["codex": 6.25], at: start)
+        peaks.observe(["codex": 6.25], at: start.addingTimeInterval(30))
+        peaks.flush(at: start.addingTimeInterval(31))
+        let restored = SpeedPeaks(defaults: defaults, at: after(3))
+        XCTAssertEqual(restored["all"], 6.25)
+        restored.advance(to: after(3).addingTimeInterval(30))
+        XCTAssertEqual(restored["all"], 1.25)
+        restored.advance(to: after(1000))
+        XCTAssertEqual(restored["all"], SpeedScale.minimum)
+        XCTAssertEqual(restored["claude"], 0)
+        restored.observe(["codex": 43], at: after(1001))
+        XCTAssertEqual(restored["all"], 43)
     }
 
     func testAutomaticModeKeepsFixedPreferenceForSwitchingBack() throws {

@@ -163,9 +163,11 @@ private struct HardwareTokenRate: View {
         let info = monitor?.data["devices"][host] ?? .null
         if monitor?.model.demo == true {
             Text(host == HardwareDemo.hosts.first ? "114 tok/s" : "40 tok/s").foregroundStyle(DashboardTheme.accent)
-        } else if info["state"].text == "online", let speed = info["speed"].number,
+        } else if LiveDeviceStatus.hasReading(info), let speed = info["speed"].number,
                   monitor?.model.liveDevices.contains(.remote(host)) == true {
-            Text(MeterPalette.speed(speed) + " tok/s").foregroundStyle(DashboardTheme.accent)
+            let held = LiveDeviceStatus.isHeld(info)
+            Text((held ? "≈" : "") + MeterPalette.speed(speed) + " tok/s")
+                .foregroundStyle(held ? DashboardTheme.warning : DashboardTheme.accent)
         }
     }
 }

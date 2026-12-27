@@ -6,7 +6,7 @@ The lightweight estimator here uses one proportional sample per reset period.
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 import math
@@ -158,8 +158,9 @@ class QuotaUsage(TranscriptReader):
         self.history = {}
         self.accounts = frozenset()
         self.version = None
+        self.model_spend = None
 
-    def report(self, windows, enabled, prices, now=None):
+    def report(self, windows, enabled, prices, now=None, *, preview=False):
         now = time.time() if now is None else now
         if not isinstance(windows, list) or len(windows) > 4:
             raise ValueError("Invalid subscription windows")
@@ -181,7 +182,8 @@ class QuotaUsage(TranscriptReader):
         if accounts != self.accounts:
             self.history = {k: p for k, p in self.history.items() if k[0] != "codex"}
             self.accounts = accounts
-        if self.summary is None or self.version != prices.version:
+        if self.summary is None or self.version != prices.version or (preview and self.model_spend is None):
+            self.model_spend = defaultdict(list) if preview else None
             entries = defaultdict(list)
             unfinished = defaultdict(list)
             for session, r in unique_responses(self.files.values()):
@@ -194,6 +196,8 @@ class QuotaUsage(TranscriptReader):
                 amount = api_estimate(r.model, r.inputs, r.cached or 0, r.output, r.writes, r.hour_writes,
                                       tier=r.tier, stamp=r.end, table=prices, chatgpt_review=session.chatgpt_review)
                 entries[source].append((r.end, amount))
+                if preview and amount:
+                    self.model_spend[source].append((r.end, prices.public_id(r.model), amount))
             self.summary = {s: Ledger(entries[s], unfinished[s]) for s in ("codex", "claude")}
             self.version = prices.version
         self.history = {k: p for k, p in self.history.items() if p.reset >= floor}
@@ -215,5 +219,16 @@ class QuotaUsage(TranscriptReader):
                     result["confidence"] = "low"
                 result.pop("coverage", None)
                 result.pop("account", None)
+            if preview and "cost" in result:
+                result["observedCost"] = self.summary[source].between(
+                    point.reset - seconds, min(point.at, now)).cost
+                result["priceVersion"] = prices.version
+                mix = Counter()
+                for stamp, model, amount in self.model_spend[source]:
+                    if point.reset - seconds <= stamp <= now:
+                        mix[model] += amount
+                total = sum(mix.values())
+                result["mix"] = [dict(model=name, share=round(value / total, 3))
+                                 for name, value in mix.most_common(3)]
             output[f"{source}-{seconds}"] = result
         return output

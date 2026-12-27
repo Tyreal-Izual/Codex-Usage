@@ -65,13 +65,15 @@ def timestamp(value):
 
 
 def response(row):
-    require(type(row) is list and len(row) == 12)
-    start, end, inputs, output, model, tier, final, first, cached, reasoning, writes, hour = row
+    require(type(row) is list and len(row) in (12, 14))
+    start, end, inputs, output, model, tier, final, first, cached, reasoning, writes, hour = row[:12]
+    effort, recorded = row[12:] or ("", False)
+    require(type(recorded) is bool)
     require(type(final) is bool)
     return Response(timestamp(start), timestamp(end), counter(inputs), counter(output),
                     text(model), text(tier), final, timestamp(first),
                     None if cached is None else counter(cached), counter(reasoning),
-                    counter(writes), counter(hour))
+                    counter(writes), counter(hour), text(effort), recorded)
 
 
 class ClockSamples:

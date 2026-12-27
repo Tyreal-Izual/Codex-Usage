@@ -135,6 +135,13 @@ class PriceTable:
             key = re.sub(r"(?<=\d)\.(?=\d)", "-", key)
         return self.lookup.get(key) or self.lookup.get(re.sub(r"-\d{4}-?\d{2}-?\d{2}$", "", key))
 
+    def public_id(self, model: str) -> str:
+        """Only canonical catalogue IDs are eligible for a local report preview."""
+        entry = self.resolve(model)
+        if entry and re.fullmatch(r"[a-z0-9][a-z0-9._:-]{0,63}", entry["id"]):
+            return entry["id"]
+        return "unknown"
+
     def rates(self, model, mode, inputs, stamp):
         entry = self.resolve(model)
         if not entry:

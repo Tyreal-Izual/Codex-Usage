@@ -1,19 +1,21 @@
-"""Numeric-only input to the Mac's reporting layer. No network or files."""
+"""All-device report windows. Explicit breakdowns are local preview only."""
 from __future__ import annotations
 
 import time
 
 from local_activity import agent_rate, indexed_responses, live_sessions, recent_responses
 
-FIELDS = ("requests", "output", "input", "cachedInput", "cacheWriteInput", "reasoning",
-          "measuredOutput", "measuredMs")
+from local_prices import BUNDLED
+from report_details import Details, FIELDS
 
 
 class PreviewWindow:
     """One isolated run. Daily totals, replayed data and estimates never enter token deltas."""
 
-    def __init__(self, run):
+    def __init__(self, run, fields=frozenset()):
         self.run = run
+        self.fields = fields
+        self.details = Details(fields) if fields - {"quotas"} else None
         self._last = None
         self._local_summary = None
         self._remote_revision = None
@@ -25,11 +27,13 @@ class PreviewWindow:
         self._clear(0)
 
     def _clear(self, tick):
+        if self.details:
+            self.details.clear()
         self._begin = tick
         self._peak_output = self._peak_total = 0.
         self._delta = dict.fromkeys(FIELDS, 0)
 
-    def _add(self, row):
+    def _add(self, session, row):
         # Final-only accounting keeps measuredOutput <= output for streaming updates.
         cached = min(row.inputs, row.cached or 0)
         writes = min(row.writes, row.inputs - cached)
@@ -37,8 +41,10 @@ class PreviewWindow:
                   row.output if row.duration else 0, round(row.duration * 1000))
         for key, value in zip(FIELDS, values):
             self._delta[key] += value
+        if self.details:
+            self.details.add(session, row, dict(zip(FIELDS, values)))
 
-    def sample(self, activity, remote, now, tick=None, *, interval=5, heartbeat=50):
+    def sample(self, activity, remote, now, tick=None, *, interval=5, heartbeat=50, prices=BUNDLED):
         tick = time.monotonic() if tick is None else tick
         active = {host: s for host, s in remote.items() if s.status == "online"}
         online = {None, *active}
@@ -49,6 +55,8 @@ class PreviewWindow:
             self._last_active = None
             self._clear(tick)
         self._last = tick
+        if self.details:
+            self.details.tick(now, prices)
         joined = online - self._online
         for host in joined:
             self._since[host] = now
@@ -89,7 +97,7 @@ class PreviewWindow:
                             break
                     if replaced:
                         continue
-                self._add(row)
+                self._add(session, row)
         rates = dict(generating=0, tools=0, active=0)
         output = total = estimated = 0.
         for s in live_sessions(sessions, now):
@@ -97,10 +105,18 @@ class PreviewWindow:
             rates["active"] += 1
             if phase in ("generating", "tools"):
                 rates[phase] += 1
-            rate, guess, _, _ = agent_rate(self._recent, s, phase, now)
+            # The dashboard can retain its rolling 3 s history. Each report
+            # starts at this run's first sample (or the host's rejoin time).
+            since = self._since[s.host]
+            rate, guess, _, _ = agent_rate(self._recent, s, phase, now, since=since)
             output += rate
             estimated += guess
-            total += agent_rate(self._recent, s, phase, now, total=True)[0]
+            combined = agent_rate(self._recent, s, phase, now, total=True, since=since)[0]
+            total += combined
+            if self.details:
+                self.details.agent(s, phase, rate, combined, guess, self._recent.get(s.identity, []), since)
+        if self.details:
+            self.details.finish_tick()
         output, total = min(output, 1e9), min(total, 1e9)
         self._peak_output = max(self._peak_output, output)
         self._peak_total = max(self._peak_total, total)
@@ -108,7 +124,7 @@ class PreviewWindow:
                     estimatedShare=round(min(1., estimated/output), 3) if output else 0., agents=rates)
         # connected is local UI metadata. It is never part of a report.
         result = dict(connected=len(online), live=live)
-        if rates["generating"] or rates["tools"] or output or self._delta["requests"]:
+        if rates["generating"] or rates["tools"] or output or self._delta["requests"] or (self.details and self.details.calls):
             self._last_active = tick
         if self._last_active is None:
             self._clear(tick)
@@ -121,6 +137,8 @@ class PreviewWindow:
                                    peak=dict(outputTokS=round(self._peak_output, 1),
                                              totalTokS=round(self._peak_total, 1)),
                                    delta=self._delta)
+            if self.details:
+                result["previewDetails"] = self.details.report()
             self._clear(tick)
             if quiet >= 600:
                 self._last_active = None
