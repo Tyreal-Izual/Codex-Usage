@@ -4,6 +4,46 @@ import XCTest
 @testable import UsageMac
 
 final class NeonDashboardTests: XCTestCase {
+    @MainActor func testOverviewScrollPausesDockEffectsUntilVisibleAndSettled() async throws {
+        _ = NSApplication.shared
+        let model = DashboardModel(demo: true)
+        let monitor = LocalMonitor(model: model)
+        monitor.neon.enabled = true
+        monitor.dashboardInFullScreen = true
+        let host = NSHostingView(rootView: ScrollView {
+            VStack(spacing: 0) {
+                NeonDashboardDock(monitor: monitor).frame(width: 376, height: 376)
+                Color.clear.frame(height: 1200)
+            }
+        }.frame(width: 420, height: 480))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 480),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(220))
+        let slot = try XCTUnwrap(monitor.activeNeonDock)
+        let clip = try XCTUnwrap(slot.enclosingScrollView?.contentView)
+        XCTAssertFalse(monitor.dockEffectsPaused)
+        clip.scroll(to: NSPoint(x: 0, y: 75))
+        XCTAssertTrue(monitor.dockEffectsPaused)
+        try await Task.sleep(for: .milliseconds(220))
+        XCTAssertFalse(monitor.dockEffectsPaused)
+        clip.scroll(to: NSPoint(x: 0, y: 780))
+        try await Task.sleep(for: .milliseconds(220))
+        XCTAssertTrue(monitor.dockEffectsPaused)
+        XCTAssertTrue(monitor.activeNeonDock === slot)
+        clip.scroll(to: .zero)
+        try await Task.sleep(for: .milliseconds(220))
+        XCTAssertFalse(monitor.dockEffectsPaused)
+        clip.scroll(to: NSPoint(x: 0, y: 80))
+        monitor.detachCockpit(from: slot)
+        XCTAssertFalse(monitor.dockEffectsPaused)
+        monitor.setDockEffectsPaused(true, from: slot)
+        XCTAssertFalse(monitor.dockEffectsPaused)
+    }
+
     func testHeldDevicePreservesTraceAndRemoteOnlyAvailabilityUntilExpiry() {
         let history = NeonBoardHistory()
         let devices: [UsageScope] = [.remote("lab")]
@@ -213,6 +253,7 @@ final class NeonDashboardTests: XCTestCase {
         let monitor = LocalMonitor(model: model)
         monitor.neon.enabled = true
         monitor.neon.ignoreClicks = true
+        monitor.neon.opacity = 0
         monitor.neon.positions = ["saved": CGPoint(x: 200, y: 300)]
         let saved = monitor.neon
         let first = NSView(frame: NSRect(x: 0, y: 0, width: 376, height: 376))

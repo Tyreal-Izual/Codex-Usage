@@ -5,10 +5,10 @@ import Observation
 /// Each source mix has its own deadline, based on elapsed time rather than polls.
 @Observable
 final class SpeedPeaks {
-    private static let hour: TimeInterval = 3600
-    private static let firstDrop = 3 * hour // Two protected hours, then one full hour.
+    private static let firstDrop: TimeInterval = 60 * 60
+    private static let dropInterval: TimeInterval = 30 * 60
     private static let step = 5.0
-    private static let key = "liveSpeedPeaks.v2"
+    private static let key = "liveSpeedPeaks.v3"
 
     private struct Snapshot: Codable {
         let values: [String: Double]
@@ -26,8 +26,12 @@ final class SpeedPeaks {
     init(_ saved: [String: Double] = [:], defaults: UserDefaults? = nil, automatic: Bool = true, at now: Date = .now) {
         self.defaults = defaults
         let state = defaults?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) }
+        // v2 stores only the next deadline, which could be the initial drop
+        // or any later step. Preserve the scale without replaying old timers.
+        let previous = defaults?.data(forKey: "liveSpeedPeaks.v2").flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) }
         let legacy = defaults?.dictionary(forKey: "liveSpeedPeaks.v1") as? [String: Double]
-        values = (state?.values ?? legacy ?? saved).filter { OrbSource.choices.contains($0.key) && Self.valid($0.value) }
+        let initial = state?.values ?? previous?.values ?? legacy ?? saved
+        values = initial.filter { OrbSource.choices.contains($0.key) && Self.valid($0.value) }
         let reference = min(state?.pausedAt ?? now, now)
         for source in values.keys {
             // A legacy peak has no timestamp. Give it the complete grace period.
@@ -71,8 +75,8 @@ final class SpeedPeaks {
             dirty = true
         }
         guard elapsed >= 0 else { return current }
-        let steps = 1 + floor(elapsed / Self.hour)
-        deadlines[source] = due.addingTimeInterval(steps * Self.hour)
+        let steps = 1 + floor(elapsed / Self.dropInterval)
+        deadlines[source] = due.addingTimeInterval(steps * Self.dropInterval)
         return max(SpeedScale.minimum, current - Self.step * steps)
     }
 

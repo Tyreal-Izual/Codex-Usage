@@ -2,6 +2,16 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## v0.3.9
+
+Build 55 · Five simulated machines share a single row. The example shows the second through fourth cards after scrolling one step to the right. One machine is offline.
+
+构建 55 · 示例使用五台模拟设备，其中一台离线。向右移动一张后，窗口显示第 2 至第 4 台设备。
+
+| View / 界面 | English | 中文 |
+| --- | --- | --- |
+| Overview → SSH hardware / 总览 → SSH 硬件监控 | [Horizontal scrolling](../img/macos/ssh-scroll-en.png) | [横向浏览设备](../img/macos/ssh-scroll-zh.png) |
+
 ## v0.3.8
 
 Build 53 · In this simulated session, the first connection and one reconnect both reused the existing device identity. That gives two identity reuses, one reconnect and zero registration requests. The green count shows acknowledged reports.

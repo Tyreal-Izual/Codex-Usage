@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.8
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.9
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.8) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.9) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.8 · 构建 53](CHANGELOG.md#v038)** 在公开上报重连时复用原设备身份，减少重复注册。可在[设置 → API](docs/screenshots.md#v038)查看重连、注册和限流次数。使用 v0.3.3 至 v0.3.7 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
+> **[v0.3.9 · 构建 55](CHANGELOG.md#v039)** 优化了坐舱嵌入时的总览滚动，调整了自动量程的下降时间，并支持横向浏览[多台 SSH 设备](docs/screenshots.md#v039)。使用 v0.3.3 至 v0.3.8 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
 
 ## 手动安装
 
@@ -101,6 +101,8 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 **全屏总览**　启用坐舱后，在总览按 `⌃⌘F` 进入 macOS 全屏。[实时坐舱](img/macos/overview-cockpit-zh.png)会自动嵌入额度和近 30 天用量历史之间，额度区约占可用宽度的四分之一。空间不足时，历史图移到下一行。多屏时，只要全屏总览仍可见，切到另一块屏幕操作时坐舱就会留在总览里。隐藏或完全遮住窗口、切走总览所在的桌面空间、离开总览或退出全屏后，坐舱会在原位置恢复悬浮。单屏时切换应用仍会恢复悬浮。桌面透明度、空闲淡出和鼠标穿透仅在悬浮时生效。独立的悬浮球不受影响。
 
+滚动总览或坐舱移出可视区域时，嵌入式坐舱会暂停装饰动画，速度、排名和曲线继续更新。停止滚动且坐舱可见时，动画自动恢复。
+
 打开 **设置 → 悬浮窗 → 霓虹坐舱**。独立看板默认关闭。无需开启就能预览三种尺寸和日夜外观，预览使用模拟数据，可随时暂停。启用后按「连接」选定的设备范围显示实时排名，来源可选择 Codex、Claude 或两者合计。悬浮球可以单独开启。
 
 在 [**Agent 排行**](img/macos/ranking-zh.png) 中可调整默认显示行数和自动归位时间。默认显示前三组，滚动可查看其余分组，停止操作 5 秒后回到榜首。归位时间可选 1–60 秒，查看子任务弹窗时暂停计时。280、340、420 pt 坐舱分别最多显示 3、5、7 行。切到小尺寸会暂时限制行数，切回大尺寸会恢复之前的选择。
@@ -140,9 +142,9 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 **自动量程** 从 0 开始。首次达到 0.5 tok/s 的实时读数会点满表盘。各来源组合按所选设备同一时刻的合计速度独立计时，包含生成中的估算。菜单栏、悬浮球和坐舱沿用相同的 13 档比例。
 
-速度达到或超过当前满格值时，量程跟随读数并重新计时。连续 2 小时未触顶后，每满 1 小时下调 5 tok/s，最低为 0.5 tok/s。例如 10:00 触顶 200，之后一直低于满格，13:00 降到 195，14:00 降到 190。若 14:30 达到 190，则最早 17:30 再次下调。
+连续 1 小时未触顶，量程下调 5 tok/s，此后每 30 分钟再降 5 tok/s，最低为 0.5 tok/s。例如 10:00 最后一次触顶 200，11:00 降到 195，11:30 降到 190。达到或超过当前量程会重新开始 1 小时计时。
 
-空闲、休眠和退出期间的时间会在下次读取时计入。切换到「固定」会暂停计时。在 **设置 → 悬浮窗** 点击「重置峰值」可清空当前来源的量程和计时。首次升级会保留旧版满格值，从升级后首次启动开始计时。今日实测峰值、历史统计和 API 报文不受影响。
+空闲、休眠和退出期间的时间会在下次读取时计入。切换到「固定」会暂停计时。在 **设置 → 悬浮窗** 点击「重置峰值」可清空当前来源的量程和计时。从旧版升级会保留原有满格值，首次启动新版时重新开始 1 小时计时。今日实测峰值、历史统计和 API 报文不受影响。
 
 - 打开 **设置 → 特效 → 预览特效**，并排观看悬浮球和菜单栏仪表的 8 秒模拟演示。将「预览载具」设为「自动切换」可观看变速过程，也可以选定一种造型，观察它在固定速度下的动作。预览无需开启桌面悬浮球，也不计入用量。
 - 「鼠标穿透」会停用悬停、点击和拖动。在设置中选中对应的球即可关闭穿透。「重置位置」将该球移至键盘焦点所在屏幕。仅切换焦点不会移动悬浮球。
@@ -224,7 +226,9 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 ## SSH 硬件监控
 
-在 **设置 → 连接** 添加 SSH 主机后，打开 **总览 → SSH 硬件监控 → 配置监控**，也可以直接在「连接」中配置。每台主机默认关闭，可选择 Linux 或 Windows 并填写本机显示名称。最多同时启用 16 台。硬件采集由 Usage 自动管理，无需另开终端。
+在 **设置 → 连接 → SSH 硬件监控** 为要监控的机器选择 Linux 或 Windows，并按需填写显示名称。每台主机默认关闭，最多同时启用 16 台。硬件采集由 Usage 自动管理，无需另开终端。
+
+没有启用设备时，总览隐藏整个硬件监控栏。启用 4 台及以上时，[所有卡片保持在一行](img/macos/ssh-scroll-zh.png)，横向滑动或点击左右箭头即可切换。窄窗口会自动减少每次显示的卡片数量。离线设备保留位置。总览的「配置监控」也能修改选择。
 
 在[配置监控](img/macos/ssh-order-zh.png)中拖动左侧手柄，或点击右侧上下箭头，即可调整卡片顺序。总览立即同步，重启后保留。暂时关闭的主机会保留原位置。调整顺序不影响 SSH 连接、实时测速和历史筛选。
 

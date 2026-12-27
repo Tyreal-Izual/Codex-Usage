@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.8
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.9
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.8) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.9) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.8 · Build 53](CHANGELOG.md#v038)** reuses your device identity after a reporting interruption. [Settings → API](docs/screenshots.md#v038) shows when Usage reconnects, registers or encounters a rate limit. To upgrade from v0.3.3–v0.3.7, choose **Settings → About → Software update → Update and Restart**.
+> **[v0.3.9 · Build 55](CHANGELOG.md#v039)** improves scrolling with a docked cockpit, updates automatic scaling and puts four or more [SSH hardware cards](docs/screenshots.md#v039) in a single scrollable row. To upgrade from v0.3.3–v0.3.8, choose **Settings → About → Software update → Update and Restart**.
 
 ## Download
 
@@ -103,6 +103,8 @@ Choose **Rebuild** beside the saved-day notice to replace the saved totals for t
 
 **Full-screen Overview** · With the cockpit enabled, enter macOS full screen on Overview. The [live cockpit](img/macos/overview-cockpit-en.png) moves between the limits and 30-day history. Limits take about a quarter of the available width. History moves below the cockpit if the display is narrow. With multiple displays, the cockpit stays embedded while full-screen Overview remains visible, even when another app has focus on a different display. Hiding or fully covering the window, switching away from its Space, leaving Overview or exiting full screen restores the floating panel at its saved position. On a single display, switching apps also restores the panel. Desktop opacity, idle fading and click-through apply only when floating. The round meters remain independent.
 
+While you scroll Overview or the docked cockpit is out of view, its decorative animations pause. Rates, rankings and the live trace keep updating. Animations resume once scrolling stops and the cockpit is visible.
+
 Open **Settings → Floating windows → Neon cockpit**. This independent ranking board starts off. Preview the three sizes and day or night appearance without turning it on. The settings sample runs on simulated data. The live board follows the devices selected in Connections. Choose Codex, Claude or both independently of the floating meter.
 
 Under [**Agent ranking**](img/macos/ranking-en.png), choose the visible row count and the delay before returning to the top. Defaults are 3 rows and 5 seconds. The 280, 340 and 420 pt panels fit up to 3, 5 and 7 rows respectively. A smaller panel temporarily caps the count. Scroll for more agents. The delay is adjustable from 1 to 60 seconds and pauses while a subagent popover is open.
@@ -142,9 +144,9 @@ Open [**Settings → Floating windows → Floating meter**](img/macos/meters-en.
 
 **Automatic scale** starts at zero. The first live rate of at least 0.5 tok/s fills the dial. Each source mix tracks the simultaneous sum across selected devices, including in-flight estimates. The menu, meters and cockpit retain the same 13 tier proportions.
 
-Reaching or exceeding the current limit sets it to the live rate and restarts the clock. After two hours below the limit, each additional full hour lowers it by 5 tok/s, down to 0.5 tok/s. A limit of 200 reached at 10:00 drops to 195 at 13:00 and 190 at 14:00. Reaching 190 at 14:30 postpones the next drop until 17:30.
+After one hour below full scale, the scale drops by 5 tok/s. It drops by another 5 every 30 minutes, down to 0.5 tok/s. A scale of 200 last reached at 10:00 falls to 195 at 11:00 and 190 at 11:30. Reaching or exceeding the current scale restarts the one-hour timer.
 
-Idle time, sleep and time away count on the next reading. **Fixed** pauses the clock. **Settings → Floating windows → Reset peak** clears the selected mix and its timer. Existing limits start a fresh clock at first launch after upgrading. Daily measured peaks, history and API reports stay independent.
+Idle time, sleep and time away count on the next reading. **Fixed** pauses the clock. **Settings → Floating windows → Reset peak** clears the selected mix and its timer. Upgrading from an earlier version keeps your existing limits and starts a fresh one-hour timer on first launch. Daily measured peaks, history and API reports stay independent.
 
 - **Settings → Effects → Preview effects** plays an eight-second simulation of the floating meter and menu dial side by side. Set **Vehicle** to **Automatic** for a speed sweep, or pick a model to watch it in motion at a steady rate. The preview works with the meter disabled and leaves usage totals unchanged.
 - Click-through disables hover, clicks and dragging. Turn it off for the selected meter in Settings. **Reset position** moves it to the focused screen. Changing keyboard focus alone leaves the meter in place.
@@ -224,7 +226,9 @@ Stop in Settings or from the API button in the menu. Closing the window keeps Us
 
 ## SSH hardware
 
-Add your SSH hosts in **Settings → Connections**. Under **SSH hardware**, select Linux or Windows for each machine and optionally enter a local display name. You can also use **Configure** in Overview. Monitoring starts off for each host. Usage manages up to 16 enabled machines without a separate terminal.
+In **Settings → Connections → SSH hardware**, select Linux or Windows for each machine you want to monitor. Each host starts off, with an optional local display name. Usage supports up to 16 enabled machines without a separate terminal.
+
+Overview hides SSH hardware until you enable a machine. With four or more enabled, scroll horizontally or use the left and right arrows to browse [one row of device cards](img/macos/ssh-scroll-en.png). Narrow windows show fewer cards at a time. Offline machines keep their place. Use **Configure** in Overview to change the selection.
 
 In [Configure](img/macos/ssh-order-en.png), drag a row by the left handle or click its up and down arrows. Overview updates immediately and remembers the order on this Mac. Turning off a host hides its card and preserves its position. Reordering leaves SSH connections and usage filters unchanged.
 

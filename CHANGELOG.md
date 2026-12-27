@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.9
+
+**Apple silicon · macOS 14.4+ · Build 55** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.9) · [Screenshots / 界面](docs/screenshots.md#v039)
+
+### English
+
+- **Smoother Overview scrolling.** The docked cockpit pauses decorative motion while you scroll or when it is out of view. Live speed, agent rankings and the 30-second trace keep updating.
+- **Automatic scale** drops by 5 tok/s after one hour below full scale, then by another 5 every 30 minutes. Reaching the limit restarts the timer. Upgrading keeps existing limits and starts a new one-hour timer. Fixed scales and daily measured peaks stay unchanged.
+- **SSH hardware** shows four or more enabled machines in a single row. Scroll horizontally or use the arrows to move one card at a time. Offline devices keep their place.
+- **No enabled machines?** Overview hides the entire hardware panel. Enable the first device in Settings → Connections → SSH hardware.
+- **Upgrade** from v0.3.3 through v0.3.8 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **总览滚动** 嵌入式坐舱在滚动期间及移出可视区域后暂停装饰动画，实时速度、任务排行和 30 秒曲线继续更新。停止滚动且坐舱可见时恢复动画。
+- **自动量程** 连续 1 小时未触顶时下调 5 tok/s，此后每 30 分钟再降 5 tok/s。再次触顶会重新计时。升级时保留已有量程，并从首次启动新版起重新计时。固定量程和今日实测峰值不受影响。
+- **SSH 硬件监控** 启用 4 台及以上设备时，卡片保持在一行。横向滑动或点击左右箭头即可逐台浏览，离线设备保留原有位置。
+- **自动隐藏** 没有启用设备时，总览隐藏整个硬件监控栏。可从「设置 → 连接 → SSH 硬件监控」启用第一台设备。
+- **升级方式** v0.3.3 至 v0.3.8 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.8
 
 **Apple silicon · macOS 14.4+ · Build 53** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.8) · [Screenshots / 界面](docs/screenshots.md#v038)

@@ -107,6 +107,7 @@ struct NeonArtwork: View {
     let leader: TimeInterval
     let record: TimeInterval
     let margin: CGFloat
+    var paused = false
     @State private var clock = NeonClock()
     @State private var boost = false
 
@@ -118,7 +119,7 @@ struct NeonArtwork: View {
         ZStack {
             NeonDeck(ink: ink, lit: effects != .off, margin: margin).equatable()
             if moving {
-                TimelineView(.animation(minimumInterval: 1 / fps)) { timeline in
+                TimelineView(.animation(minimumInterval: 1 / fps, paused: paused)) { timeline in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     Canvas { c, size in
                         let rect = CGRect(origin: .zero, size: size).insetBy(dx: margin, dy: margin)

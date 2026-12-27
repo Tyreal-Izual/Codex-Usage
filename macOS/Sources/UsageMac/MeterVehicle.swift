@@ -51,6 +51,7 @@ struct MeterVehicle: View {
     let color: Color
     let light: Bool
     let effects: OrbEffects
+    var paused = false
     @State private var motion = VehicleMotion()
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -59,7 +60,7 @@ struct MeterVehicle: View {
             let velocity = effects == .off ? 0 : VehicleMotion.speed(
                 tier: tier, rate: speed, scale: scale, range: model.motion.speed)
             TimelineView(.animation(minimumInterval: effects == .soft ? 1 / 24 : 1 / 40,
-                                    paused: velocity == 0)) { timeline in
+                                    paused: paused || velocity == 0)) { timeline in
                 let time = timeline.date.timeIntervalSinceReferenceDate
                 let frame = VehicleFrame(library: library, model: model, tier: tier, color: color,
                                          light: light, contrast: contrast == .increased, effects: effects,

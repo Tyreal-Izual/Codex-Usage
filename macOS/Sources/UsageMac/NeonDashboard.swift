@@ -130,19 +130,70 @@ struct NeonDashboardDock: NSViewRepresentable {
     func updateNSView(_ slot: Slot, context: Context) {}
 
     static func dismantleNSView(_ slot: Slot, coordinator: ()) {
+        slot.stopObserving()
         slot.monitor?.detachCockpit(from: slot)
         slot.monitor = nil
     }
 
     final class Slot: NSView {
         weak var monitor: LocalMonitor?
+        private weak var clip: NSClipView?
+        private var lastBounds: CGRect?
+        private var resumeAt = ContinuousClock.now
+        private var resume: Task<Void, Never>?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            stopObserving()
             DispatchQueue.main.async { [weak self] in
                 guard let self, let monitor = self.monitor else { return }
-                if self.window != nil { monitor.attachCockpit(to: self) }
-                else { monitor.detachCockpit(from: self) }
+                guard self.window != nil else { monitor.detachCockpit(from: self); return }
+                monitor.attachCockpit(to: self)
+                self.observeViewport()
             }
+        }
+
+        // Observe the enclosing Overview clip only. The ranking list inside
+        // the hosted board has its own independent scroll view.
+        private func observeViewport() {
+            guard let viewport = enclosingScrollView?.contentView, viewport !== clip else { return }
+            clip = viewport
+            lastBounds = viewport.bounds
+            viewport.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(viewportChanged),
+                name: NSView.boundsDidChangeNotification, object: viewport)
+            monitor?.setDockEffectsPaused(!inViewport, from: self)
+        }
+
+        private var inViewport: Bool {
+            guard let clip, window != nil else { return false }
+            return bounds.intersects(convert(clip.bounds, from: clip))
+        }
+
+        @objc private func viewportChanged() {
+            guard let clip, lastBounds != clip.bounds else { return }
+            lastBounds = clip.bounds
+            monitor?.setDockEffectsPaused(true, from: self)
+            resumeAt = .now.advanced(by: .milliseconds(140))
+            guard resume == nil else { return }
+            // One sleeper per gesture, including mouse wheels, scrollbar
+            // drags and momentum. No per-pixel SwiftUI state changes.
+            resume = Task { @MainActor [weak self] in
+                while let due = self?.resumeAt, due > .now {
+                    do { try await Task.sleep(until: due, clock: .continuous) } catch { return }
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.resume = nil
+                self.monitor?.setDockEffectsPaused(!self.inViewport, from: self)
+            }
+        }
+
+        func stopObserving() {
+            resume?.cancel()
+            resume = nil
+            NotificationCenter.default.removeObserver(self)
+            clip = nil
+            lastBounds = nil
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? {

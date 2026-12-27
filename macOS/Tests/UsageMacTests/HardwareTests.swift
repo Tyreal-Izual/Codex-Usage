@@ -1,8 +1,67 @@
+import AppKit
 import SwiftUI
 import XCTest
 @testable import UsageMac
 
 final class HardwareTests: XCTestCase {
+    func testHardwareRowShowsOneToThreeWholeCards() {
+        for (width,count) in [(220.0,1), (495,1), (496,2), (749,2), (750,3), (1252,3)] {
+            XCTAssertEqual(HardwareRow.columns(in:width),count)
+            let card = HardwareRow.cardWidth(in:width)
+            XCTAssertEqual(CGFloat(count) * card + CGFloat(count-1) * HardwareRow.spacing, width, accuracy:0.01)
+            XCTAssertGreaterThanOrEqual(card,min(width,HardwareRow.minimumWidth))
+        }
+    }
+
+    @MainActor func testDisabledHardwareLeavesNoHeaderAndFourthHostScrollsHorizontally() async throws {
+        _ = NSApplication.shared
+        let name = "HardwareScrollTest." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let hosts = (1...16).map { "fixture-\($0)" }
+        defaults.set(hosts, forKey:"sshHosts")
+        let model = DashboardModel(defaults:defaults, demo:false)
+        let view = NSHostingView(rootView: VStack(spacing:14) {
+            Color.clear.frame(height:10)
+            HardwarePanel(model:model)
+            Color.clear.frame(height:10)
+        }.frame(width:856))
+        let w = NSWindow(contentRect:NSRect(x:0,y:0,width:856,height:380), styleMask:.borderless,
+                         backing:.buffered, defer:false)
+        w.isReleasedWhenClosed = false
+        w.contentView = view
+        defer { w.close() }
+        func scroller(_ root: NSView) -> NSScrollView? {
+            if let scroll = root as? NSScrollView { return scroll }
+            for child in root.subviews {
+                if let scroll = scroller(child) { return scroll }
+            }
+            return nil
+        }
+        for count in [0,3,4,16,2,0] {
+            model.hardwarePlatforms = Dictionary(uniqueKeysWithValues: hosts.prefix(count).map { ($0,"linux") })
+            try await Task.sleep(for:.milliseconds(130))
+            view.layoutSubtreeIfNeeded()
+            if count == 0 { XCTAssertEqual(view.fittingSize.height, 34, accuracy:1) }
+            if count <= 3 {
+                XCTAssertNil(scroller(view))
+            } else {
+                let scroll = try XCTUnwrap(scroller(view))
+                let document = try XCTUnwrap(scroll.documentView)
+                let expected = CGFloat(count) * (HardwareRow.cardWidth(in:scroll.contentSize.width) + 12) - 12
+                XCTAssertEqual(document.frame.width,expected,accuracy:2)
+                XCTAssertGreaterThan(scroll.contentSize.height,100)
+                XCTAssertLessThan(view.fittingSize.height,360)
+                let before = scroll.contentView.bounds.minX
+                let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:2,
+                                                  wheel1:0,wheel2:-70,wheel3:0))
+                document.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent:event)))
+                try await Task.sleep(for:.milliseconds(140))
+                XCTAssertGreaterThan(scroll.contentView.bounds.minX,before)
+            }
+        }
+        XCTAssertEqual(model.sshHosts,hosts)
+    }
     @MainActor
     func testCardOrderSurvivesReloadWithoutChangingTheSSHConfiguration() throws {
         let id = UUID().uuidString

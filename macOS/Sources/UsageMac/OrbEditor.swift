@@ -253,8 +253,8 @@ struct SpeedScaleControls: View {
                 }
             }
             Text(automatic
-                 ? l.text("Each source mix keeps its own limit. After 2 hours below it, the limit drops by 5 tok/s per full hour. Reaching it restarts the timer. Today’s measured peak stays unchanged.",
-                          "各来源组合独立计时。连续 2 小时未触顶后，每满 1 小时下调 5 tok/s。再次触顶时重新计时，不影响今日实测峰值。")
+                 ? l.text("Each source mix has its own scale. After 1 hour below full scale it drops by 5 tok/s, then by 5 every 30 minutes. Reaching it restarts the timer. Today’s measured peak stays unchanged.",
+                          "各来源组合独立计时。连续 1 小时未触顶，量程下调 5 tok/s，此后每 30 分钟再降 5 tok/s。再次触顶时重新计时，不影响今日实测峰值。")
                  : l.text("Each meter has its own fixed scale. The menu bar and cockpit use the primary meter’s setting.",
                           "每个悬浮球可单独设置固定量程，菜单栏和坐舱使用主悬浮球的量程。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

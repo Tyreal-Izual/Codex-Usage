@@ -27,6 +27,7 @@ private struct NeonSurface: View {
                               online: LiveDeviceStatus.contributors(devices: monitor.model.liveDevices, data: monitor.data))
         NeonBoard(value:sample, options:options, language:l, scale:scale,
                   effects:monitor.options.effects, light:monitor.neonLight, showCost:monitor.options.showCost,
+                  paused: embedded && monitor.dockEffectsPaused,
                   monitor: monitor, embedded: embedded, history: history, scope: scope, allowExpansion:allowExpansion)
             .id(scope)
             .opacity(!embedded && faded ? monitor.options.fadeFraction : 1)

@@ -36,7 +36,10 @@ struct NeonBoard: View {
     private var side: CGFloat { size.side }
     private var small: Bool { size == .small }
     private var rankHeight: CGFloat { size.rankRowHeight(count: options.visibleRanks) }
-    private var motion: OrbEffects { reduceMotion || paused || contrast == .increased ? .off : effects }
+    // A scrolling dock can keep the decorative layers mounted at rest.
+    // Settings previews and accessibility preferences keep their static style.
+    private var decoration: OrbEffects { reduceMotion || (paused && !embedded) || contrast == .increased ? .off : effects }
+    private var motion: OrbEffects { paused ? .off : decoration }
     private var heat: Double { MeterPalette.heat(value.speed, scale: scale) }
     private var ink: NeonInk { NeonInk(light: light, contrast: contrast == .increased, heat: heat) }
     private var glow: Bool { effects != .off && !light && !ink.contrast }
@@ -44,8 +47,8 @@ struct NeonBoard: View {
 
     var body: some View {
         ZStack {
-            NeonArtwork(ink: ink, effects: effects, active: value.active && motion != .off,
-                        burst: burst, leader: leader, record: record, margin: Self.margin)
+            NeonArtwork(ink: ink, effects: effects, active: value.active && decoration != .off,
+                        burst: burst, leader: leader, record: record, margin: Self.margin, paused: paused)
             VStack(alignment: .leading, spacing: 0) {
                 hero
                 speedBar.frame(height: 7).padding(.top, 6)
@@ -194,8 +197,8 @@ struct NeonBoard: View {
         .backgroundPreferenceValue(NeonSpeedBounds.self) { anchor in
             if let anchor, value.available {
                 GeometryReader { proxy in
-                    NeonVehicle(tier: tier, speed: value.speed, scale: scale, ink: ink, motion: motion,
-                                placement: NeonVehiclePlacement(area: proxy.size, readout: proxy[anchor]))
+                    NeonVehicle(tier: tier, speed: value.speed, scale: scale, ink: ink, motion: decoration,
+                                placement: NeonVehiclePlacement(area: proxy.size, readout: proxy[anchor]), paused: paused)
                 }
                 .frame(width: readoutWidth)
                 .clipped()
@@ -288,21 +291,29 @@ struct NeonBoard: View {
                         .font(.callout)
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).foregroundStyle(ink.secondary)
                 .frame(height: value.available ? 2 * size.rowHeight : size.bodyHeight)
+            } else if embedded && rows.count <= list.viewportRows {
+                // Leave wheel events to Overview when the ranking already fits.
+                VStack(spacing: 0) { rankingRows(list) }
+                    .frame(height: CGFloat(list.viewportRows) * rankHeight)
             } else {
                 NeonRankScroll(animated: motion != .off, inspecting: !list.overflow.isEmpty,
                                returnSeconds: options.returnSeconds, inspector: inspector) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                        groupRow(row, rank: index + 1, overflow: list.overflow)
-                        if row.id == expanded {
-                            ForEach(list.children) { child in rowView(child, nil) }
-                        }
-                    }
+                    rankingRows(list)
                 }
                 .frame(height: CGFloat(list.viewportRows) * rankHeight)
                 .id(options.visibleRanks)
             }
             if value.available {
                 trend.padding(.top, small || compactTrace ? 2 : 5).padding(.bottom, small || compactTrace ? 4 : 7)
+            }
+        }
+    }
+
+    private func rankingRows(_ list: NeonList) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            groupRow(row, rank: index + 1, overflow: list.overflow)
+            if row.id == expanded {
+                ForEach(list.children) { child in rowView(child, nil) }
             }
         }
     }

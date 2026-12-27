@@ -205,6 +205,7 @@ final class LocalMonitor {
     @ObservationIgnored private var orbs: [String: OrbController] = [:]
     @ObservationIgnored private var neonPanel: NeonController?
     @ObservationIgnored private(set) weak var neonDock: NSView?
+    private(set) var dockEffectsPaused = false
     @ObservationIgnored var boardDetail: String?
 
     // A covered Space can defer SwiftUI updates. Restore the panel directly
@@ -219,14 +220,21 @@ final class LocalMonitor {
     var shouldDockCockpit: Bool { dashboardInFullScreen && neon.enabled && neon.autoDock }
     var activeNeonDock: NSView? { shouldDockCockpit ? neonDock : nil }
 
+    func setDockEffectsPaused(_ paused: Bool, from view: NSView) {
+        guard neonDock === view, dockEffectsPaused != paused else { return }
+        dockEffectsPaused = paused
+    }
+
     func attachCockpit(to view: NSView) {
         guard shouldDockCockpit, neonDock !== view else { return }
+        dockEffectsPaused = false
         neonDock = view
         neonPanel?.update()
     }
 
     func detachCockpit(from view: NSView) {
         guard neonDock === view else { return }
+        dockEffectsPaused = false
         neonDock = nil
         if shouldDockCockpit { neonPanel?.update() }
     }
@@ -410,6 +418,7 @@ final class LocalMonitor {
         neonPanel?.close()
         neonPanel = nil
         neonDock = nil
+        dockEffectsPaused = false
         dashboardInFullScreen = false
     }
 
