@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -56,6 +57,10 @@ def synthetic_sample():
                             (folder/"sessions"/"hidden.jsonl").write_text(lines)
                     # A copied log on the Windows fixture must not double the Mac's contribution.
                     (base/hosts[1]/"sessions"/"mirror.jsonl").write_bytes((base/"mac/sessions/hidden.jsonl").read_bytes())
+                    # Discovery uses mtime. Keep the fixture on the simulated noon clock
+                    # even when it is written early in the morning.
+                    for log in base.rglob("*.jsonl"):
+                        os.utime(log, (start + offset, start + offset))
                 for name in hosts[:2]:
                     stream = Stream(base/name,base/name,name)
                     remotes[name]=Snapshot().apply(name,sources,stream.read(sources,start-100),start+offset)

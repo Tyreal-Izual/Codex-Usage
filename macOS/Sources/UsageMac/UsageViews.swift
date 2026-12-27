@@ -5,7 +5,7 @@ struct TokenSummary: View {
     let totals: JSONValue
     let language: Language
     var body: some View {
-        Panel(title: title) {
+        Panel(title: title, symbol: "chart.bar.xaxis") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), alignment: .leading)], spacing: 14) {
                 Metric(title: language.text("Total tokens", "总 token"), value: totals["total_tokens"].display(locale: language.locale))
                 Metric(title: language.text("Input", "输入"), value: totals["input_tokens"].display(locale: language.locale))
@@ -41,18 +41,18 @@ struct LocalDetails: View {
                        updatedAt: UsageScope.local.updatedMilliseconds(in: data, claude: claude),
                        unavailable: models == .null,
                        totalTokens: UsageScope.local.totalTokens(in: data, claude: claude))
-            Panel(title: language.text("Daily history", "每日记录"),
+            Panel(title: language.text("Daily history", "每日记录"), symbol: "calendar",
                   subtitle: claude ? "" : language.text("Session totals grouped by session start date", "按会话开始日期汇总的会话累计量")) {
                 RecordTable(headers: [language.text("Date", "日期"), language.text("Sessions", "会话"), "Tokens", language.text("Input", "输入"), language.text("Output", "输出")],
                             rows: rows(local["daily_usage"].items.reversed(), identity: "date", keys: ["date", "sessions", "total_tokens", "input_tokens", "output_tokens"], language: language), language: language)
             }
             if claude {
-                Panel(title: language.text("Projects", "项目")) {
+                Panel(title: language.text("Projects", "项目"), symbol: "folder") {
                     RecordTable(headers: [language.text("Project", "项目"), language.text("Requests", "请求"), "Tokens"],
                                 rows: rows(local["by_project"].items, identity: "project", keys: ["project", "requests", "total_tokens"], language: language), language: language)
                 }
             }
-            Panel(title: language.text("Top sessions", "用量最多的会话")) {
+            Panel(title: language.text("Top sessions", "用量最多的会话"), symbol: "list.number") {
                 RecordTable(headers: [language.text("Project", "项目"), language.text("Model", "模型"), "Tokens", language.text("Date", "日期"), language.text("Session file", "会话文件")],
                             rows: rows(local[claude ? "top_sessions" : "top_sessions_by_total_tokens"].items, identity: "session_file", keys: ["project", claude ? "models" : "model", "usage.total_tokens", "date", "session_file"], language: language), language: language)
             }
@@ -66,7 +66,7 @@ struct ProfileStatistics: View {
     var body: some View {
         let endpoint = data["endpoints"]["profile"]
         let stats = endpoint["data"]["stats"]
-        Panel(title: language.text("Account statistics", "账户统计")) {
+        Panel(title: language.text("Account statistics", "账户统计"), symbol: "person.crop.circle") {
             if endpoint["ok"].flag == false { Notice(text: endpoint["error"].errorText) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 180))], alignment: .leading, spacing: 16) {
                 Metric(title: language.text("Lifetime tokens", "累计 token"), value: stats["lifetime_tokens"].display(locale: language.locale))

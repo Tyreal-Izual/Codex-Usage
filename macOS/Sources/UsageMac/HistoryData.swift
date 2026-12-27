@@ -15,9 +15,9 @@ enum HistorySource: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .all: DashboardTheme.accent
-        case .codex: Color(red: 0.21, green: 0.82, blue: 0.62)
-        case .claude: Color(red: 0.36, green: 0.7, blue: 1)
-        case .desktop: Color(red: 0.70, green: 0.60, blue: 1)
+        case .codex: MeterAgent.codex.ink(light: false)
+        case .claude: MeterAgent.claude.ink(light: false)
+        case .desktop: MeterPalette.sky
         }
     }
     var trafficSource: HistorySource { self == .desktop ? .claude : self }

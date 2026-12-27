@@ -39,17 +39,15 @@ struct ModelUsage: View {
     var fillHeight = false
     var unavailable = false
     var totalTokens: JSONValue?
-    var detailTitle = ""
-    var showDetails: (() -> Void)?
 
     var body: some View {
         Panel(fillHeight: fillHeight) {
             if let updatedAt, updatedAt.isFinite, updatedAt > 0 {
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                    PanelHeader(title: title, subtitle: subtitle, facts: updateFacts(now: timeline.date)).equatable()
+                    PanelHeader(title: title, subtitle: subtitle, facts: updateFacts(now: timeline.date), symbol: "square.stack.3d.up").equatable()
                 }
             } else {
-                PanelHeader(title: title, subtitle: subtitle, facts: []).equatable()
+                PanelHeader(title: title, subtitle: subtitle, facts: [], symbol: "square.stack.3d.up").equatable()
             }
         } content: {
             cardContent
@@ -59,13 +57,6 @@ struct ModelUsage: View {
     @ViewBuilder var cardContent: some View {
         ModelUsageContent(items: items, tokenKey: tokenKey, countKey: countKey,
                           language: language, unavailable: unavailable, totalTokens: totalTokens).equatable()
-        if let showDetails {
-            Button(action: showDetails) {
-                HStack(spacing: 6) { Text(detailTitle); Image(systemName: "arrow.right") }
-                    .font(.subheadline.weight(.semibold)).padding(.vertical, 5)
-            }
-            .buttonStyle(.plain).foregroundStyle(DashboardTheme.accent)
-        }
     }
 
     func updateFacts(now: Date) -> [PanelFact] {
@@ -133,7 +124,7 @@ private struct ModelShareBar: View {
                 }
             }
         }
-        .frame(height: 14)
+        .frame(height: 8)
         .background(DashboardTheme.track)
         .clipShape(Capsule())
         .accessibilityHidden(true) // Every value is also exposed in the labelled table below.

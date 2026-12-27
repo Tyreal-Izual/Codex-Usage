@@ -66,11 +66,18 @@ enum LimitFormatting {
             .locale(language.locale))
     }
 
-    static func duration(_ seconds: Double?, language: Language) -> String {
+    static func duration(_ seconds: Double?, language: Language, compact: Bool = false) -> String {
         guard let seconds, seconds.isFinite, seconds < Double(Int.max) else { return "—" }
         if seconds <= 0 { return language.text("now", "现在") }
+        if compact && seconds < 60 { return language.text("<1m", "<1分") }
         if seconds < 60 { return language.text("<1 min", "<1 分钟") }
         let minutes = Int(seconds / 60)
+        if compact {
+            return [(minutes / 1440, language.text("d", "天")),
+                    (minutes / 60 % 24, language.text("h", "时")),
+                    (minutes % 60, language.text("m", "分"))]
+                .filter { $0.0 > 0 }.map { "\($0.0)\($0.1)" }.joined(separator: " ")
+        }
         let values = [(minutes / 1440, language.text("day", "天")),
                       (minutes / 60 % 24, language.text("hr", "小时")),
                       (minutes % 60, language.text("min", "分钟"))]
@@ -98,6 +105,48 @@ enum LimitFormatting {
         let remaining = min(100, max(0, 100 - used))
         return provider + " · " + window + " · " + String(format: "%.0f%%", remaining)
             + language.text(" left", " 剩余")
+    }
+}
+
+/// The overview and detail pages share the same window mapping and reset clock.
+struct DashboardLimitWindows {
+    struct Reading: Identifiable {
+        enum Period { case primary, weekly }
+        let id: Period
+        let used: Double?
+        let resetAt: Date?
+        let seconds: TimeInterval
+
+        func title(_ language: Language) -> String {
+            switch seconds {
+            case LimitFormatting.fiveHours: return language.text("5 hours", "5 小时")
+            case LimitFormatting.sevenDays: return language.text("7 days", "7 天")
+            default: return LimitFormatting.duration(seconds, language: language, compact: true)
+            }
+        }
+    }
+
+    let primary: Reading
+    let weekly: Reading
+    var available: [Reading] { [primary, weekly].filter { $0.used?.isFinite == true } }
+
+    init(codex rate: JSONValue, collected: Date?) {
+        let windows = LimitWindows(rate["rate_limit"])
+        primary = Reading(id: .primary, used: windows.primary["used_percent"].number,
+                          resetAt: LimitFormatting.resetAt(windows.primary, collectedAt: collected),
+                          seconds: windows.primary["limit_window_seconds"].number ?? LimitFormatting.fiveHours)
+        weekly = Reading(id: .weekly, used: windows.weekly["used_percent"].number,
+                         resetAt: LimitFormatting.resetAt(windows.weekly, collectedAt: collected),
+                         seconds: windows.weekly["limit_window_seconds"].number ?? LimitFormatting.sevenDays)
+    }
+
+    init(claude rate: JSONValue) {
+        primary = Reading(id: .primary, used: rate["five_hour"]["used_percentage"].number,
+                          resetAt: LimitFormatting.resetAt(rate["five_hour"], collectedAt: nil),
+                          seconds: LimitFormatting.fiveHours)
+        weekly = Reading(id: .weekly, used: rate["seven_day"]["used_percentage"].number,
+                         resetAt: LimitFormatting.resetAt(rate["seven_day"], collectedAt: nil),
+                         seconds: LimitFormatting.sevenDays)
     }
 }
 
@@ -173,7 +222,9 @@ struct ClaudeLimitDetails {
                       help: capturedAt.map { language.text("Captured: ", "采集于：") + dateText($0, language: language) } ?? ""),
             PanelFact(id: "login", label: language.text("CLI Login", "CLI 登录"), value: loginText, tone: loginTone),
             PanelFact(id: "state", label: language.text("Snapshot State", "快照状态"), value: snapshot,
-                      tone: stale == false ? .good : stale == true ? .warning : .normal),
+                      tone: stale == false ? .good : stale == true ? .warning : .normal,
+                      help: stale == true ? language.text("This snapshot is stale. Complete a Claude Code response or run the optional refresher.",
+                                                          "快照已过期。请完成一次 Claude Code 回复，或运行可选的后台刷新工具。") : ""),
             PanelFact(id: "capture", label: language.text("Usage Capture", "用量采集"), value: capture,
                       tone: captureReady == true ? .good : captureReady == false ? .warning : .normal)
         ]

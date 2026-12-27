@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The floating panel and the Settings sample use the same renderer.
+/// The dashboard, floating panel and Settings sample use the same renderer.
 struct NeonBoard: View {
     let value: NeonReading
     let options: NeonOptions
@@ -11,12 +11,15 @@ struct NeonBoard: View {
     var showCost = true
     var paused = false
     var monitor: LocalMonitor?
+    var embedded = false
+    var history: NeonBoardHistory?
+    var scope: NeonScope?
     var allowExpansion: () -> Bool = { true }
     static let margin: CGFloat = 18
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var trace = NeonTrace()
-    @State private var ranking = NeonRanking()
+    @State private var previewHistory = NeonBoardHistory()
     @State private var rows: [NeonAgent] = []
     @State private var expanded: String?
     @State private var burst = 0.0
@@ -25,7 +28,8 @@ struct NeonBoard: View {
     @State private var passes: [String: NeonPass] = [:]
     @State private var inspector = MenuInspector()
     @State private var punch = false
-    @State private var milestone = ""
+    private enum Milestone { case leader, peak }
+    @State private var milestone: Milestone?
 
     private var l: Language { language }
     private var size: NeonSize { options.size }
@@ -60,6 +64,10 @@ struct NeonBoard: View {
             if !motion.hasLightning { clearHighlights() }
         }
         .onDisappear { inspector.close() }
+        .onChange(of: embedded) {
+            inspector.close()
+            expanded = nil
+        }
         .onChange(of: options.performance) { inspector.close() }
         .task(id: passes.values.first?.start) {
             guard !passes.isEmpty else { return }
@@ -77,26 +85,27 @@ struct NeonBoard: View {
             withAnimation(.easeOut(duration: 0.25)) { punch = false }
         }
         .task(id: max(leader,record)) {
-            guard !milestone.isEmpty else { return }
+            guard milestone != nil else { return }
             do { try await Task.sleep(for: .milliseconds(1800)) } catch { return }
-            withAnimation(.easeOut(duration: 0.3)) { milestone = "" }
+            withAnimation(.easeOut(duration: 0.3)) { milestone = nil }
         }
     }
 
     private func clearHighlights() {
         passes = [:]
         punch = false
-        milestone = ""
+        milestone = nil
         burst = 0
         leader = 0
         record = 0
     }
 
     private func update(_ old: NeonReading, _ next: NeonReading) {
-        trace.append(next)
-        var nextRanking = ranking
-        let sorted = nextRanking.update(next.rows)
-        ranking = nextRanking
+        let session = history ?? previewHistory
+        session.update(next, scope: scope)
+        trace = session.trace
+        let nextRanking = session.ranking
+        let sorted = session.rows
         let now = Date.timeIntervalSinceReferenceDate
         let moving = motion != .off
         let rearranged = rows.map(\.id) != sorted.map(\.id)
@@ -118,14 +127,16 @@ struct NeonBoard: View {
         }
         if motion.hasLightning && nextRanking.newLeader {
             leader = now
-            milestone = l.text("New leader", "领跑易主")
+            milestone = .leader
         } else if motion.hasLightning && next.peak > old.peak && old.peak > 0 && now - max(record, leader) > 2 {
             record = now
-            milestone = l.text("New peak", "新峰值")
+            milestone = .peak
         }
     }
 
     private var contextLabel: String {
+        if milestone == .leader { return l.text("New leader", "领跑易主") }
+        if milestone == .peak { return l.text("New peak", "新峰值") }
         let tools = value.tools == 1 ? "1 tool" : "\(value.tools) tools"
         return l.text("· \(value.generating) gen · \(tools)", "· 生成中 \(value.generating) · 工具 \(value.tools)")
     }
@@ -162,12 +173,12 @@ struct NeonBoard: View {
                         .foregroundStyle(ink.accent)
                         .contentTransition(.opacity)
                         .animation(motion == .off ? nil : .easeInOut(duration: 0.2), value: title)
-                    Text(milestone.isEmpty ? contextLabel : milestone)
+                    Text(contextLabel)
                         .font(.system(size:small ? 9 : 10,weight:.semibold))
-                        .foregroundStyle(milestone.isEmpty ? ink.secondary : ink.gold)
+                        .foregroundStyle(milestone == nil ? ink.secondary : ink.gold)
                         .contentTransition(.opacity)
                         .animation(motion == .off ? nil : .easeOut(duration: 0.22), value: milestone)
-                }.minimumScaleFactor(0.74)
+                }.minimumScaleFactor(0.74).id(language)
             }
             .help(value.estimated ? l.text("Includes an in-flight estimate", "含正在生成的估算速度")
                                   : l.text("Measured output over three seconds", "近三秒实测输出速度"))

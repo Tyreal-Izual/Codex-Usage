@@ -142,8 +142,13 @@ struct SettingsView: View {
 
     private var connections: some View {
         Form {
-            if (model.codexEnabled || model.claudeEnabled) && !model.demo {
-                if !model.sshHosts.isEmpty { LiveDeviceSettings(monitor: monitor) }
+            if !model.demo {
+                if !model.sshHosts.isEmpty {
+                    LiveDeviceSettings(monitor: monitor)
+                    Section(language.text("SSH hardware", "SSH 硬件监控")) {
+                        HardwareOptions(model: model)
+                    }
+                }
                 SSHHostSettings(model: model, draft: $sshDraft)
             }
             Section(language.text("Diagnostics", "诊断")) {

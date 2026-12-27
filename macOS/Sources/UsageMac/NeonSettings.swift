@@ -88,6 +88,11 @@ struct NeonSettings: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }
         Section(l.text("Window", "窗口行为")) {
+            Toggle(l.text("Auto-dock in full screen", "全屏总览自动嵌入"), isOn: $monitor.neon.autoDock)
+                .toggleStyle(.switch).accessibilityIdentifier("neon.autoDock")
+            Text(l.text("Turn this off to keep the cockpit floating. When enabled, it stays in a visible full-screen Overview while you work on another display. You can switch from the Overview toolbar.",
+                        "关闭后坐舱保持独立悬浮。开启后，只要全屏总览仍可见，在另一块屏幕操作时坐舱也会留在总览里。可在总览工具栏随时切换。"))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Toggle(l.text("Always on top", "始终置顶"),isOn:$monitor.neon.alwaysOnTop)
                 Spacer()

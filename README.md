@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.4
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.5
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.4) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.5) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.4 · Build 36](CHANGELOG.md#v034)** restores scrolling in the [price table](docs/screenshots.md#v034). On v0.3.3, choose **Settings → About → Software update → Update and Restart**.
+> **[v0.3.5 · Build 43](CHANGELOG.md#v035)** brings limits, 30-day usage and optional SSH hardware monitoring to [Overview](docs/screenshots.md#v035). In full screen, click **Float cockpit** or **Dock cockpit** to choose where the live ranking appears. On v0.3.3 or v0.3.4, choose **Settings → About → Software update → Update and Restart**.
 
 ## Download
 
@@ -98,6 +98,10 @@ Choose **Rebuild** beside the saved-day notice to replace the saved totals for t
 ## Neon cockpit
 
 ![Simulated cockpit with three ranked groups and a 30-second speed chart](img/macos/neon-ranking.png)
+
+**Manual placement** · With the cockpit enabled, click **Float cockpit** next to Refresh in the full-screen Overview toolbar. Click **Dock cockpit** in the same spot to restore automatic docking. You can also toggle **Auto-dock in full screen** in the cockpit’s context menu or under **Settings → Floating windows → Neon cockpit**. Usage remembers your choice on this Mac.
+
+**Full-screen Overview** · With the cockpit enabled, enter macOS full screen on Overview. The [live cockpit](img/macos/overview-cockpit-en.png) moves between the limits and 30-day history. Limits take about a quarter of the available width. History moves below the cockpit if the display is narrow. With multiple displays, the cockpit stays embedded while full-screen Overview remains visible, even when another app has focus on a different display. Hiding or fully covering the window, switching away from its Space, leaving Overview or exiting full screen restores the floating panel at its saved position. On a single display, switching apps also restores the panel. Desktop opacity, idle fading and click-through apply only when floating. The round meters remain independent.
 
 Open **Settings → Floating windows → Neon cockpit**. This independent ranking board starts off. Preview the three sizes and day or night appearance without turning it on. The settings sample runs on simulated data. The live board follows the devices selected in Connections. Choose Codex, Claude or both independently of the floating meter.
 
@@ -184,7 +188,9 @@ Press `⌘,` to open Settings. Use the native toolbar at the top to switch betwe
 | API | Opt-in public reporting, nickname, device ID, local simulation and request inspection. Off at launch. |
 | About | Version and build, software updates, source code, privacy and notices |
 
-The [dashboard](img/macos/overview-en.jpg) orders sections as **Limits → Isambard → Models → Codex Reset Credits → Radar**. Select **Planned maintenance** to read the schedule. Codex and Claude limits each occupy a full row. Model cards sit side by side when space permits. Expand service details, check credit expiry and look for brief highlights when values change.
+The [Overview](img/macos/overview-limits-en.png) shows Codex and Claude limits on the left and the last 30 days of usage on the right. The panels stack in narrow windows or when only one provider is enabled. The summary includes all enabled providers on this Mac and configured SSH hosts. Filters on the full history page stay independent. Switch between daily output, cost and local network traffic. Hover over a day for details or over the API cost for the full estimate.
+
+Click the offline count next to **Usage history** to see which devices are missing and which used a saved sync. **Stale** beside Claude Code means the quota snapshot is out of date. When an account reports only a weekly limit, its bar fills the card width. Click a card header for account and capture details. Click **Back to overview** in the toolbar or press `⌘[` to return. Below the summary are Isambard, model statistics, Codex reset credits and Radar. Select **Planned maintenance** to read the schedule. Changed values briefly light up.
 
 **Back to limits** aligns Codex limits with the top. Startup does this once after loading. Refreshes preserve the scroll position. The colored bar shows remaining quota. The white line shows time remaining and moves every 30 seconds without a fetch. A bar past the line means usage is slower than a steady pace. A shorter bar means faster consumption.
 
@@ -203,6 +209,16 @@ To publish, enable **Share for this launch** and confirm. Usage checks [Codex Ra
 At most one unsent window waits in memory for the previous acknowledgement. The API pane counts expired and replaced windows. No request with an uncertain result is resent. Stop clears the waiting window.
 
 Stop in Settings or from the API button in the menu. Closing the window keeps Usage running. Quit with `⌘Q`. Stopping prevents new requests and does not retract previously delivered data. Read the [privacy guide](docs/privacy.md).
+
+## SSH hardware
+
+Add your SSH hosts in **Settings → Connections**. Under **SSH hardware**, select Linux or Windows for each machine and optionally enter a local display name. You can also use **Configure** in Overview. Monitoring starts off for each host. Usage manages up to 16 enabled machines without a separate terminal.
+
+In [Configure](img/macos/ssh-order-en.png), drag a row by the left handle or click its up and down arrows. Overview updates immediately and remembers the order on this Mac. Turning off a host hides its card and preserves its position. Reordering leaves SSH connections and usage filters unchanged.
+
+[Device cards](img/macos/ssh-hardware-en.png) show the first NVIDIA GPU, VRAM, temperature, power, CPU, RAM and host network rates. A machine participating in the live meter also shows tok/s when available. Click for additional GPUs, core clocks, fans and storage. Missing readings appear as a dash. Old data disappears after three seconds without a sample. Each host reconnects independently.
+
+Linux needs Python 3.7+. Windows hardware monitoring requires PowerShell as the OpenSSH shell. GPU counters require an existing `nvidia-smi`. While expanded on Overview, hardware sampling uses one extra read-only SSH session per enabled host with a one-second target interval. Collapse the panel to pause it independently of usage collection. A separate terminal monitor running at the same time will sample independently.
 
 ## Track Codex and Claude Code on SSH hosts
 

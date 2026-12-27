@@ -144,31 +144,37 @@ struct HostModelOverview: View {
         let hasIssue = data["status"].items.contains { !$0["error"].text.isEmpty && (host == nil || $0["host"].text == host) }
 
         Panel(fillHeight: true) {
-            HStack(spacing: 6) {
-                Text(usage.title).font(.headline.weight(.bold))
-                    .accessibilityAddTraits(.isHeader).fixedSize()
-                Group {
-                    if waiting {
-                        Text(language.text("Waiting for SSH", "等待 SSH")).help(usage.subtitle)
-                            .font(.caption).foregroundStyle(DashboardTheme.muted).lineLimit(1)
-                    } else {
-                        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                            HostHeaderUpdate(scope: scope, updatedAt: usage.updatedAt, now: timeline.date, language: language)
+            Button(action: showDetails) {
+                HStack(spacing: 6) {
+                    DashboardTitle(text: usage.title, source: claude ? .claude : .codex).fixedSize()
+                    Group {
+                        if waiting {
+                            Text(language.text("Waiting for SSH", "等待 SSH")).help(usage.subtitle)
+                                .font(.caption).foregroundStyle(DashboardTheme.muted).lineLimit(1)
+                        } else {
+                            TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                                HostHeaderUpdate(scope: scope, updatedAt: usage.updatedAt, now: timeline.date, language: language)
+                            }
                         }
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if hasIssue {
-                    let hint = language.text("Partial or cached", "部分数据暂缺或来自缓存")
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(DashboardTheme.warning)
-                        .help(hint).accessibilityLabel(hint)
-                }
-                Text(split?.compact ?? scopeName)
-                    .font(.subheadline.weight(.semibold)).monospacedDigit()
-                    .lineLimit(1).truncationMode(.middle)
-                    .fixedSize(horizontal: split != nil, vertical: true).help(totalHelp).accessibilityLabel(totalHelp)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if hasIssue {
+                        let hint = language.text("Partial or cached", "部分数据暂缺或来自缓存")
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(DashboardTheme.warning)
+                            .help(hint).accessibilityLabel(hint)
+                    }
+                    Text(split?.compact ?? scopeName)
+                        .font(.subheadline.weight(.semibold)).monospacedDigit()
+                        .lineLimit(1).truncationMode(.middle)
+                        .fixedSize(horizontal: split != nil, vertical: true).help(totalHelp).accessibilityLabel(totalHelp)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        .foregroundStyle(DashboardTheme.muted).accessibilityHidden(true)
+                }.contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(language.text("Open model details", "查看模型详情"))
+            .help(totalHelp)
         } content: {
             if waiting, let error = model.reportState(hostReport).error { Notice(text: error) }
             SourceSection(report: report, model: model, fillHeight: true) { _ in usage.cardContent }
@@ -185,12 +191,10 @@ struct HostModelOverview: View {
             subtitle = language.text("Session logs across hosts", "各主机会话日志")
         }
         let title = claude ? language.text("Claude Code Models", "Claude Code 模型") : language.text("Codex Models", "Codex 模型")
-        let detail = claude ? language.text("View full Claude Code details", "查看 Claude Code 完整详情")
-                            : language.text("View full Codex details", "查看 Codex 完整详情")
         return ModelUsage(title: title, items: items.items, tokenKey: claude ? "total_tokens" : "tokens_used",
                           countKey: claude ? "requests" : "threads", language: language, subtitle: subtitle,
                           updatedAt: scope.updatedMilliseconds(in: data, claude: claude), fillHeight: true,
-                          unavailable: items == .null, totalTokens: total, detailTitle: detail, showDetails: showDetails)
+                          unavailable: items == .null, totalTokens: total)
     }
 }
 
@@ -268,7 +272,7 @@ private struct HostHistory: View {
                            language: language, subtitle: modelSource, totalTokens: claude ? summary["totals"]["total_tokens"] : nil)
             }
             if summary != .null {
-                Panel(title: language.text("Daily history", "每日记录"),
+                Panel(title: language.text("Daily history", "每日记录"), symbol: "calendar",
                       subtitle: claude ? language.text("Usage grouped by request date", "按请求日期汇总用量")
                                     : language.text("Session totals grouped by session start date", "按会话开始日期汇总的会话累计量")) {
                     RecordTable(headers: [language.text("Date", "日期"), claude ? language.text("Requests", "请求") : language.text("Sessions", "会话"), "Tokens",

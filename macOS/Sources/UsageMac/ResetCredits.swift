@@ -13,7 +13,7 @@ struct ResetCredits: View, Equatable {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
             let details = ResetCreditDetails(data: data, now: timeline.date)
-            Panel(title: language.text("Codex Reset Credits", "Codex 重置额度"),
+            Panel(title: language.text("Codex Reset Credits", "Codex 重置额度"), source: .codex,
                   subtitle: language.text("Available first · by expiry", "可用额度优先 · 按到期排序"),
                   facts: facts(details, now: timeline.date)) {
                 if !details.hasCreditList || data["ok"].flag == false {
@@ -25,7 +25,7 @@ struct ResetCredits: View, Equatable {
                     ViewThatFits(in: .horizontal) {
                         ResetCreditsTable(credits: details.credits, now: timeline.date, language: language)
                             .frame(minWidth: 840)
-                        VStack(spacing: 8) {
+                        EqualWidthCardsLayout(minimumColumnWidth: 245, maximumColumns: 3, spacing: 12) {
                             ForEach(details.credits) { credit in
                                 CompactResetCredit(credit: credit, now: timeline.date, language: language)
                             }
@@ -83,10 +83,7 @@ private struct ResetCreditStatus: View {
     let language: Language
     var body: some View {
         Label(credit.statusText(language), systemImage: credit.state.symbol)
-            .font(.subheadline.weight(.semibold)).foregroundStyle(credit.state.color)
-            .padding(.horizontal, 9).padding(.vertical, 5)
-            .background(credit.state.color.opacity(0.1), in: Capsule())
-            .overlay { Capsule().strokeBorder(credit.state.color.opacity(0.25)) }
+            .dashboardBadge(credit.state.color)
             .help(language.text("Reported status: ", "服务端状态：") + credit.data["status"].display(locale: language.locale))
     }
 }
@@ -163,8 +160,7 @@ private struct CompactResetCredit: View {
             }.foregroundStyle(DashboardTheme.muted)
         }
         .font(.subheadline).textSelection(.enabled)
-        .padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(DashboardTheme.field, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(DashboardTheme.line) }
+        .padding(13).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .dashboardTile()
     }
 }

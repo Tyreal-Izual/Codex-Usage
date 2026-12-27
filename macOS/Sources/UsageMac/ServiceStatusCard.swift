@@ -54,21 +54,15 @@ struct ServiceStatusCard: View, Equatable {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(DashboardTheme.field)
-        .overlay(alignment: .leading) { Rectangle().fill(state.color).frame(width: 4) }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(DashboardTheme.line) }
+        .dashboardTile()
     }
 
     private var serviceName: some View {
-        Text(titleParts.first ?? status["title"].display(locale: language.locale)).font(.title3.weight(.bold))
+        Text(titleParts.first ?? status["title"].display(locale: language.locale)).font(.headline.weight(.semibold))
     }
     private var statusBadge: some View {
         Label(condition, systemImage: state.symbol)
-            .font(.subheadline.weight(.semibold)).foregroundStyle(state.color)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(state.color.opacity(0.12), in: Capsule())
-            .overlay { Capsule().strokeBorder(state.color.opacity(0.3)) }
+            .dashboardBadge(state.color)
     }
     private var disclosureIndicator: some View {
         Image(systemName: expanded ? "chevron.up" : "chevron.down")

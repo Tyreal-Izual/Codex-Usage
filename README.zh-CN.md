@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.4
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.5
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.4) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.5) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.4 · 构建 36](CHANGELOG.md#v034)** 修复[模型价格表](docs/screenshots.md#v034)无法滚动的问题。使用 v0.3.3 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
+> **[v0.3.5 · 构建 43](CHANGELOG.md#v035)** 在[总览](docs/screenshots.md#v035)集中显示额度、近 30 天用量和可选的 SSH 硬件监控。全屏时可点击「悬浮坐舱」或「嵌回总览」切换实时排行的位置。使用 v0.3.3 或 v0.3.4 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
 
 ## 手动安装
 
@@ -64,7 +64,7 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 ## 用量历史副页
 
-在左侧栏打开 **用量 → [用量历史](img/macos/history-zh.jpg)**。启动仍进入原来的总览。默认显示近 30 天，可按 Codex、Claude Code 和 Claude Desktop 筛选，或自定义最多 365 天的日期范围。上期对比使用紧邻的等长区间。费用包含订阅请求的 API 等值估算，未定价的请求不计入美元合计。
+在左侧栏打开 **用量 → [用量历史](img/macos/history-zh.jpg)**。默认显示近 30 天，可按 Codex、Claude Code 和 Claude Desktop 筛选，或自定义最多 365 天的日期范围。上期对比使用紧邻的等长区间。费用包含订阅请求的 API 等值估算，未定价的请求不计入美元合计。
 
 切换「每日输出」「费用」「网络流量」，悬停柱子查看单日明细。白线表示有计时数据的平均输出速度，斜纹表示今天还未结束。右上角 **导出 CSV** 按当前来源和日期保存逐日汇总。
 
@@ -96,6 +96,10 @@ open -b com.tyreal.codex-usage.mac --args --demo
 ## 霓虹坐舱
 
 ![霓虹坐舱模拟画面，显示三行排行和 30 秒曲线](img/macos/neon-ranking.png)
+
+**手动悬浮**　启用霓虹坐舱后，在全屏总览右上角的刷新按钮旁点击「悬浮坐舱」。再点同一位置的「嵌回总览」即可恢复自动嵌入。也可以在坐舱右键菜单或「设置 → 悬浮窗 → 霓虹坐舱」切换「全屏总览自动嵌入」。选择保存在本机，重启后仍然有效。
+
+**全屏总览**　启用坐舱后，在总览按 `⌃⌘F` 进入 macOS 全屏。[实时坐舱](img/macos/overview-cockpit-zh.png)会自动嵌入额度和近 30 天用量历史之间，额度区约占可用宽度的四分之一。空间不足时，历史图移到下一行。多屏时，只要全屏总览仍可见，切到另一块屏幕操作时坐舱就会留在总览里。隐藏或完全遮住窗口、切走总览所在的桌面空间、离开总览或退出全屏后，坐舱会在原位置恢复悬浮。单屏时切换应用仍会恢复悬浮。桌面透明度、空闲淡出和鼠标穿透仅在悬浮时生效。独立的悬浮球不受影响。
 
 打开 **设置 → 悬浮窗 → 霓虹坐舱**。独立看板默认关闭。无需开启就能预览三种尺寸和日夜外观，预览使用模拟数据，可随时暂停。启用后按「连接」选定的设备范围显示实时排名，来源可选择 Codex、Claude 或两者合计。悬浮球可以单独开启。
 
@@ -184,7 +188,9 @@ open -b com.tyreal.codex-usage.mac --args --demo
 | API | 单次启动的公开上报、昵称和 deviceId、本机模拟及报文预览 |
 | 关于 | 版本、软件更新、项目源码、隐私说明和第三方许可 |
 
-[主窗口](img/macos/overview-zh.jpg)依次显示额度、Isambard、模型统计、Codex 重置额度和 Radar。Codex 和 Claude 额度各占一行，模型卡片在空间足够时并排显示。可展开服务详情、查看重置额度到期提示，点击「计划维护」查看安排。数值变更时会短暂高亮。
+[总览](img/macos/overview-limits-zh.png)左侧显示 Codex 和 Claude 额度，右侧显示近 30 天的五项统计与趋势图。窗口较窄或只启用一个来源时，历史面板移到额度下方。总览汇总本机和已配置 SSH 主机上所有启用的来源，不受历史页筛选条件影响。可切换每日输出、费用和本机网络流量，悬停查看每日明细或完整的 API 等值费用。
+
+点击「用量历史」旁的离线数量，可查看哪些设备暂无数据、哪些沿用了上次同步。Claude Code 标题旁的「快照过期」表示额度读数需要更新。若账号只有周额度，周额度条会占满整张卡片的宽度。点击卡片标题可查看账户和采集详情。点击工具栏的「返回总览」或按 `⌘[` 即可返回。下方依次显示 Isambard、模型统计、Codex 重置额度和 Radar。点击「计划维护」可查看安排。数值变更时会短暂高亮。
 
 「回到额度」将 Codex 额度对齐到顶部。首次加载后自动定位一次，后续刷新保留滚动位置。彩条代表剩余额度，白线代表剩余时间占比。彩条超过白线表示消耗慢于均匀进度，未到白线则表示消耗较快。白线每 30 秒在本机更新。
 
@@ -203,6 +209,16 @@ open -b com.tyreal.codex-usage.mac --args --demo
 等待服务确认期间，仅在内存保留最新一批未发送的汇总。过期或被替换的批次会在 API 页提示数量。不会重发结果未知的请求。停止时丢弃待发数据。
 
 在 API 页关闭开关或点击菜单栏的 API 停止按钮即可停止。关闭窗口仍会在后台运行，完全退出请按 `⌘Q`。停止后不再发起请求，不撤销已送达的数据。详见[隐私说明](docs/privacy.zh-CN.md)。
+
+## SSH 硬件监控
+
+在 **设置 → 连接** 添加 SSH 主机后，打开 **总览 → SSH 硬件监控 → 配置监控**，也可以直接在「连接」中配置。每台主机默认关闭，可选择 Linux 或 Windows 并填写本机显示名称。最多同时启用 16 台。硬件采集由 Usage 自动管理，无需另开终端。
+
+在[配置监控](img/macos/ssh-order-zh.png)中拖动左侧手柄，或点击右侧上下箭头，即可调整卡片顺序。总览立即同步，重启后保留。暂时关闭的主机会保留原位置。调整顺序不影响 SSH 连接、实时测速和历史筛选。
+
+[设备卡片](img/macos/ssh-hardware-zh.png)显示首张 NVIDIA 显卡的使用率、显存、温度和功耗，以及 CPU、内存和整机网络速率。若该设备正在参与实时测速，右下角还会显示 tok/s。点击卡片查看其余显卡、P 核和 E 核频率、风扇、磁盘等。缺失传感器显示「—」。连续 3 秒没有新数据时隐藏旧读数，断线后各台独立重试。
+
+Linux 需要 Python 3.7+，Windows 硬件监控需要 PowerShell 作为 OpenSSH 默认终端。显卡数据依赖远端已有的 `nvidia-smi`。展开总览面板时，每台启用的主机会多用一条只读 SSH 长连接，目标采样间隔为 1 秒。收起面板可暂停，不影响实时用量。若同时运行独立终端监控，两者会分别采样。
 
 ## 账户与 SSH 主机
 

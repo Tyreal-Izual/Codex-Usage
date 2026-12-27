@@ -18,10 +18,7 @@ struct PanelFactBadge: View, Equatable {
             Text(fact.value).fontWeight(.semibold).foregroundStyle(valueColor).monospacedDigit()
                 .highlightChanges(value: fact.tracksChanges ? fact.value : nil)
         }
-        .font(.subheadline)
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(DashboardTheme.field, in: Capsule())
-        .overlay { Capsule().strokeBorder(DashboardTheme.line) }
+        .dashboardBadge(fact.tone == .normal ? DashboardTheme.muted : valueColor)
         .accessibilityElement(children: .combine)
         .help(fact.help.isEmpty ? fact.label + ": " + fact.value : fact.help)
     }

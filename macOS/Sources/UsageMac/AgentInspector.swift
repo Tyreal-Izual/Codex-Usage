@@ -110,7 +110,9 @@ final class MenuInspector {
         hovering = id
         hoveredAnchor = ObjectIdentifier(view)
         let row = menu.convertToScreen(view.convert(view.bounds, to: nil))
-        let bounds = Self.frame(menu: menu.frame, row: row, screen: screen.visibleFrame, height: quota ? 286 : 710)
+        let dock = cockpit ? monitor.activeNeonDock : nil
+        let anchor = dock.map { menu.convertToScreen($0.convert($0.bounds, to: nil)) } ?? menu.frame
+        let bounds = Self.frame(menu: anchor, row: row, screen: screen.visibleFrame, height: quota ? 286 : 710)
         let window = NSPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isOpaque = false
         window.backgroundColor = .clear

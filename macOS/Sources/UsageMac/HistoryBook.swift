@@ -26,6 +26,38 @@ final class HistoryBook {
         model.demo ? ["Lab Machine", "Windows PC"] : model.sshHosts
     }
 
+    static func sources(_ model: DashboardModel) -> [HistorySource] {
+        (model.codexEnabled ? [HistorySource.codex] : []) + (model.claudeEnabled ? [.claude, .desktop] : [])
+    }
+
+    // Filtering the full page by source doesn't change what the helper collected.
+    var matchesOverview: Bool { scope == .combined && period == .month }
+
+    func overviewReport(_ model: DashboardModel) -> HistoryReport? {
+        let providers = model.sources.intersection(["codex", "claude"])
+        let hosts = Self.hosts(model)
+        guard matchesOverview, !providers.isEmpty, covers(providers, hosts: hosts) else { return nil }
+        return HistoryReport(data: data, span: span, sources: Self.sources(model),
+                             scopeID: hosts.isEmpty ? "local" : scope.id)
+    }
+
+    func queryID(_ model: DashboardModel) -> String {
+        let providers = model.sources.intersection(["codex", "claude"])
+        return [scope.id, timeZoneID, Self.hosts(model).joined(separator: ","), providers.sorted().joined(),
+                String(model.canReadHistory), HistorySpan.key(span.prior)].joined(separator: "|")
+    }
+
+    func poll(_ model: DashboardModel) async {
+        today = .now
+        await load(model)
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            syncTimeZone()
+            today = .now
+            if model.automatic { await load(model) }
+        }
+    }
+
     func reconcile(hosts: [String]) {
         if let host = scope.remoteHost, !hosts.contains(host) { scope = .combined }
     }
@@ -82,7 +114,8 @@ final class HistoryBook {
             loadedHosts = hosts
             loadedScope = requested
         }
-        if !force && covers(sources, hosts: hosts) && data["cached"].flag != true && (updated?.timeIntervalSinceNow ?? -1000) > -60 { return }
+        if !force && !failed && covers(sources, hosts: hosts) && data["cached"].flag != true &&
+            (updated?.timeIntervalSinceNow ?? -1000) > -60 { return }
         if collected != sources || loadedHosts != hosts || loadedScope != requested { data = .null }
         loading = true
         failed = false

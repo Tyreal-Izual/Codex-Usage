@@ -6,28 +6,22 @@ struct Panel<Header: View, Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.horizontal, 20).padding(.vertical, 12)
-                .background(.white.opacity(0.042))
+            header.dashboardHeader()
             DashboardDivider()
             VStack(alignment: .leading, spacing: 12) { content }
-                .padding(.horizontal, 20).padding(.vertical, 16)
+                .padding(16)
                 .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
-        .foregroundStyle(DashboardTheme.ink)
-        .background(DashboardTheme.panel.opacity(0.61))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.105)) }
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+        .dashboardSurface()
     }
 }
 
 extension Panel where Header == EquatableView<PanelHeader> {
-    init(title: String, subtitle: String = "", facts: [PanelFact] = [], fillHeight: Bool = false,
+    init(title: String, symbol: String? = nil, source: MeterAgent? = nil, subtitle: String = "", facts: [PanelFact] = [], fillHeight: Bool = false,
          @ViewBuilder content: () -> Content) {
         self.init(fillHeight: fillHeight, header: {
-            PanelHeader(title: title, subtitle: subtitle, facts: facts).equatable()
+            PanelHeader(title: title, subtitle: subtitle, facts: facts, symbol: symbol, source: source).equatable()
         }, content: content)
     }
 }
@@ -59,21 +53,27 @@ struct Notice: View {
 
 struct LimitMeter: View {
     let title: String
-    let used: Double?
+    let reading: DashboardLimitWindows.Reading
     let hint: String
-    let resetAt: Date?
-    let windowSeconds: TimeInterval
     let now: Date
     let language: Language
     var stackFooter = false
-    var tint: Color = DashboardTheme.accent
+    let source: MeterAgent
+    var overview = false
+    var condensed = false
 
     private var remaining: Double? {
-        used.flatMap { $0.isFinite ? min(100, max(0, 100 - $0)) : nil }
+        reading.used.flatMap { $0.isFinite ? min(100, max(0, 100 - $0)) : nil }
+    }
+    private var tint: Color {
+        if let used = reading.used, used >= 75 {
+            return used >= 90 ? DashboardTheme.bad : DashboardTheme.warning
+        }
+        return source.ink(light: false)
     }
     private var timeLeft: Double? {
         guard remaining != nil else { return nil }
-        return LimitFormatting.timeLeftFraction(resetAt: resetAt, now: now, windowSeconds: windowSeconds)
+        return LimitFormatting.timeLeftFraction(resetAt: reading.resetAt, now: now, windowSeconds: reading.seconds)
     }
     private var paceHelp: String {
         language.text("The white line shows how much quota would remain at a steady pace. A longer bar means slower usage. A shorter bar means faster usage.",
@@ -81,16 +81,34 @@ struct LimitMeter: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            LimitHeader(title: title, remaining: remaining, language: language).equatable()
+        if overview {
+            meter
+        } else {
+            meter
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .dashboardTile()
+        }
+    }
+
+    private var meter: some View {
+        VStack(alignment: .leading, spacing: condensed ? 7 : 10) {
+            if condensed {
+                condensedHeader
+            } else {
+                LimitHeader(title: title, remaining: remaining, language: language).equatable()
+            }
             ProgressView(value: remaining ?? 0, total: 100)
-                .progressViewStyle(DashboardProgressStyle(color: (used ?? 0) >= 90 ? DashboardTheme.bad
-                    : (used ?? 0) >= 75 ? DashboardTheme.warning : tint, markerFraction: timeLeft))
+                .progressViewStyle(DashboardProgressStyle(color: tint, height: condensed ? 6 : 8, markerFraction: timeLeft))
                 .accessibilityLabel(title)
                 .accessibilityValue(remaining.map { String(format: "%.1f%%", $0) + language.text(" left", " 剩余") }
                                     ?? language.text("Unavailable", "暂无数据"))
                 .help(timeLeft == nil ? hint : paceHelp)
-            if stackFooter {
+            if condensed {
+                EmptyView()
+            } else if overview {
+                overviewFooter
+            } else if stackFooter {
                 stackedFooter
             } else {
                 ViewThatFits(in: .horizontal) {
@@ -103,10 +121,67 @@ struct LimitMeter: View {
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(DashboardTheme.field, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(DashboardTheme.line) }
+    }
+
+    private var condensedHeader: some View {
+        let period = LimitFormatting.duration(reading.seconds, language: language, compact: true)
+        return ViewThatFits(in: .horizontal) {
+            condensedReadings(period: title, showSuffix: true)
+            condensedReadings(period: period, showSuffix: false)
+        }
+    }
+
+    private func condensedReadings(period: String, showSuffix: Bool) -> some View {
+        let duration = LimitFormatting.duration(reading.resetAt?.timeIntervalSince(now), language: language, compact: true)
+        let percent = remaining.map { String(format: "%.1f%%", $0) } ?? "—"
+        return HStack(spacing: 6) {
+            Text(period).font(.subheadline.weight(.bold)).foregroundStyle(DashboardTheme.ink).fixedSize()
+            Spacer(minLength: 0)
+            if let timeLeft {
+                let time = String(format: "%.1f%%", timeLeft * 100)
+                Label(time, systemImage: "clock")
+                    .help(language.text("Time left ", "时间剩余 ") + time)
+                    .accessibilityLabel(language.text("Time left ", "时间剩余 ") + time)
+            }
+            Label(duration, systemImage: "arrow.clockwise")
+                .help(resetHelp)
+                .accessibilityLabel(language.text("Resets in ", "距重置 ") + duration)
+            Spacer(minLength: 0)
+            Text(percent)
+                .font(.system(.headline, design: .rounded, weight: .bold))
+                .fixedSize().foregroundStyle(DashboardTheme.ink)
+                .highlightChanges(value: remaining == nil ? nil : percent)
+                .accessibilityLabel(percent + language.text(" left", " 剩余"))
+            if showSuffix { Text(language.text("left", "剩余")).fixedSize().accessibilityHidden(true) }
+        }
+        .font(.caption.weight(.medium)).foregroundStyle(DashboardTheme.muted)
+        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.78)
+    }
+
+    private var overviewFooter: some View {
+        let duration = LimitFormatting.duration(reading.resetAt?.timeIntervalSince(now), language: language, compact: true)
+        let reset = language.text("Resets in ", "距重置 ") + duration
+        return HStack(spacing: 8) {
+            if let timeLeft {
+                let percent = String(format: "%.1f%%", timeLeft * 100)
+                ViewThatFits(in: .horizontal) {
+                    hintLabel.fixedSize()
+                    Label(percent, systemImage: "clock").fixedSize()
+                }
+                .foregroundStyle(DashboardTheme.muted)
+                .accessibilityLabel(language.text("Time left ", "时间剩余 ") + percent)
+                .help(language.text("Time left ", "时间剩余 ") + percent + "\n" + paceHelp)
+            }
+            Spacer(minLength: 0)
+            ViewThatFits(in: .horizontal) {
+                Text(reset).fixedSize()
+                Label(duration, systemImage: "arrow.clockwise")
+            }
+            .fontWeight(.semibold)
+            .accessibilityLabel(reset)
+            .help(resetHelp)
+        }
+        .font(.caption).monospacedDigit()
     }
 
     @ViewBuilder private var hintLabel: some View {
@@ -125,10 +200,13 @@ struct LimitMeter: View {
             resetLabel
         }
     }
+    private var resetHelp: String {
+        reading.resetAt.map { dateText($0, language: language) } ?? language.text("Reset time unavailable", "重置时间未知")
+    }
     private var resetLabel: some View {
-        Text(language.text("Resets In ", "距重置 ") + LimitFormatting.duration(resetAt.map { $0.timeIntervalSince(now) }, language: language))
+        Text(language.text("Resets In ", "距重置 ") + LimitFormatting.duration(reading.resetAt?.timeIntervalSince(now), language: language))
             .font(.subheadline.weight(.semibold)).monospacedDigit()
-            .help(resetAt.map { dateText($0, language: language) } ?? language.text("Reset time unavailable", "重置时间未知"))
+            .help(resetHelp)
     }
 }
 
@@ -143,7 +221,7 @@ private struct LimitHeader: View, Equatable {
             Text(title).font(.subheadline.weight(.bold))
             Spacer()
             Text(remaining.map { String(format: "%.1f%%", $0) } ?? "—")
-                .font(.title3.weight(.bold)).monospacedDigit()
+                .font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
                 .highlightChanges(value: remaining.map { String(format: "%.1f", $0) })
             if remaining != nil {
                 Text(language.text("left", "剩余")).font(.caption).foregroundStyle(DashboardTheme.muted)

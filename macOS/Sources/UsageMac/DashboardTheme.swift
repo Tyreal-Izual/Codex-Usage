@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The original dashboard palette, kept independent of macOS window activation.
+/// Keep panel contrast independent of macOS window activation.
 enum DashboardTheme {
     static let background = color(0x0b1110)
     static let ink = color(0xeef7f3)
-    static let muted = color(0x9badac)
+    static let muted = color(0xa5b8b6)
     static let panel = color(0x121b1a)
     static let panelStrong = color(0x172321)
     static let field = color(0x0f1817)
@@ -90,5 +90,55 @@ struct DashboardProgressStyle: ProgressViewStyle {
                     }
                 }
         }.frame(height: height)
+    }
+}
+
+/// Dashboard sections share one surface, header height and inset. Only the
+/// content chooses how to lay out data inside the panel.
+extension View {
+    func dashboardSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return foregroundStyle(DashboardTheme.ink)
+            .background(DashboardTheme.panel.opacity(0.72))
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.white.opacity(0.10)).allowsHitTesting(false) }
+            .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+    }
+
+    func dashboardHeader() -> some View {
+        padding(.horizontal, 16).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+            .background(.white.opacity(0.04))
+    }
+
+    func dashboardTile(border: Color = DashboardTheme.line) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return background(DashboardTheme.field, in: shape)
+            .overlay { shape.strokeBorder(border).allowsHitTesting(false) }
+    }
+
+    func dashboardBadge(_ tint: Color = DashboardTheme.muted) -> some View {
+        font(.caption.weight(.semibold)).foregroundStyle(tint).monospacedDigit()
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
+struct DashboardTitle: View {
+    let text: String
+    var symbol: String?
+    var source: MeterAgent?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let source {
+                Circle().fill(source.ink(light: false)).frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+            } else if let symbol {
+                Image(systemName: symbol).foregroundStyle(DashboardTheme.accent)
+                    .accessibilityHidden(true)
+            }
+            Text(text).font(.headline.weight(.bold)).accessibilityAddTraits(.isHeader)
+        }
     }
 }

@@ -151,6 +151,39 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
             exchange(action="configure", sources=["codex"], ssh_hosts=[])
             bridge.stdin.close()
             assert bridge.wait(timeout=10) == 0
+        # Consume the bundled probes in a fake SSH process without touching a real machine.
+        original_ssh = fake_ssh.read_bytes()
+        fake_ssh.write_text("""#!/usr/bin/env python3
+import json, re, sys, time
+command = sys.argv[-1]
+if 'scriptblock' in command:
+    count = int(re.search(r'1[.][.]([0-9]+)', command).group(1))
+    script = b''.join(sys.stdin.buffer.readline() for _ in range(count))
+    assert b'$intervalMs = 1000' in script and b'__GPU_FIELDS__' not in script
+else:
+    count = int(re.search(r'read[(]([0-9]+)[)]', command).group(1))
+    script = sys.stdin.buffer.read(count)
+    assert b'def snapshot(' in script
+    compile(script, 'hardware_linux.py', 'exec')
+print(json.dumps(dict(platform='Windows', memory=dict(total_bytes=1024, used_bytes=128),
+                      disks=[], network={}, gpus=[], gpu_csv='', cpu_pct=12)), flush=True)
+time.sleep(8)
+""")
+        with subprocess.Popen([str(helper), "--sources", "codex"], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True, env=env) as bridge:
+            targets = {"fixture1": "linux", "fixture2": "windows"}
+            exchange(action="configure", sources=[], ssh_hosts=list(targets))
+            deadline = time.monotonic() + 6
+            while True:
+                states = exchange(action="hardware", targets=targets)
+                if all(states[h].get("cpu") == 12 for h in targets):
+                    break
+                assert time.monotonic() < deadline, states
+                time.sleep(0.1)
+            assert exchange(action="hardware", targets={}) == {}
+            bridge.stdin.close()
+            assert bridge.wait(timeout=10) == 0
+        fake_ssh.write_bytes(original_ssh)
         claude_projects = claude / "projects/fixture"
         claude_projects.mkdir(parents=True)
         (claude_projects / "history.jsonl").write_text(json.dumps({

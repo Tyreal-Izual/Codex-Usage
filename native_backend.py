@@ -20,6 +20,7 @@ from local_prices import PriceStore
 from quota_usage import QuotaUsage
 from report_preview import PreviewWindow
 from ssh_live import LiveHosts
+from ssh_hardware import HardwareHosts
 from usage_common import cache_directory, tls_diagnostics
 from usage_history import UsageHistory
 from usage_reports import MAX_HISTORY_DAYS, REPORTS, collect_report, report_has_error
@@ -35,6 +36,7 @@ class NativeBackend:
         self.cache_dir = cache_dir
         self.hosts = ()
         self.live = LiveHosts()
+        self.hardware = HardwareHosts()
         self.activity = LocalActivity(codex_usage.CODEX_HOME, claude_usage.CLAUDE_HOME)
         self.quotas = QuotaUsage(codex_usage.CODEX_HOME, claude_usage.CLAUDE_HOME)
         self.prices = PriceStore(cache_dir)
@@ -65,12 +67,16 @@ class NativeBackend:
                 if configured != self.hosts or self.sources != frozenset(sources):
                     self.preview = None
                 self.hosts = configured
+                self.hardware.retain(configured)
                 self.sources = frozenset(sources)
                 self.live.configure(configured, self.sources.intersection(("codex", "claude")))
                 self.radar.set_enabled("radar" in self.sources)
                 if "radar" in self.sources:
                     self.radar.start()
             enabled, hosts = self.sources, self.hosts
+            if action == "hardware":
+                # Read only the latest samples. All SSH work happens on per-host threads.
+                return self.hardware.sample(request.get("targets"), hosts)
             if action == "stop-preview":
                 if self.preview is not None and self.preview.run == request.get("mock_run"):
                     self.preview = None
@@ -178,6 +184,7 @@ class NativeBackend:
     def close(self) -> None:
         self.preview = None
         self.live.close()
+        self.hardware.close()
         self.history.traffic.flush()
         self.radar.close()
 
@@ -263,6 +270,10 @@ def serve(backend: NativeBackend, incoming: TextIO, outgoing: TextIO) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) == 4 and sys.argv[1] == "--guard-hardware":
+        from ssh_hardware import guard_windows
+        guard_windows(int(sys.argv[2]), sys.argv[3])
+        return
     # Retain optional capture/automation and CLI exports in a self-contained app.
     if len(sys.argv) > 1 and sys.argv[1] in {"--statusline", "--refresh-claude", "--codex"}:
         command = sys.argv.pop(1)

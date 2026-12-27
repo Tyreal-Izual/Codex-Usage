@@ -2,6 +2,17 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## v0.3.5
+
+Build 43 · Screenshots use demo data. / 构建 43 · 截图使用演示数据。
+
+| View / 界面 | English | 中文 |
+| --- | --- | --- |
+| Full-screen Overview / 全屏总览 | [Embedded cockpit](../img/macos/overview-cockpit-en.png) | [嵌入霓虹坐舱](../img/macos/overview-cockpit-zh.png) |
+| SSH card order / 设备排序 | [Configure](../img/macos/ssh-order-en.png) | [配置监控](../img/macos/ssh-order-zh.png) |
+| SSH hardware / 硬件监控 | [Device cards](../img/macos/ssh-hardware-en.png) | [设备卡片](../img/macos/ssh-hardware-zh.png) |
+| Overview / 总览 | [Limits and 30-day history](../img/macos/overview-limits-en.png) | [额度与近 30 天用量](../img/macos/overview-limits-zh.png) |
+
 ## v0.3.4
 
 Hover over the price rows to scroll through models. In a short window, scroll outside the table to reach the update controls. Both screenshots use the bundled catalog in demo mode.

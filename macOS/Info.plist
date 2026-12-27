@@ -6,12 +6,18 @@
   <key>CFBundleName</key><string>Usage</string>
   <key>CFBundleDisplayName</key><string>Usage</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.3.4</string>
-  <key>CFBundleVersion</key><string>36</string>
+  <key>CFBundleShortVersionString</key><string>0.3.5</string>
+  <key>CFBundleVersion</key><string>43</string>
   <key>CFBundleIconFile</key><string>Usage</string>
   <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
+  <key>UTExportedTypeDeclarations</key>
+  <array><dict>
+    <key>UTTypeIdentifier</key><string>com.tyreal.codex-usage.hardware-move</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    <key>UTTypeDescription</key><string>SSH hardware card position</string>
+  </dict></array>
 </dict></plist>

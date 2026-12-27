@@ -5,10 +5,12 @@ struct PanelHeader: View, Equatable {
     let title: String
     let subtitle: String
     let facts: [PanelFact]
+    var symbol: String?
+    var source: MeterAgent?
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(spacing: 8) {
                 titleLabel.fixedSize()
                 ForEach(facts) { PanelFactBadge(fact: $0).equatable().fixedSize() }
                 if !subtitle.isEmpty {
@@ -26,7 +28,7 @@ struct PanelHeader: View, Equatable {
     }
 
     private var titleLabel: some View {
-        Text(title).font(.headline.weight(.bold)).accessibilityAddTraits(.isHeader)
+        DashboardTitle(text: title, symbol: symbol, source: source)
     }
     private var subtitleLabel: some View {
         Text(subtitle).font(.caption).foregroundStyle(DashboardTheme.muted)

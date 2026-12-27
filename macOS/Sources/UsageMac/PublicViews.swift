@@ -14,7 +14,7 @@ struct RadarView: View {
         let hasPersistent = points.contains { $0["effort"].text == "persistent" }
         let efforts = (hasPersistent ? ["persistent"] : []) + ["ultra", "max", "xhigh", "high", "medium", "low"]
         let columns = Array(repeating: GridItem(.flexible(minimum: 105), spacing: 10), count: efforts.count)
-        Panel(title: language.text("Degradation radar", "降智雷达"), subtitle: language.text("Scores out of 150 · sync every 4 hours", "满分 150 · 每 4 小时同步")) {
+        Panel(title: language.text("Degradation radar", "降智雷达"), symbol: "waveform.path.ecg", subtitle: language.text("Scores out of 150 · sync every 4 hours", "满分 150 · 每 4 小时同步")) {
             if snapshot["stale"].flag == true {
                 Notice(text: language.text("Showing the last successful snapshot. A retry is scheduled.", "正在显示上次成功的快照，稍后会自动重试。"))
             }
@@ -90,19 +90,9 @@ private struct RadarScoreCard: View, Equatable {
                 .progressViewStyle(DashboardProgressStyle(color: color, height: 6, divisions: 3))
         }
         .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 9)
-                .fill(LinearGradient(colors: [.white.opacity(0.035), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
-        }
-        .background(DashboardTheme.field, in: RoundedRectangle(cornerRadius: 9))
-        .overlay {
-            (hovered ? color : DashboardTheme.line)
-                .overlay(alignment: .top) { color.frame(height: 10) }
-                .mask { RoundedRectangle(cornerRadius: 9).strokeBorder(lineWidth: 1) }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
-                .allowsHitTesting(false)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 9))
+        .dashboardTile(border: hovered ? color : DashboardTheme.line)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
+        .contentShape(RoundedRectangle(cornerRadius: 10))
         .onHover { hovered = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(model) \(point["effort"].display)")
@@ -123,10 +113,9 @@ struct IsambardView: View, Equatable {
     var body: some View {
         let updatedAt = localDate(data["status"]["fetched_at"], language: language)
         Panel {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(language.text("Isambard Status", "Isambard 服务状态"))
-                        .font(.headline.weight(.bold)).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    DashboardTitle(text: language.text("Isambard Status", "Isambard 服务状态"), symbol: "waveform.path")
                     if !maintenance {
                         MaintenanceLink(status: data["status"], language: language)
                     }
@@ -165,10 +154,10 @@ private struct MaintenanceLink: View {
             HStack(spacing: 5) {
                 Text(title)
                 if case let .array(rows) = status["maintenance_rows"] { Text("(\(rows.count))") }
-                Image(systemName: "arrow.right").accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
             }
         }
-        .buttonStyle(.link).foregroundStyle(DashboardTheme.accent).fontWeight(.semibold)
+        .buttonStyle(.plain).foregroundStyle(DashboardTheme.accent).font(.callout.weight(.semibold))
         .sheet(isPresented: $showingSchedule) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -234,13 +223,13 @@ struct AdminView: View {
     let language: Language
     var body: some View {
         VStack(spacing: 14) {
-            Panel(title: language.text("Organization usage", "组织用量")) {
+            Panel(title: language.text("Organization usage", "组织用量"), symbol: "chart.bar.xaxis") {
                 if data["usage"]["error"] != .null { Notice(text: data["usage"]["error"].errorText) }
                 if data["usage"]["has_more"].flag == true { Notice(text: language.text("More records exist beyond the collection limit.", "仍有记录超出本次采集上限。")) }
                 RecordTable(headers: [language.text("Date", "日期"), language.text("Model", "模型"), language.text("Requests", "请求"), "Tokens"],
                             rows: rows(data["usage"]["rows"].items, identity: "start_time", keys: ["start_time_local", "model", "num_model_requests", "total_tokens"], language: language), language: language)
             }
-            Panel(title: language.text("Organization costs", "组织费用")) {
+            Panel(title: language.text("Organization costs", "组织费用"), symbol: "dollarsign.circle") {
                 if data["costs"]["error"] != .null { Notice(text: data["costs"]["error"].errorText) }
                 RecordTable(headers: [language.text("Date", "日期"), language.text("Item", "项目"), language.text("Amount", "金额"), language.text("Currency", "币种")],
                             rows: rows(data["costs"]["rows"].items, identity: "start_time", keys: ["start_time_local", "line_item", "amount", "currency"], language: language), language: language)

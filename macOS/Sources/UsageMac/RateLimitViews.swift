@@ -16,27 +16,15 @@ struct CodexLimits: View, Equatable {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
-            let windows = LimitWindows(rate["rate_limit"])
-            Panel(title: language.text("Codex Online Rate Limits", "Codex 在线额度"),
+            let windows = DashboardLimitWindows(codex: rate, collected: collected)
+            Panel(title: language.text("Codex Online Rate Limits", "Codex 在线额度"), source: .codex,
                   subtitle: language.text("Read-only backend endpoints", "只读后端接口"),
                   facts: facts(now: timeline.date), fillHeight: fillHeight) {
                 if endpoint["ok"].flag == false {
                     Notice(text: endpoint["error"].errorText)
                 }
-                EqualWidthCardsLayout(minimumColumnWidth: 300, spacing: 12) {
-                    LimitMeter(title: language.text("Primary Window", "主额度窗口"),
-                               used: windows.primary["used_percent"].number,
-                               hint: language.text("Available before the primary limit is reached", "达到主额度上限前的剩余可用比例"),
-                               resetAt: LimitFormatting.resetAt(windows.primary, collectedAt: collected),
-                               windowSeconds: windows.primary["limit_window_seconds"].number ?? LimitFormatting.fiveHours,
-                               now: timeline.date, language: language, stackFooter: fillHeight)
-                    LimitMeter(title: language.text("Weekly Window", "每周窗口"),
-                               used: windows.weekly["used_percent"].number,
-                               hint: language.text("Available before the weekly limit is reached", "达到每周额度上限前的剩余可用比例"),
-                               resetAt: LimitFormatting.resetAt(windows.weekly, collectedAt: collected),
-                               windowSeconds: windows.weekly["limit_window_seconds"].number ?? LimitFormatting.sevenDays,
-                               now: timeline.date, language: language, stackFooter: fillHeight)
-                }
+                DetailLimitMeters(windows: windows, source: .codex, now: timeline.date,
+                                  language: language, stackFooter: fillHeight)
                 if rate["rate_limit"]["limit_reached"].flag == true {
                     Notice(text: language.text("Usage limit reached", "已达到用量上限"))
                 }
@@ -75,28 +63,14 @@ struct ClaudeLimits: View, Equatable {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             let details = ClaudeLimitDetails(rate: rate, now: timeline.date)
-            Panel(title: language.text("Claude Code Rate Limits", "Claude Code 订阅额度"),
+            let windows = DashboardLimitWindows(claude: rate)
+            Panel(title: language.text("Claude Code Rate Limits", "Claude Code 订阅额度"), source: .claude,
                   subtitle: language.text("Claude Code subscription usage snapshot", "Claude Code 订阅用量快照"),
                   facts: details.facts(now: timeline.date, language: language), fillHeight: fillHeight) {
-                EqualWidthCardsLayout(minimumColumnWidth: 300, spacing: 12) {
-                    LimitMeter(title: language.text("5-Hour Window", "5 小时窗口"),
-                               used: rate["five_hour"]["used_percentage"].number,
-                               hint: language.text("Available before the Claude 5-hour limit is reached", "达到 Claude 5 小时额度上限前的剩余可用比例"),
-                               resetAt: LimitFormatting.resetAt(rate["five_hour"], collectedAt: nil),
-                               windowSeconds: LimitFormatting.fiveHours,
-                               now: timeline.date, language: language, stackFooter: fillHeight)
-                    LimitMeter(title: language.text("7-Day Window", "7 天窗口"),
-                               used: rate["seven_day"]["used_percentage"].number,
-                               hint: language.text("Available before the Claude weekly limit is reached", "达到 Claude 每周额度上限前的剩余可用比例"),
-                               resetAt: LimitFormatting.resetAt(rate["seven_day"], collectedAt: nil),
-                               windowSeconds: LimitFormatting.sevenDays,
-                               now: timeline.date, language: language, stackFooter: fillHeight)
-                }
+                DetailLimitMeters(windows: windows, source: .claude, now: timeline.date,
+                                  language: language, stackFooter: fillHeight)
                 if let warning = details.manualRefreshWarning(language: language) {
                     Notice(text: warning)
-                }
-                if details.stale == true {
-                    Notice(text: language.text("This snapshot is stale. Complete a Claude Code response or run the optional refresher.", "快照已过期。请完成一次 Claude Code 回复，或运行可选的后台刷新工具。"))
                 }
                 if details.login == .requiresLogin {
                     Notice(text: language.text("Sign in again with: claude auth login", "请重新登录：claude auth login"))
@@ -104,6 +78,29 @@ struct ClaudeLimits: View, Equatable {
                 if !details.available || details.captureReady != true {
                     Notice(text: language.text("Enable limit capture once in Terminal:", "在终端执行一次以启用限额采集："), warning: false)
                     Text(rate["install_command"].text).font(.caption.monospaced()).textSelection(.enabled)
+                }
+            }
+        }
+    }
+}
+
+private struct DetailLimitMeters: View {
+    let windows: DashboardLimitWindows
+    let source: MeterAgent
+    let now: Date
+    let language: Language
+    let stackFooter: Bool
+
+    var body: some View {
+        if windows.available.isEmpty {
+            Text(language.text("Limits unavailable", "暂无额度数据"))
+                .font(.callout).foregroundStyle(DashboardTheme.muted)
+        } else {
+            EqualWidthCardsLayout(minimumColumnWidth: 300, spacing: 12) {
+                ForEach(windows.available) { window in
+                    LimitMeter(title: window.title(language), reading: window,
+                               hint: language.text("Remaining quota", "剩余额度"),
+                               now: now, language: language, stackFooter: stackFooter, source: source)
                 }
             }
         }

@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.5
+
+**Apple silicon · macOS 14.4+ · Build 43** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.5) · [Screenshots / 界面](docs/screenshots.md#v035)
+
+### English
+
+- **Overview** pairs compact Codex and Claude limits with five 30-day metrics. Switch the chart between daily output, cost and local network traffic. Open a limit card and return with **Back to Overview** or `⌘[`.
+- **Neon cockpit** fits between limits and history in full screen. It stays there when you work on another display while Overview remains visible. Choose **Float cockpit** to keep it separate or **Dock cockpit** to restore automatic placement. Usage remembers the choice.
+- **SSH hardware** lets you monitor individual Linux and Windows hosts from Overview. Check GPU, CPU, memory and network activity, open a card for sensors and storage, or collapse the panel to pause hardware sampling. Drag handles or use the arrows to reorder cards without changing SSH connections.
+- **Dashboard headers** show stale Claude snapshots and offline device counts beside the titles. Click the offline count for details. Overview includes all enabled sources and configured hosts while the history page keeps its own filters.
+- **Upgrade** from v0.3.3 or v0.3.4 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **总览** 将 Codex 和 Claude 额度与近 30 天的五项指标并排显示。趋势图可切换每日输出、费用和本机网络流量。点击额度卡片查看详情，再用「返回总览」或 `⌘[` 返回。
+- **霓虹坐舱** 在全屏时嵌入额度和历史图之间。多屏操作时，只要总览仍可见，坐舱就留在原处。点击「悬浮坐舱」可保持独立悬浮，点击「嵌回总览」恢复自动嵌入。应用会记住选择。
+- **SSH 硬件监控** 支持逐台启用 Linux 和 Windows 主机。在总览查看显卡、处理器、内存及网络活动，点击卡片查看传感器和存储详情，收起面板即可暂停硬件采样。拖动手柄或点击箭头可调整卡片顺序，不影响 SSH 连接。
+- **看板标题栏** 集中显示 Claude 快照过期提示和离线设备数量，点击离线数量可查看详情。总览汇总已启用的来源和已配置的主机，用量历史页保留独立筛选条件。
+- **升级方式** v0.3.3 和 v0.3.4 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.4
 
 **Apple silicon · macOS 14.4+ · Build 36** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.4) · [Screenshots / 界面](docs/screenshots.md#v034)

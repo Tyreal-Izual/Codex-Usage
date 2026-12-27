@@ -204,7 +204,32 @@ final class LocalMonitor {
     @ObservationIgnored private var lastSystemTick = -Double.infinity
     @ObservationIgnored private var orbs: [String: OrbController] = [:]
     @ObservationIgnored private var neonPanel: NeonController?
+    @ObservationIgnored private(set) weak var neonDock: NSView?
     @ObservationIgnored var boardDetail: String?
+
+    // A covered Space can defer SwiftUI updates. Restore the panel directly
+    // when Overview leaves view, even if its slot hasn't been dismantled.
+    var dashboardInFullScreen = false {
+        didSet {
+            if oldValue != dashboardInFullScreen, neonDock != nil { neonPanel?.update() }
+        }
+    }
+
+    // Keep the user's choice independent of focus and Space notifications.
+    var shouldDockCockpit: Bool { dashboardInFullScreen && neon.enabled && neon.autoDock }
+    var activeNeonDock: NSView? { shouldDockCockpit ? neonDock : nil }
+
+    func attachCockpit(to view: NSView) {
+        guard shouldDockCockpit, neonDock !== view else { return }
+        neonDock = view
+        neonPanel?.update()
+    }
+
+    func detachCockpit(from view: NSView) {
+        guard neonDock === view else { return }
+        neonDock = nil
+        if shouldDockCockpit { neonPanel?.update() }
+    }
     var orbFrames: [CGRect] { options.profiles.compactMap { orbs[$0.id]?.visibleFrame } }
     func otherDiscs(_ id: String) -> [CGRect] {
         options.visibleOrbs.filter { $0.id != id }.compactMap { p in
@@ -379,6 +404,8 @@ final class LocalMonitor {
         orbs.removeAll()
         neonPanel?.close()
         neonPanel = nil
+        neonDock = nil
+        dashboardInFullScreen = false
     }
 
     func showPanel(_ visible: Bool) {

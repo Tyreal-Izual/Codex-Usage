@@ -1,5 +1,6 @@
 import XCTest
 import Observation
+import SwiftUI
 @testable import UsageMac
 
 final class DashboardLifecycleTests: XCTestCase {
@@ -515,6 +516,45 @@ final class DashboardLifecycleTests: XCTestCase {
         XCTAssertFalse(model.needsReconnect)
         XCTAssertNil(model.connectionError)
         XCTAssertEqual(client.starts, 2)
+    }
+
+    @MainActor
+    func testOverviewManualRefreshDuringHistoryLoadRechecksAfterTheActiveRead() async throws {
+        let fixture = ModelFixture()
+        defer { fixture.close() }
+        let model = fixture.model, client = fixture.client
+        await model.start()
+        let ready = await eventually { model.canRefresh }
+        XCTAssertTrue(ready)
+        client.heldReports = ["mac-history"]
+        let book = HistoryBook()
+        let root = OverviewSummary(model: model, book: book, metric: .constant(.output)) { _ in }
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 862, height: 320),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: root)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let checkingCache = await eventually { client.held.count == 1 }
+        guard checkingCache else { return XCTFail("Overview did not request history") }
+        XCTAssertTrue(client.held[0].0.values["cached"]?.flag == true)
+        client.releaseFirst()
+        let scanning = await eventually { client.held.count == 1 }
+        guard scanning else { return XCTFail("Overview did not scan after the cache read") }
+        XCTAssertTrue(book.loading)
+        model.refresh(force: true)
+        host.layoutSubtreeIfNeeded()
+        let refreshed = await eventually { model.canRefresh }
+        XCTAssertTrue(refreshed)
+        XCTAssertEqual(client.held.count, 1)
+        client.heldReports = []
+        client.releaseFirst()
+        let forced = await eventually {
+            client.requests.contains { $0.values["report"]?.text == "mac-history" && $0.values["force"]?.flag == true }
+        }
+        XCTAssertTrue(forced, "Manual refresh must not be dropped during the first history scan")
     }
 
     @MainActor

@@ -18,6 +18,7 @@ enum NeonSize: Int, Codable, CaseIterable {
 
 struct NeonOptions: Equatable, Codable {
     var enabled = false
+    var autoDock = true
     var size: NeonSize = .medium
     var appearance: OrbAppearance = .night
     var source = "all"
@@ -38,9 +39,10 @@ struct NeonOptions: Equatable, Codable {
     var positions: [String: CGPoint] = [:]
 
     static func load(_ data: Data?) -> Self {
-        // Older preferences have neither ranking key. Preserve their panel and display settings.
+        // Preserve earlier builds' placement and ranking preferences as options are added.
         guard let data, var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return Self() }
         let defaults = Self()
+        fields["autoDock"] = fields["autoDock"] as? Bool ?? defaults.autoDock
         fields["rankCount"] = fields["rankCount"] as? Int ?? defaults.rankCount
         fields["returnSeconds"] = fields["returnSeconds"] as? Int ?? defaults.returnSeconds
         guard let payload = try? JSONSerialization.data(withJSONObject: fields),
@@ -270,6 +272,31 @@ struct NeonList {
         children = fits ? all : []
         overflow = fits ? [] : all
         viewportRows = min(capacity, rows.count + children.count)
+    }
+}
+
+/// The hosting view can lose SwiftUI state when it crosses windows. Keep
+/// the sampling history with the controller, separate from transient effects.
+final class NeonBoardHistory {
+    private var scope: NeonScope?
+    private var previous: NeonReading?
+    private(set) var trace = NeonTrace()
+    private(set) var ranking = NeonRanking()
+    private(set) var rows: [NeonAgent] = []
+
+    func update(_ reading: NeonReading, scope: NeonScope?) {
+        if self.scope != scope {
+            self.scope = scope
+            previous = nil
+            ranking = NeonRanking()
+            trace = NeonTrace()
+        }
+        // Reattaching can deliver the last observation again. It must not
+        // count as a second vote for an overtake.
+        guard previous != reading else { return }
+        previous = reading
+        trace.append(reading)
+        rows = ranking.update(reading.rows)
     }
 }
 

@@ -41,7 +41,7 @@ struct UsageMacApp: App {
     private var model: DashboardModel { delegate.model }
     var body: some Scene {
         Window("Usage", id: "dashboard") {
-            DashboardView(model: model)
+            DashboardView(model: model, monitor: delegate.monitor)
                 .modifier(DashboardAppearance())
                 .modifier(StatusMenuRoutes(controller: delegate.statusMenu))
                 .environment(\.locale, model.language.locale)

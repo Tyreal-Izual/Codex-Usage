@@ -3,6 +3,8 @@ import SwiftUI
 
 private struct NeonSurface: View {
     let monitor: LocalMonitor
+    let history: NeonBoardHistory
+    let embedded: Bool
     let allowExpansion: () -> Bool
     @State private var hovered = false
     @State private var faded = false
@@ -19,17 +21,18 @@ private struct NeonSurface: View {
                                available:monitor.onlineDeviceCount > 0 && monitor.sources.contains(where:{
                                    options.source == "all" || $0 == options.source || (options.source == "claude" && $0 == "desktop")
                                }))
-        let dim = options.fadeIdle && !sample.active && (!hovered || options.ignoreClicks)
+        let dim = !embedded && options.fadeIdle && !sample.active && (!hovered || options.ignoreClicks)
         let motion = !reduceMotion && monitor.options.effects != .off
+        let scope = NeonScope(source: options.source, providers: monitor.sources,
+                              online: monitor.model.liveDevices.filter { device in
+                                  guard let host = device.remoteHost else { return true }
+                                  return monitor.data["devices"][host]["state"].text == "online"
+                              })
         NeonBoard(value:sample, options:options, language:l, scale:scale,
                   effects:monitor.options.effects, light:monitor.neonLight, showCost:monitor.options.showCost,
-                  monitor: monitor, allowExpansion:allowExpansion)
-            .id(NeonScope(source: options.source, providers: monitor.sources,
-                           online: monitor.model.liveDevices.filter { device in
-                               guard let host = device.remoteHost else { return true }
-                               return monitor.data["devices"][host]["state"].text == "online"
-                           }))
-            .opacity(faded ? monitor.options.fadeFraction : 1)
+                  monitor: monitor, embedded: embedded, history: history, scope: scope, allowExpansion:allowExpansion)
+            .id(scope)
+            .opacity(!embedded && faded ? monitor.options.fadeFraction : 1)
             .animation(motion ? .easeInOut(duration:0.28) : nil, value:faded)
             .task(id:dim) {
                 if dim {
@@ -48,6 +51,7 @@ private struct NeonSurface: View {
                     Text("Codex").tag("codex")
                     Text("Claude").tag("claude")
                 }
+                Toggle(l.text("Auto-dock in full screen", "全屏总览自动嵌入"), isOn: $monitor.neon.autoDock)
                 Toggle(l.text("Always on top","始终置顶"),isOn:$monitor.neon.alwaysOnTop)
                 Divider()
                 Button(l.text("Reset position","重置位置")) { monitor.resetNeonPosition() }
@@ -56,7 +60,7 @@ private struct NeonSurface: View {
     }
 }
 
-private struct NeonScope: Hashable {
+struct NeonScope: Hashable {
     let source: String
     let providers: [String]
     let online: [UsageScope]
@@ -103,6 +107,24 @@ private final class CockpitPanel: NSPanel {
 final class NeonController: NSObject {
     private unowned let monitor: LocalMonitor
     private var panel: CockpitPanel?
+    // Move this same view between the two parents so the ranking, trace and
+    // animations never run in a second (hidden) copy of the cockpit.
+    private var surface: NSHostingView<NeonSurface>?
+    private var history = NeonBoardHistory()
+
+    private func content(embedded: Bool) -> NSHostingView<NeonSurface> {
+        let root = NeonSurface(monitor: monitor, history: history, embedded: embedded) { [weak self] in
+            embedded || self?.panel?.wasDrag == false
+        }
+        if let surface {
+            if surface.rootView.embedded != embedded { surface.rootView = root }
+            return surface
+        }
+        let view = NSHostingView(rootView: root)
+        view.sizingOptions = []
+        surface = view
+        return view
+    }
 
     init(monitor: LocalMonitor) {
         self.monitor = monitor
@@ -114,6 +136,9 @@ final class NeonController: NSObject {
     func close() {
         panel?.orderOut(nil)
         panel?.contentView = nil
+        surface?.removeFromSuperview()
+        surface = nil
+        history = NeonBoardHistory()
         panel = nil
     }
 
@@ -162,6 +187,18 @@ final class NeonController: NSObject {
     func update(reset: Bool = false) {
         let options = monitor.neon
         guard options.enabled else { close(); return }
+        if let dock = monitor.activeNeonDock {
+            panel?.orderOut(nil)
+            panel?.contentView = nil
+            let view = content(embedded: true)
+            if view.superview !== dock {
+                view.removeFromSuperview()
+                view.frame = dock.bounds
+                view.autoresizingMask = [.width, .height]
+                dock.addSubview(view)
+            }
+            return
+        }
         let screens = NSScreen.screens
         let preferred = options.display.flatMap { id in screens.first { OrbController.displayID($0) == id } }
         guard let screen = (reset ? nil : preferred ?? panel?.screen) ?? NSScreen.main ?? screens.first else { return }
@@ -184,16 +221,24 @@ final class NeonController: NSObject {
             window.hasShadow = false
             window.acceptsMouseMovedEvents = true
             window.moved = { [weak self] in self?.save() }
-            let view = NSHostingView(rootView: NeonSurface(monitor: monitor, allowExpansion: { [weak window] in
-                window?.wasDrag == false
-            }))
-            view.sizingOptions = []
-            window.contentView = view
             panel = window
+        }
+        let view = content(embedded: false)
+        if window.contentView !== view {
+            view.removeFromSuperview()
+            window.contentView = view
         }
         window.ignoresMouseEvents = options.ignoreClicks
         window.level = options.alwaysOnTop ? .floating : .normal
-        window.collectionBehavior = options.allSpaces ? [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle] : [.ignoresCycle]
+        if options.allSpaces {
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        } else if !options.autoDock {
+            // A manual pop-out can appear in the current full-screen Space
+            // without opting into every desktop.
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
+        } else {
+            window.collectionBehavior = [.ignoresCycle]
+        }
         if window.frame != rect { window.setFrame(rect,display:true) }
         if !window.isVisible {
             window.alphaValue = 0

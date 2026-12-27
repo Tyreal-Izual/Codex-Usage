@@ -1,12 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum HistoryStyle {
-    static let blue = Color(red: 0.17, green: 0.58, blue: 1.0)
-    static let surface = Color.white.opacity(0.064)
-    static let secondary = Color.white.opacity(0.67)
-}
-
 struct UsageHistoryPage: View {
     let model: DashboardModel
     @Bindable var book: HistoryBook
@@ -30,18 +24,12 @@ struct UsageHistoryPage: View {
     }
     private var unavailable: Bool { remoteOnly && !missing.isEmpty && book.data["offlineSnapshot"].flag != true }
     private var providers: Set<String> { model.sources.intersection(["codex", "claude"]) }
-    private var available: [HistorySource] {
-        (model.codexEnabled ? [HistorySource.codex] : []) + (model.claudeEnabled ? [.claude, .desktop] : [])
-    }
+    private var available: [HistorySource] { HistoryBook.sources(model) }
     private var selected: [HistorySource] { available.contains(book.source) ? [book.source] : available }
     private var report: HistoryReport {
         HistoryReport(data: book.data, span: book.span, sources: selected, scopeID: scopeID)
     }
     private var ready: Bool { !providers.isEmpty && book.covers(providers, hosts: hosts) }
-    private var queryID: String {
-        [book.scope.id, book.timeZoneID, hosts.joined(separator: ","), providers.sorted().joined(),
-         String(model.canReadHistory), HistorySpan.key(book.span.prior)].joined(separator: "|")
-    }
     private func refresh() { Task { await book.load(model, force: true) } }
 
     var body: some View {
@@ -49,7 +37,7 @@ struct UsageHistoryPage: View {
             filters.padding(.horizontal, 22).padding(.vertical, 12)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 14) {
                     header
                     if providers.isEmpty {
                         empty(l.text("Enable Codex or Claude in Settings.", "请在设置中开启 Codex 或 Claude。"))
@@ -57,17 +45,6 @@ struct UsageHistoryPage: View {
                         empty(l.text("Device offline. No synced history for these dates.", "设备离线，所选日期暂无已同步的历史。"))
                     } else if ready {
                         let values = report
-                        if book.failed || !model.connected {
-                            Label(l.text("Refresh failed. Showing the last snapshot.", "刷新失败，显示上次读取的数据。"), systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(DashboardTheme.warning)
-                        } else if book.data["offlineSnapshot"].flag == true {
-                            Label(l.text("Device offline. Showing the last saved totals.", "设备离线，显示上次保存的汇总。"),
-                                  systemImage: "clock.arrow.circlepath").foregroundStyle(DashboardTheme.warning)
-                        } else if book.data["cached"].flag == true {
-                            Label(l.text("Showing saved totals while checking the logs…", "正在核对会话日志，暂时显示上次汇总…"),
-                                  systemImage: "arrow.triangle.2.circlepath").foregroundStyle(HistoryStyle.secondary)
-                        }
-                        if book.data["offlineSnapshot"].flag != true { deviceStatus }
                         historyNotices(values)
                         HistoryCards(report: values, language: l)
                         HistoryChart(report: values, metric: $book.metric, language: l, remoteOnly: remoteOnly)
@@ -86,11 +63,11 @@ struct UsageHistoryPage: View {
                             ProgressView()
                             Text(scopeID == "local" ? l.text("Reading local session history…", "正在读取本机会话历史…")
                                  : l.text("Collecting and deduplicating usage…", "正在汇总设备用量并去重…"))
-                            Text(l.text("The first scan can take a few moments.", "首次读取需要一些时间。")).foregroundStyle(.secondary)
+                            Text(l.text("The first scan can take a few moments.", "首次读取需要一些时间。")).foregroundStyle(DashboardTheme.muted)
                         }.frame(maxWidth: .infinity, minHeight: 290)
                     }
                 }
-                .padding(22).frame(maxWidth: 1400, alignment: .leading).frame(maxWidth: .infinity)
+                .padding(24).frame(maxWidth: 1300, alignment: .leading).frame(maxWidth: .infinity)
             }
             Divider()
             footer
@@ -133,16 +110,7 @@ struct UsageHistoryPage: View {
             rebuilding = false
             book.syncTimeZone()
         }
-        .task(id: queryID) {
-            book.today = .now
-            await book.load(model)
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                book.syncTimeZone()
-                book.today = .now
-                if model.automatic { await book.load(model) }
-            }
-        }
+        .task(id: book.queryID(model)) { await book.poll(model) }
         .onChange(of: hosts, initial: true) { book.reconcile(hosts: hosts) }
         .onChange(of: book.scope) { if remoteOnly && book.metric == .network { book.metric = .output } }
         .onChange(of: providers, initial: true) { if !available.contains(book.source) { book.source = .all } }
@@ -162,7 +130,7 @@ struct UsageHistoryPage: View {
                 Button(l.text("Rebuild…", "重建…")) { rebuilding = true }
                     .disabled(book.loading || !missing.isEmpty || !stale.isEmpty ||
                               book.data["cached"].flag == true || (book.data["skipped"].number ?? 0) > 0)
-            }.font(.callout).foregroundStyle(HistoryStyle.secondary)
+            }.font(.callout).foregroundStyle(DashboardTheme.muted)
         }
     }
 
@@ -178,15 +146,23 @@ struct UsageHistoryPage: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(Destination.history.title(l)).font(.system(size: 26, weight: .bold))
-                Text(book.span.title(l)).font(.subheadline).foregroundStyle(HistoryStyle.secondary)
+                HStack(spacing: 9) {
+                    Text(Destination.history.title(l)).font(.largeTitle.weight(.semibold))
+                    if ready, let status = HistoryStatus.current(book.data, failed: book.failed || !model.connected, language: l, names: model.hardwareNames) {
+                        ViewThatFits(in: .horizontal) {
+                            HistoryStatusBadge(status: status)
+                            HistoryStatusBadge(status: status, compact: true)
+                        }
+                    }
+                }
+                Text(book.span.title(l)).font(.subheadline).foregroundStyle(DashboardTheme.muted)
             }
             Spacer()
             if book.loading && ready { ProgressView().controlSize(.small) }
-            if model.demo { Text(l.text("Demo", "演示")).font(.caption).foregroundStyle(.secondary) }
+            if model.demo { Text(l.text("Demo", "演示")).font(.caption).foregroundStyle(DashboardTheme.muted) }
             if hosts.isEmpty {
                 Label(l.text("This Mac", "此 Mac"), systemImage: "desktopcomputer")
-                    .font(.callout).foregroundStyle(HistoryStyle.secondary)
+                    .font(.callout).foregroundStyle(DashboardTheme.muted)
             } else {
                 Picker(l.text("Devices", "设备范围"), selection: $book.scope) {
                     ForEach(UsageScope.options(hosts: hosts)) { scope in
@@ -199,30 +175,6 @@ struct UsageHistoryPage: View {
                 .accessibilityIdentifier("history.device")
                 .help(l.text("Changes this history page only", "仅切换本页的统计设备"))
             }
-        }
-    }
-
-    @ViewBuilder private var deviceStatus: some View {
-        if !missing.isEmpty || !stale.isEmpty {
-            let synced = stale.map { host in
-                let timestamp = book.data["devices"][host]["synced"].number
-                let date = timestamp.map { Date(timeIntervalSince1970: $0).formatted(.dateTime.month().day().hour().minute().locale(l.locale)) }
-                return host + (date.map { " (" + $0 + ")" } ?? "")
-            }.joined(separator: ", ")
-            let excluded = missing.joined(separator: ", ")
-            VStack(alignment: .leading, spacing: 4) {
-                if !missing.isEmpty {
-                    Label(l.text("Offline · no fresh data · ", "离线 · 无新数据 · ") + excluded, systemImage: "wifi.slash")
-                }
-                if !stale.isEmpty {
-                    Label(l.text("Last sync used · ", "计入上次同步的用量 · ") + synced,
-                          systemImage: "clock.arrow.circlepath")
-                }
-                if stale.contains(where: { book.data["devices"][$0]["partial"].flag == true }) {
-                    Text(l.text("Some earlier dates were not synced.", "部分较早日期尚未同步。"))
-                }
-            }
-            .font(.callout).foregroundStyle(DashboardTheme.warning).textSelection(.enabled)
         }
     }
 
@@ -239,7 +191,7 @@ struct UsageHistoryPage: View {
             HStack(spacing: 12) {
                 sourcePicker
                 Text(l.text("Subscriptions included · API equivalent", "含订阅来源（API 等值）"))
-                    .font(.callout).foregroundStyle(.secondary).fixedSize()
+                    .font(.callout).foregroundStyle(DashboardTheme.muted).fixedSize()
                 Spacer(minLength: 0)
                 periods.fixedSize()
             }
@@ -259,7 +211,7 @@ struct UsageHistoryPage: View {
                     }
                 DatePicker(l.text("Through", "结束日期"), selection: $end,
                            in: start...min(.now, HistorySpan.shifted(start, 364)), displayedComponents: .date)
-                Text(l.text("Up to 365 days, inclusive", "包含首尾日期，最多 365 天")).font(.caption).foregroundStyle(.secondary)
+                Text(l.text("Up to 365 days, inclusive", "包含首尾日期，最多 365 天")).font(.caption).foregroundStyle(DashboardTheme.muted)
                 HStack {
                     Spacer()
                     Button(l.text("Cancel", "取消")) { custom = false }.keyboardShortcut(.cancelAction)
@@ -295,7 +247,7 @@ struct UsageHistoryPage: View {
                 Label(book.period == .custom ? l.text("Edit", "修改") : l.text("Custom", "自定义"),
                       systemImage: "calendar").labelStyle(.titleAndIcon)
             }
-            .tint(book.period == .custom ? HistoryStyle.blue : nil)
+            .tint(book.period == .custom ? DashboardTheme.accent : nil)
         }
     }
 
@@ -320,13 +272,13 @@ struct UsageHistoryPage: View {
                 Image(systemName: "lock.shield")
             }
         }
-        .font(.caption).foregroundStyle(HistoryStyle.secondary)
+        .font(.caption).foregroundStyle(DashboardTheme.muted)
         .padding(.horizontal, 20).frame(minHeight: 35)
     }
 
     private func modelTable(_ report: HistoryReport) -> some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text(l.text("By model", "模型明细")).font(.headline)
+            DashboardTitle(text: l.text("By model", "模型明细"), symbol: "square.stack.3d.up")
             HStack {
                 Text(l.text("Model", "模型"))
                 Spacer()
@@ -334,7 +286,7 @@ struct UsageHistoryPage: View {
                 Text(l.text("Output", "输出")).frame(width: 74, alignment: .trailing)
                 Text(l.text("Avg tok/s", "平均 tok/s")).frame(width: 74, alignment: .trailing)
                 Text(l.text("API equiv.", "API 等值")).frame(width: 92, alignment: .trailing)
-            }.font(.caption).foregroundStyle(HistoryStyle.secondary)
+            }.font(.caption).foregroundStyle(DashboardTheme.muted)
             ForEach(report.models, id: \.key) { row in
                 Divider()
                 HStack {
@@ -343,7 +295,7 @@ struct UsageHistoryPage: View {
                         Text(row.key.name.isEmpty ? l.text("Unknown", "未知模型") : row.key.name)
                             .lineLimit(1).truncationMode(.middle)
                         if let period = row.key.reviewPeriod {
-                            Text(period.title(l)).font(.caption).foregroundStyle(HistoryStyle.secondary)
+                            Text(period.title(l)).font(.caption).foregroundStyle(DashboardTheme.muted)
                         }
                     }
                     .help(row.key.source.title(l) + " · " + row.key.name)
@@ -353,13 +305,13 @@ struct UsageHistoryPage: View {
                     Text(row.value.speed.map(MeterPalette.speed) ?? "—").frame(width: 74, alignment: .trailing)
                     Group {
                         switch row.key.reviewPeriod {
-                        case .before: Text(l.text("Unpriced", "未定价")).foregroundStyle(HistoryStyle.secondary)
+                        case .before: Text(l.text("Unpriced", "未定价")).foregroundStyle(DashboardTheme.muted)
                         case .free: Text(l.text("Free · $0.00", "免费 · $0.00"))
                         case nil: Text(row.value.costLabel)
                         }
                     }.frame(width: 92, alignment: .trailing)
                 }.font(.callout).monospacedDigit()
             }
-        }.padding(16).background(HistoryStyle.surface, in: RoundedRectangle(cornerRadius: 13))
+        }.padding(16).dashboardSurface()
     }
 }

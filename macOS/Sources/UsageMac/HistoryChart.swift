@@ -5,6 +5,7 @@ struct HistoryChart: View {
     @Binding var metric: HistoryMetric
     let language: Language
     let remoteOnly: Bool
+    var overview = false
     @State private var cursor: Int?
     private var l: Language { language }
     private var sources: [HistorySource] { metric == .network ? report.trafficSources : report.sources }
@@ -17,6 +18,36 @@ struct HistoryChart: View {
     }
 
     var body: some View {
+        Group {
+            if overview {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 4) {
+                        legend
+                        Spacer(minLength: 0)
+                        if metric == .network {
+                            Text(l.text("Local samples", "本机采样"))
+                                .font(.caption).foregroundStyle(DashboardTheme.muted)
+                                .help(l.text("This Mac only. Claude Code and Desktop share one traffic counter.",
+                                             "仅含本机采样，Claude Code 和 Desktop 共用流量计数。"))
+                        } else {
+                            speedKey
+                        }
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                    Group {
+                        if empty { emptyState } else { plot }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 110, idealHeight: 110, maxHeight: .infinity)
+                }
+            } else {
+                fullChart
+            }
+        }
+        .onChange(of: metric) { cursor = nil }
+        .onChange(of: report.span) { cursor = nil }
+    }
+
+    private var fullChart: some View {
         VStack(alignment: .leading, spacing: 13) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) { picker; legend; Spacer(minLength: 0); speedKey }
@@ -33,18 +64,14 @@ struct HistoryChart: View {
             if metric == .network {
                 Text(l.text("Mac process samples only. Claude Code and Desktop share one traffic counter. Missing days have no samples.",
                             "仅含此 Mac 已采样的进程流量。Claude Code 和 Desktop 共用一个计数器。空白日期没有采样。"))
-                    .font(.caption).foregroundStyle(HistoryStyle.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(DashboardTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(16).background(HistoryStyle.surface, in: RoundedRectangle(cornerRadius: 14))
-        .onChange(of: metric) { cursor = nil }
-        .onChange(of: report.span) { cursor = nil }
+        .padding(16).dashboardSurface()
     }
 
     private var picker: some View {
-        Picker(l.text("Chart", "图表"), selection: $metric) {
-            ForEach(HistoryMetric.allCases.filter { !remoteOnly || $0 != .network }) { item in Text(item.title(l)).tag(item) }
-        }.pickerStyle(.segmented).labelsHidden().fixedSize().tint(HistoryStyle.blue)
+        HistoryMetricPicker(metric: $metric, language: l, remoteOnly: remoteOnly)
     }
 
     private func name(_ source: HistorySource) -> String {
@@ -52,14 +79,14 @@ struct HistoryChart: View {
     }
 
     private var legend: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: overview ? 10 : 11) {
             ForEach(sources) { source in
-                HStack(spacing: 5) {
-                    RoundedRectangle(cornerRadius: 2).fill(source.color).frame(width: 9, height: 9)
+                HStack(spacing: overview ? 4 : 5) {
+                    RoundedRectangle(cornerRadius: 2).fill(source.color).frame(width: overview ? 8 : 9, height: overview ? 8 : 9)
                     Text(name(source))
                 }
             }
-        }.font(.caption.weight(.medium)).foregroundStyle(HistoryStyle.secondary).fixedSize()
+        }.font(.caption.weight(.medium)).foregroundStyle(DashboardTheme.muted).fixedSize(horizontal: !overview, vertical: true)
     }
 
     @ViewBuilder private var speedKey: some View {
@@ -68,7 +95,7 @@ struct HistoryChart: View {
                 Rectangle().fill(.white.opacity(0.75)).frame(width: 19, height: 1.5)
                     .overlay(Circle().fill(.white).frame(width: 5, height: 5))
                 Text(l.text("Avg. speed (tok/s)", "平均速度 (tok/s)"))
-            }.font(.caption).foregroundStyle(HistoryStyle.secondary).fixedSize()
+            }.font(.caption).foregroundStyle(DashboardTheme.muted).fixedSize(horizontal: !overview, vertical: true)
         }
     }
 
@@ -82,12 +109,12 @@ struct HistoryChart: View {
             if metric == .network {
                 SettingsLink { Text(l.text("Open network settings", "打开设置查看网络流量")) }
             }
-        }.foregroundStyle(HistoryStyle.secondary)
+        }.foregroundStyle(DashboardTheme.muted)
     }
 
     private var plot: some View {
         GeometryReader { geo in
-            let graph = DailyPlot(days: report.days, sources: sources, metric: metric, language: l, size: geo.size)
+            let graph = DailyPlot(days: report.days, sources: sources, metric: metric, language: l, size: geo.size, compact: overview)
             Canvas { context, _ in graph.draw(&context, cursor: cursor) }
                 .contentShape(Rectangle())
                 .onContinuousHover { phase in
@@ -103,8 +130,9 @@ struct HistoryChart: View {
             if let cursor, report.days.indices.contains(cursor) {
                 tooltip(report.days[cursor], graph)
                     .frame(width: 206)
+                    .fixedSize(horizontal: false, vertical: true)
                     .position(x: graph.x(cursor) < geo.size.width/2 ? min(geo.size.width-106, graph.x(cursor)+121)
-                              : max(106, graph.x(cursor)-121), y: geo.size.height/2)
+                              : max(106, graph.x(cursor)-121), y: overview ? min(geo.size.height/2, geo.size.height - 90) : geo.size.height/2)
                     .allowsHitTesting(false)
             }
         }
@@ -156,11 +184,12 @@ private struct DailyPlot {
     let metric: HistoryMetric
     let language: Language
     let size: CGSize
-    private var left: CGFloat { metric == .network ? 58 : 46 }
-    private var bottom: CGFloat { size.height - 24 }
-    private var top: CGFloat { 25 }
+    let compact: Bool
+    private var left: CGFloat { metric == .network ? (compact ? 53 : 58) : (compact ? 40 : 46) }
+    private var bottom: CGFloat { size.height - (compact ? 19 : 24) }
+    private var top: CGFloat { compact ? 18 : 25 }
     private var span: CGFloat { bottom - top }
-    private var width: CGFloat { max(1, size.width-left-(metric == .network ? 7 : 33)) }
+    private var width: CGFloat { max(1, size.width-left-(metric == .network ? 7 : (compact ? 27 : 33))) }
     private var step: CGFloat { width / CGFloat(days.count) }
     func x(_ i: Int) -> CGFloat { left + step*(CGFloat(i)+0.5) }
     func index(_ x: CGFloat) -> Int? {
@@ -187,7 +216,7 @@ private struct DailyPlot {
         let barWidth = max(1, min(52, step * 0.68))
         let sequence = days.indices
         func label(_ s: String) -> Text {
-            Text(s).font(.system(size: 11, weight: .medium)).foregroundColor(HistoryStyle.secondary).monospacedDigit()
+            Text(s).font(.system(size: compact ? 10 : 11, weight: .medium)).foregroundStyle(DashboardTheme.muted).monospacedDigit()
         }
         for n in 0...3 {
             let amount = Double(n)/3
@@ -207,10 +236,11 @@ private struct DailyPlot {
         var previous: CGPoint?
         let cal = HistorySpan.calendar
         let inProgress = days.last.map { cal.isDateInToday($0.date) } == true
+        let captionY: CGFloat = compact ? 6 : 9
         let captionEnd = left + width - (inProgress ? 76 : 0)
         if inProgress {
             let caption = language.text("In progress", "进行中")
-            c.draw(label(caption), at: .init(x: left + width, y: 9), anchor: .trailing)
+            c.draw(label(caption), at: .init(x: left + width, y: captionY), anchor: .trailing)
         }
         var nextLabel = left
         let monthStarts = sequence.filter { $0 == 0 || cal.component(.day, from: days[$0].date) == 1 }
@@ -219,14 +249,14 @@ private struct DailyPlot {
             let end = position + 1 < monthStarts.count ? left + CGFloat(monthStarts[position+1]) * step : captionEnd
             guard px >= nextLabel, end - px >= 29, captionEnd - px >= 29 else { continue }
             c.draw(label(days[start].date.formatted(.dateTime.month(.abbreviated).locale(language.locale))),
-                   at: .init(x:px+2,y:9), anchor:.leading)
+                   at: .init(x:px+2,y:captionY), anchor:.leading)
             nextLabel = px + 34
         }
         for i in sequence {
             let day = days[i], cx = x(i)
             if (days.count-1-i).isMultiple(of: tick) {
                 let text = day.date.formatted(.dateTime.month(.defaultDigits).day().locale(language.locale))
-                c.draw(label(text), at: .init(x: min(cx, size.width - 18), y: bottom+14))
+                c.draw(label(text), at: .init(x: min(cx, size.width - 18), y: bottom + (compact ? 11 : 14)))
             }
             if i == 0 || cal.component(.day, from: day.date) == 1 {
                 let px = cx-step/2
@@ -272,9 +302,9 @@ private struct DailyPlot {
             } else { previous = nil }
         }
         if metric != .network {
-            c.stroke(curve,with:.color(.white.opacity(0.83)),lineWidth:1.55)
+            c.stroke(curve,with:.color(.white.opacity(0.83)),lineWidth: compact ? 1.35 : 1.55)
             for point in points where step >= 8 || days.count == 1 {
-                let r: CGFloat = step >= 15 ? 3.1 : 2.1
+                let r: CGFloat = step >= 15 ? (compact ? 2.7 : 3.1) : 2.1
                 let dot = Path(ellipseIn: CGRect(x: point.x-r, y: point.y-r, width: r*2, height: r*2))
                 c.fill(dot, with:.color(.white))
                 c.stroke(dot,with:.color(DashboardTheme.panelStrong),lineWidth:1.3)

@@ -105,9 +105,37 @@ final class DashboardModel {
                 selectedUsageScope = .combined
             }
             save(sshHosts, "sshHosts")
+            hardwareOrder = Self.reconcileHardwareOrder(hardwareOrder, hosts: sshHosts)
+            hardwarePlatforms = hardwarePlatforms.filter { sshHosts.contains($0.key) }
+            hardwareNames = hardwareNames.filter { sshHosts.contains($0.key) }
             repairLiveDevices()
             configurationChanged(affecting: [.hosts, .claudeHosts])
         }
+    }
+    var hardwarePlatforms: [String: String] = [:] {
+        didSet { save(hardwarePlatforms, "sshHardwarePlatforms") }
+    }
+    var hardwareNames: [String: String] = [:] {
+        didSet { save(hardwareNames, "sshHardwareNames") }
+    }
+    // The display order must not reconfigure SSH or invalidate history queries.
+    private(set) var hardwareOrder: [String] = [] {
+        didSet { if oldValue != hardwareOrder { save(hardwareOrder, "sshHardwareOrder") } }
+    }
+    var hardwareHosts: [String] {
+        hardwareOrder.filter { hardwarePlatforms[$0] != nil }
+    }
+    private static func reconcileHardwareOrder(_ saved: [String], hosts: [String]) -> [String] {
+        var remaining = Set(hosts)
+        return (saved + hosts).filter { remaining.remove($0) != nil }
+    }
+    func moveHardwareHost(_ host: String, to destination: Int) {
+        guard let index = hardwareOrder.firstIndex(of: host), hardwareOrder.indices.contains(destination),
+              index != destination else { return }
+        var next = hardwareOrder
+        next.remove(at: index)
+        next.insert(host, at: destination)
+        hardwareOrder = next
     }
     @ObservationIgnored private let reportStates = Dictionary(uniqueKeysWithValues: Report.allCases.map { ($0, ReportState()) })
     private(set) var loadedReports: Set<Report> = []
@@ -136,6 +164,7 @@ final class DashboardModel {
     var adminEnabled = false
     var diagnostics = ""
     private(set) var collectionIsSlow = false
+    private(set) var manualRefreshID = 0
     let demo: Bool
     let updates: UpdateController
     @ObservationIgnored private let defaults: UserDefaults
@@ -168,6 +197,11 @@ final class DashboardModel {
         sshHosts = demo ? [] : (defaults.stringArray(forKey: "sshHosts") ?? [])
         sources = Set(defaults.stringArray(forKey: "sources") ?? ["codex", "claude", "radar", "isambard"])
         if !demo {
+            hardwareOrder = Self.reconcileHardwareOrder(defaults.stringArray(forKey: "sshHardwareOrder") ?? [], hosts: sshHosts)
+            let savedPlatforms = defaults.dictionary(forKey: "sshHardwarePlatforms") as? [String: String] ?? [:]
+            hardwarePlatforms = savedPlatforms.filter { sshHosts.contains($0.key) && ["linux", "windows"].contains($0.value) }
+            let savedNames = defaults.dictionary(forKey: "sshHardwareNames") as? [String: String] ?? [:]
+            hardwareNames = savedNames.filter { sshHosts.contains($0.key) }
             excludedLiveDevices = Set(defaults.stringArray(forKey: "excludedLiveDevices") ?? [])
             repairLiveDevices()
         }
@@ -193,6 +227,13 @@ final class DashboardModel {
     }
 
     var canReadHistory: Bool { connected && !connecting && deferredReports == nil }
+
+    func hardwareSnapshot(_ targets: [String: String]) async throws -> JSONValue {
+        guard canReadHistory, !demo else { throw CancellationError() }
+        return try await client.request("hardware", values: [
+            "targets": .object(targets.mapValues(JSONValue.string))
+        ])
+    }
 
     func dailyHistory(first: String, scope: UsageScope, force: Bool, cached: Bool = false,
                       rebuild: Bool = false, timeZone: String = TimeZone.autoupdatingCurrent.identifier) async throws -> JSONValue {
@@ -417,6 +458,7 @@ final class DashboardModel {
             deferredReports?.formUnion(requested)
             return
         }
+        if force { manualRefreshID &+= 1 }
         if requested.isSuperset(of: Self.historyReports) {
             historyRefresh?.cancel()
             historyRefresh = nil

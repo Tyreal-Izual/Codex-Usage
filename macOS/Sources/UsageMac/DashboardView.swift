@@ -3,9 +3,11 @@ import UniformTypeIdentifiers
 
 struct DashboardView: View {
     @Bindable var model: DashboardModel
+    var monitor: LocalMonitor?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: Destination? = .overview
     @State private var history = HistoryBook()
+    @State private var overviewHistory = HistoryBook()
     @State private var initialLimitsPositionPending = true
     @State private var exporting = false
     @State private var exportDocument: SnapshotDocument?
@@ -54,6 +56,11 @@ struct DashboardView: View {
         }
         .frame(minWidth: 760, minHeight: 560)
         .background { GlassBackdrop(dashboard: true).ignoresSafeArea() }
+        .background {
+            if let monitor {
+                NeonDashboardWindow { monitor.dashboardInFullScreen = $0 }
+            }
+        }
         .fileExporter(isPresented: $exporting, document: exportDocument, contentTypes: [.json],
                       defaultFilename: "usage-\(Date().formatted(.iso8601.year().month().day().dateSeparator(.dash)))") { result in
             exportDocument = nil
@@ -119,6 +126,17 @@ struct DashboardView: View {
         .background(DashboardTheme.background.opacity(0.24))
         .navigationTitle((selection ?? .overview).title(language))
         .toolbar {
+            if selection == .codex || selection == .claude {
+                ToolbarItem(placement: .navigation) {
+                    BackToOverviewButton(language: language) { selection = .overview }
+                }
+            }
+            if (selection ?? .overview) == .overview, let monitor, monitor.neon.enabled,
+               monitor.dashboardInFullScreen, model.codexEnabled || model.claudeEnabled {
+                ToolbarItem(placement: .primaryAction) {
+                    CockpitPlacementButton(monitor: monitor)
+                }
+            }
             DashboardToolbar(model: model) {
                 do { exportDocument = SnapshotDocument(data: try model.exportData()); exporting = true }
                 catch { exportError = error.localizedDescription }
@@ -162,16 +180,19 @@ struct DashboardView: View {
 
     private var overview: some View {
         VStack(spacing: 14) {
-            if model.sources.isEmpty {
+            if model.sources.isEmpty && model.sshHosts.isEmpty {
                 ContentUnavailableView(language.text("Choose a source", "请选择数据来源"), systemImage: "slider.horizontal.3",
                                        description: Text(language.text("Enable Codex, Claude or public sources in Settings.", "在设置中启用 Codex、Claude 或公共数据来源。")))
             }
-            SourceSection(report: .online, model: model) {
-                CodexLimits(data: $0, language: language).equatable()
+            if model.codexEnabled || model.claudeEnabled {
+                OverviewSummary(model: model, book: history.matchesOverview ? history : overviewHistory,
+                                metric: $overviewHistory.metric, monitor: monitor) {
+                    selection = $0
+                }
+                    .id(codexLimitsID)
             }
-            .id(codexLimitsID)
-            SourceSection(report: .claude, model: model) {
-                ClaudeLimits(data: $0, language: language).equatable()
+            if model.demo || !model.sshHosts.isEmpty {
+                HardwarePanel(model: model, monitor: monitor)
             }
             SourceSection(report: .isambard, model: model) { IsambardView(data: $0, language: language, maintenance: false).equatable() }
             EqualWidthCardsLayout(minimumColumnWidth: 400) {
@@ -185,6 +206,39 @@ struct DashboardView: View {
             SourceSection(report: .resets, model: model) { ResetCredits(data: $0, language: language).equatable() }
             SourceSection(report: .radar, model: model) { RadarView(snapshot: $0, language: language) }
         }
+    }
+}
+
+struct CockpitPlacementButton: View {
+    let monitor: LocalMonitor
+
+    var body: some View {
+        let l = monitor.model.language
+        let automatic = monitor.neon.autoDock
+        let title = automatic ? l.text("Float cockpit", "悬浮坐舱") : l.text("Dock cockpit", "嵌回总览")
+        Button { monitor.neon.autoDock.toggle() } label: {
+            Label(title, systemImage: automatic ? "arrow.up.right.square" : "rectangle.split.3x1")
+        }
+        .labelStyle(.titleAndIcon)
+        .accessibilityIdentifier("dashboard.cockpitPlacement")
+        .help(automatic ? l.text("Keep the cockpit floating, even in full screen", "全屏时也让坐舱保持独立悬浮")
+                        : l.text("Restore automatic docking in full-screen Overview", "恢复在全屏总览中自动嵌入"))
+    }
+}
+
+struct BackToOverviewButton: View {
+    let language: Language
+    let action: () -> Void
+
+    var body: some View {
+        let title = language.text("Back to overview", "返回总览")
+        Button(action: action) {
+            Label(title, systemImage: "chevron.backward")
+        }
+        .labelStyle(.titleAndIcon)
+        .keyboardShortcut("[", modifiers: .command)
+        .accessibilityIdentifier("dashboard.backToOverview")
+        .help(title)
     }
 }
 
