@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.10
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.11
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.10) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.11) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.10 · 构建 56](CHANGELOG.md#v0310)** 霓虹坐舱默认展示近 2 分钟的速度。Codex 和 Claude Code 的[每日记录](docs/screenshots.md#v0310)新增可点击的趋势图。使用 v0.3.3 至 v0.3.9 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
+> **[v0.3.11 · 构建 57](CHANGELOG.md#v0311)** 可从[菜单栏面板](docs/screenshots.md#v0311)分别开关悬浮球和霓虹坐舱。API 已连接时显示橙色，未连接时显示灰色。使用 v0.3.3 至 v0.3.10 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
 
 ## 手动安装
 
@@ -54,7 +54,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 ## 第一次使用
 
 1. 按 `⌘,` 打开 **设置 → 数据来源**。首次启动会检测本机 Codex 和 Claude，默认开启 Isambard 与 Codex Radar。两个客户端可以独立使用。
-2. 点击菜单栏的圆弧和数字，打开[实时面板](img/macos/menu-zh.jpg)。点击底部 **悬浮球** 开启置顶仪表。再次点菜单栏图标、点面板外或按 `Esc` 即可收起面板。
+2. 点击菜单栏的圆弧和数字，打开[实时面板](img/macos/menu-controls-zh.png)。底部的 **悬浮球** 和 **霓虹坐舱** 可以分别开关圆形仪表和方形坐舱。再次点菜单栏图标、点面板外或按 `Esc` 即可收起面板。
 
 **想先看效果？** 按 `⌘Q` 完全退出 Usage，然后在终端运行以下命令。演示模式不会读取账户文件，也不会保存设置。退出后正常打开即可恢复本机数据。
 
@@ -234,7 +234,7 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 正常等待确认时，内存里最多保留一批尚未发送的汇总。发生中断后，清空等待数据，丢弃发送结果不明的批次。重连后从新会话的首次采样开始统计，断线期间的历史用量不会补传。手动关闭或退出会取消重试，再次启动默认关闭。
 
-在 API 页关闭开关或点击菜单栏的 API 停止按钮即可停止。关闭窗口仍会在后台运行，完全退出请按 `⌘Q`。停止后不再发起请求，不撤销已送达的数据。详见[隐私说明](docs/privacy.zh-CN.md)。
+菜单栏面板的 **API** 在已连接时显示橙色，关闭、连接中或等待重连时显示灰色。上报开启后，随时可以点击 **API** 停止上报，包括等待重连期间。开启上报仍需在设置中确认。关闭窗口仍会在后台运行，完全退出请按 `⌘Q`。停止后不再发起请求，不撤销已送达的数据。详见[隐私说明](docs/privacy.zh-CN.md)。
 
 ## SSH 硬件监控
 

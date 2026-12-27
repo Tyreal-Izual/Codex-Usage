@@ -24,13 +24,7 @@ struct UsageMenu: View {
                     }
                 }
                 Spacer()
-                if monitor.uploader.enabled {
-                    Button { monitor.uploader.stop() } label: {
-                        Label("API", systemImage: "stop.circle.fill").foregroundStyle(.orange)
-                    }
-                    .help(l.text("Stop public reporting", "停止公开上报"))
-                    .accessibilityLabel(l.text("Stop public reporting", "停止公开上报"))
-                }
+                MenuReportingControl(uploader: monitor.uploader, language: l)
                 Label(monitor.deviceLabel, systemImage: model.liveDevices == [.local] ? "desktopcomputer" : "network")
                     .font(.caption.weight(.medium)).foregroundStyle(.secondary)
             }
@@ -107,13 +101,10 @@ struct UsageMenu: View {
 
     private var controls: some View {
         HStack(spacing: 5) {
-            Button { monitor.options.showMeters(!monitor.options.floating) } label: {
-                Label(l.text("Floating meter", "悬浮球"), systemImage: monitor.options.floating ? "circle.inset.filled" : "circle")
-                    .font(.callout.weight(.semibold))
-                    .padding(.horizontal, 10).frame(height: 29)
-                    .foregroundStyle(monitor.options.floating ? MeterPalette.mint : .white)
-                    .background(MeterPalette.sky.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
-            }.accessibilityValue(monitor.options.floating ? l.text("On", "已开启") : l.text("Off", "已关闭"))
+            ViewThatFits(in: .horizontal) {
+                windowButtons(showTitles: true)
+                windowButtons(showTitles: false)
+            }
             MeterHelp(language: l)
             Spacer(minLength: 0)
             tool("arrow.clockwise", l.text("Refresh", "刷新")) { model.refresh(force: true) }
@@ -139,11 +130,69 @@ struct UsageMenu: View {
         .background(.white.opacity(0.035))
     }
 
+    private func windowButtons(showTitles: Bool) -> some View {
+        HStack(spacing: 5) {
+            windowButton(l.text("Meter", "悬浮球"), name: l.text("Floating meter", "悬浮球"),
+                         symbol: "circle", enabled: monitor.options.floating, showTitle: showTitles) {
+                monitor.options.showMeters(!monitor.options.floating)
+            }
+            windowButton(l.text("Cockpit", "霓虹坐舱"), name: l.text("Neon cockpit", "霓虹坐舱"),
+                         symbol: "square", enabled: monitor.neon.enabled, showTitle: showTitles) {
+                monitor.neon.enabled.toggle()
+            }
+        }
+        .fixedSize()
+    }
+
+    private func windowButton(_ title: String, name: String, symbol: String, enabled: Bool,
+                              showTitle: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: enabled ? symbol + ".inset.filled" : symbol).frame(width: 13)
+                if showTitle { Text(title) }
+            }
+            .font(.callout.weight(.semibold))
+            .padding(.horizontal, 8).frame(height: 29)
+            .foregroundStyle(enabled ? MeterPalette.mint : .white)
+            .background(MeterPalette.sky.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityValue(enabled ? l.text("On", "已开启") : l.text("Off", "已关闭"))
+    }
+
     private func tool(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.secondary).frame(width: 29, height: 30).contentShape(Rectangle())
         }.help(title).accessibilityLabel(title)
+    }
+}
+
+struct MenuReportingControl: View {
+    let uploader: ReportUploader
+    let language: Language
+
+    // Consent survives a disconnect. Keep Stop usable while a retry is pending.
+    var tint: Color { uploader.runID == nil ? .secondary : .orange }
+
+    var body: some View {
+        let stop = language.text("Stop public reporting", "停止公开上报")
+        let off = language.text("Public reporting is off", "公开上报已关闭")
+        let label = Label("API", systemImage: "stop.circle.fill").foregroundStyle(tint)
+        if uploader.enabled {
+            let status = uploader.runID != nil ? language.text("Connected", "已连接")
+                : language.text("Disconnected", "未连接")
+            Button { uploader.stop() } label: {
+                label.frame(minHeight: 28).contentShape(Rectangle())
+            }
+            .help(status + " · " + stop)
+            .accessibilityLabel(stop)
+            .accessibilityValue(status)
+        } else {
+            label.help(off).accessibilityLabel(off)
+        }
     }
 }
 

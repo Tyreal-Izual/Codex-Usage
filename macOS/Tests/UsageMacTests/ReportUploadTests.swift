@@ -386,6 +386,27 @@ final class ReportUploadTests: XCTestCase {
         XCTAssertEqual(replacement.requests.map(\.httpMethod),["GET"])
     }
 
+    @MainActor func testMenuColorTracksConnectionEvenWhenSharingRemainsEnabled() async {
+        let mock = RecordingTransport(), gate = RetryGate()
+        let upload = retrying(mock, gate)
+        let control = MenuReportingControl(uploader: upload, language: .en)
+        defer { upload.stop(); gate.resume() }
+        XCTAssertEqual(control.tint, .secondary)
+        upload.startConfirmed()
+        XCTAssertEqual(control.tint, .secondary)
+        await waitFor { upload.runID != nil }
+        XCTAssertEqual(control.tint, .orange)
+        upload.collectionFailed(ReportingFailure.collectorDisconnected, connected: false)
+        await waitFor { gate.pending != nil }
+        XCTAssertTrue(upload.enabled)
+        XCTAssertEqual(control.tint, .secondary)
+        gate.resume()
+        await waitFor { upload.runID != nil }
+        XCTAssertEqual(control.tint, .orange)
+        upload.stop()
+        XCTAssertEqual(control.tint, .secondary)
+    }
+
     @MainActor func testRetryKeepsConsentAndBacksOffAcrossStages() async throws {
         let mock = RecordingTransport(), gate = RetryGate()
         let upload = retrying(mock, gate)

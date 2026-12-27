@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.11
+
+**Apple silicon · macOS 14.4+ · Build 57** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.11) · [Screenshots / 界面](docs/screenshots.md#v0311)
+
+### English
+
+- **Menu bar shortcuts.** Click the menu bar rate and use Meter or Cockpit to show or hide each display independently. Your cockpit keeps its saved size, chart range and docking preference.
+- **Compact controls.** A circle identifies the meter and a square identifies the cockpit. An active control turns mint and its icon fills in. Both controls switch to icons with tooltips when space is tight.
+- **API status** stays visible in the menu. Orange means connected. Gray means sharing is off, connecting or waiting to reconnect. The adjacent count tracks devices separately.
+- **Stop or cancel a retry.** While sharing is enabled, click anywhere on the API control to stop, including the gap between the icon and text. Starting a new session still requires confirmation in Settings → API.
+- **Upgrade** from v0.3.3 through v0.3.10 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **菜单栏快捷开关** 点击菜单栏的速度读数，使用底部的「悬浮球」和「霓虹坐舱」分别显示或隐藏两种仪表。坐舱会保留已选尺寸、实时曲线范围和全屏嵌入偏好。
+- **紧凑布局** 圆形代表悬浮球，方形代表坐舱。开启后按钮变为薄荷绿，图标中心填实。空间不足时仅显示图标，悬停可查看名称。
+- **API 连接状态** 菜单面板始终显示 API。已连接时为橙色，关闭、连接中或等待重连时为灰色。旁边的设备在线数量单独统计。
+- **停止上报和重连** 上报开启时，点击 API 图标、文字或两者之间的空隙均可停止上报并取消重试。重新开启仍需在「设置 → API」确认。
+- **升级方式** v0.3.3 至 v0.3.10 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.10
 
 **Apple silicon · macOS 14.4+ · Build 56** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.10) · [Screenshots / 界面](docs/screenshots.md#v0310)

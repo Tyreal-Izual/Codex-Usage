@@ -2,6 +2,16 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## v0.3.11
+
+Build 57 · The simulated menu panel shows the cockpit on and the meter off. API is gray because public sharing is off. It turns orange when connected.
+
+构建 57 · 模拟面板中，底部的「霓虹坐舱」已开启，「悬浮球」已关闭。右上角的 API 因未开启上报而显示灰色，连接成功后会变为橙色。
+
+| View / 界面 | English | 中文 |
+| --- | --- | --- |
+| Menu bar panel / 菜单栏面板 | [Meter and Cockpit controls](../img/macos/menu-controls-en.png) | [悬浮球与霓虹坐舱开关](../img/macos/menu-controls-zh.png) |
+
 ## v0.3.10
 
 Build 56 · Simulated data in the two-minute cockpit and the two Daily history panels. Each panel shows 30 dated records with the seven most recent rows below the chart.

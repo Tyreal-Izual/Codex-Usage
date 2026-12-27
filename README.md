@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.10
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.11
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.10) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.11) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.10 · Build 56](CHANGELOG.md#v0310)** brings a two-minute Live chart to the cockpit and interactive [daily charts](docs/screenshots.md#v0310) to Codex and Claude Code. To upgrade from v0.3.3–v0.3.9, choose **Settings → About → Software update → Update and Restart**.
+> **[v0.3.11 · Build 57](CHANGELOG.md#v0311)** adds separate **Meter** and **Cockpit** controls to the [menu bar panel](docs/screenshots.md#v0311). API turns orange when connected and stays gray otherwise. To upgrade from v0.3.3–v0.3.10, choose **Settings → About → Software update → Update and Restart**.
 
 ## Download
 
@@ -56,7 +56,7 @@ Unzip the verified download, move `Usage.app` to Applications and open it.
 ## First launch
 
 1. Open Usage and press `⌘,` for **Settings → Data sources**. On first launch, Usage detects local Codex and Claude installations and enables Isambard and Codex Radar. Either client works independently.
-2. Click the arc and rate in the menu bar to open the [live panel](img/macos/menu-en.jpg). Select **Floating meter** in the footer to enable the always-on-top dial. Press `Esc`, click outside or click the menu bar icon again to dismiss the panel.
+2. Click the arc and rate in the menu bar to open the [live panel](img/macos/menu-controls-en.png). Use **Meter** and **Cockpit** in the footer to toggle the round dial and neon cockpit independently. Press `Esc`, click outside or click the menu bar icon again to dismiss the panel.
 
 **Try it with sample data.** Quit Usage with `⌘Q`, then run this in Terminal. Demo mode leaves account files and saved preferences untouched. Quit and reopen normally to return to your data.
 
@@ -234,7 +234,7 @@ A network interruption, DNS error, timeout, temporary server failure or local co
 
 At most one unsent window waits in memory during a normal acknowledgement. An interruption discards that window and any request with an uncertain outcome. Reconnecting starts a fresh reporting run from a new baseline. There is no backfill. Turning off sharing or quitting cancels retries. Sharing is off again on relaunch.
 
-Stop in Settings or from the API button in the menu. Closing the window keeps Usage running. Quit with `⌘Q`. Stopping prevents new requests and does not retract previously delivered data. Read the [privacy guide](docs/privacy.md).
+The menu panel shows **API** in orange when connected and gray when off, connecting or waiting to reconnect. While sharing is enabled, click **API** to stop it, even during a retry. Starting public sharing still requires confirmation in Settings. Closing the window keeps Usage running. Quit with `⌘Q`. Stopping prevents new requests and does not retract previously delivered data. Read the [privacy guide](docs/privacy.md).
 
 ## SSH hardware
 
