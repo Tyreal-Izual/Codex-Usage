@@ -140,7 +140,8 @@ class NativeBackend:
                                        offline=self.live.offline_hosts() if selected_hosts else ())
         if action == "report" and request.get("report") == "mac-quota":
             return self.quotas.report(request.get("windows", []), enabled, self.prices.table,
-                                      preview=request.get("quotaPreview") is True)
+                                      preview=request.get("quotaPreview") is True,
+                                      report_install=request.get("quotaInstall"))
         if action == "report" and request.get("report") == "mac-live":
             # Viewing network counters alone must not start reading session logs.
             snapshot = {} if request.get("trafficOnly") is True else self.activity.snapshot(

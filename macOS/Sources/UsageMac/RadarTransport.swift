@@ -205,6 +205,44 @@ struct ReportSchedule: Equatable {
 
 /// The public path only accepts the two fixed HTTPS origins and a signed
 /// v1 packet. No custom server, credentials, redirects or arbitrary payload.
+/// Only known protocol versions grant a capability. Missing or malformed
+/// declarations can only reduce what a confirmed run sends.
+struct ReportCapabilities {
+    let supported: Set<PreviewField>
+    let maxModels: Int
+    let maxBytes: Int
+
+    init(_ document: JSONValue) {
+        let sections = Set(document["sections"].items.map(\.text))
+        let ext = document["extensions"]
+        let limits = document["limits"]
+        func limit(_ key: String, _ ceiling: Int) -> Int {
+            switch limits[key] {
+            case .null: ceiling
+            case .integer(let n): min(ceiling, max(0, n))
+            default: 0
+            }
+        }
+        maxModels = limit("maxModels", 16)
+        maxBytes = limit("maxBodyBytes", 16_384)
+        var fields: Set<PreviewField> = []
+        if sections.contains("sources") { fields.insert(.sources) }
+        if sections.contains("cost") { fields.insert(.cost) }
+        if ext["quotaEstimate"] == .integer(1) { fields.insert(.quotas) }
+        if sections.contains("models"), maxModels > 0 {
+            fields.insert(.models)
+            if ext["modelHarnessRequests"] == .integer(1) { fields.insert(.harness) }
+            if ext["perfScore"] == .integer(1) { fields.insert(.performance) }
+            switch ext["executionModes"] {
+            case .integer(1): fields.insert(.acceleration)
+            case .integer(2): fields.formUnion([.acceleration, .effort])
+            default: break
+            }
+        }
+        supported = fields
+    }
+}
+
 @MainActor
 final class RadarServiceClient {
     static let discovery = "https://deng.codexradar.com/.well-known/agent-speed-report"
@@ -213,7 +251,7 @@ final class RadarServiceClient {
     static let agent = "Usage/\(ReportClient.current.version) (macOS; AgentSpeed-v1)"
     private let transport: any ReportingTransport
     private(set) var schedule = ReportSchedule()
-    private var limit = 16_384
+    private(set) var capabilities = ReportCapabilities(.null)
     private var confirmed = false
     var retryAfter: Int? { transport.retryAfter }
 
@@ -244,6 +282,8 @@ final class RadarServiceClient {
     }
 
     func confirmService() async throws {
+        confirmed = false
+        capabilities = ReportCapabilities(.null)
         var request = URLRequest(url: URL(string: Self.discovery)!)
         request.setValue(Self.agent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -257,12 +297,12 @@ final class RadarServiceClient {
         }
         schedule.heartbeat = max(schedule.interval, Int(min(900, max(30, doc["limits"]["heartbeatSeconds"].number ?? 50))))
         schedule.maxAge = min(15, max(0, doc["limits"]["maxAgeSeconds"].number ?? 15))
-        limit = Int(max(0, min(16_384, doc["limits"]["maxBodyBytes"].number ?? 16_384)))
+        capabilities = ReportCapabilities(doc)
         confirmed = true
     }
 
     func send(_ packet: ReportPacket) async throws -> JSONValue {
-        guard confirmed, packet.body.count <= limit, packet.headers["Host"] == Self.authority,
+        guard confirmed, packet.body.count <= capabilities.maxBytes, packet.headers["Host"] == Self.authority,
               let id = packet.headers["X-AgentSpeed-Device"], UUID(uuidString: id) != nil
         else { throw ReportingFailure.service }
         let path = packet.route.path(device: id)

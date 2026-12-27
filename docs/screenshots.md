@@ -2,6 +2,16 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## v0.3.7
+
+Build 51 · The example selects all eight public groups and leaves local preview clear. Both groups of checkboxes start clear for new users. Selecting fields does not start sharing.
+
+构建 51 · 示例中八组公开选项全部勾选，本地预览保持未选。新用户的两组复选框默认都未勾选。选择字段不会开启上报。
+
+| View / 界面 | English | 中文 |
+| --- | --- | --- |
+| Settings → API / 设置 → API | [Public and local fields](../img/macos/public-fields-en.png) | [公开上报与本地预览](../img/macos/public-fields-zh.png) |
+
 ## v0.3.5
 
 Build 43 · Screenshots use demo data. / 构建 43 · 截图使用演示数据。

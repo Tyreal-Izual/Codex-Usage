@@ -1,4 +1,4 @@
-"""All-device report windows. Explicit breakdowns are local preview only."""
+"""All-device report windows with independently selected optional breakdowns."""
 from __future__ import annotations
 
 import time

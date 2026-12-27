@@ -491,18 +491,20 @@ final class LocalMonitor {
             else if model.demo { value = Self.demo(selection) }
             else {
                 if simulation.enabled { simulation.refreshQuotasIfNeeded(self) }
+                if uploader.runID != nil { uploader.refreshQuotasIfNeeded(self) }
                 value = try await model.localActivity(traffic: request.processes, compact: !panelVisible,
                                                       trafficOnly: !request.activity, trafficSession: session, mockRun: previewID,
                                                       schedule: uploader.runID == nil ? nil : uploader.schedule, board: board,
                                                       boardDetail: board == nil ? nil : boardDetail,
-                                                      orbs: query, previewSections: simulation.enabled && !uploader.enabled ? simulation.fields : [])
+                                                      orbs: query, previewSections: uploader.enabled ? uploader.activeFields :
+                                                        (simulation.enabled ? simulation.fields : []))
             }
             guard !Task.isCancelled, previewID == reportingRun, selection == model.sources,
                   configuredHosts == model.sshHosts else { return }
             // A change of presentation cannot discard the all-device report.
             if previewID != nil {
                 if model.demo { simulation.demoTick() }
-                else if uploader.runID == previewID { uploader.consume(value["mock"]) }
+                else if uploader.runID == previewID { uploader.consume(value["mock"], monitor: self) }
                 else { simulation.consume(value["mock"], monitor: self) }
             }
             guard query == options.orbQuery,

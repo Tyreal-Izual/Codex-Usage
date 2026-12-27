@@ -1,4 +1,4 @@
-"""Opt-in local preview only. Nothing in this module performs I/O.
+"""Optional window statistics for local previews and confirmed reports. No I/O.
 
 Inputs have already passed the all-device deduplication and run baseline.
 The only strings emitted are fixed categories and canonical catalogue IDs.

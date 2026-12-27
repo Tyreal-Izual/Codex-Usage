@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from local_prices import BUNDLED, api_estimate
 from native_backend import NativeBackend
-from quota_usage import Ledger, Observation, QuotaUsage, WINDOWS, estimate
+from quota_usage import Ledger, Observation, QuotaUsage, WINDOWS, estimate, report_tag
 
 
 class QuotaUsageTests(unittest.TestCase):
@@ -134,3 +134,31 @@ class QuotaUsageTests(unittest.TestCase):
             self.assertEqual(backend.handle(req), {})
             with self.assertRaises(ValueError):
                 backend.handle(dict(req, windows=req["windows"]*5))
+
+    def test_quota_tag_is_scoped_and_never_reads_account_data_for_local_previews(self):
+        identity = {"tokens": {"account_id": "fixture-1", "access_token": "never-on-the-wire"}}
+        (self.root / "auth.json").write_text(json.dumps(identity))
+        profile = {"oauthAccount": {"organizationUuid": "ORG-1", "accountUuid": "TEST-2"}}
+        (self.root / ".claude.json").write_text(json.dumps(profile))
+        self.file.write_text(self.row(90, "session_meta", payload=dict(id="thread", creator_account_id="fixture-1"))
+                             + self.row(85, "turn_context", payload=dict(model="gpt-6.1-sol"))
+                             + self.response(60, "event"))
+        with patch("quota_usage.report_tag", side_effect=AssertionError):
+            for kwargs in ({}, {"preview": True}, {"report_install": "a" * 64}):
+                result = self.reader.report([self.point()], {"codex"}, BUNDLED, self.now, **kwargs)
+                self.assertNotIn("reportTag", result["codex-18000"])
+        public = self.reader.report([self.point()], {"codex"}, BUNDLED, self.now,
+                                    preview=True, report_install="a" * 64)
+        self.assertEqual(public["codex-18000"]["reportTag"], "2fd04eb18e9fa13e")
+        self.assertEqual(report_tag("codex", self.root, "b" * 64, set()), "2fd04eb18e9fa13e")
+        self.assertEqual(report_tag("claude", self.root, "a" * 64, set()), "dbfd3d155074b4d1")
+        self.assertIsNone(report_tag("codex", self.root, "a" * 64, {hash("different")}))
+        self.assertIsNone(report_tag("codex", self.root, "bad", set()))
+        for secret in ("fixture-1", "never-on-the-wire", "a" * 64):
+            self.assertNotIn(secret, json.dumps(public))
+
+    def test_anonymous_tag_separates_installations_and_providers(self):
+        tag = report_tag("codex", self.root, "a" * 64, set())
+        self.assertRegex(tag, "^[a-f0-9]{16}$")
+        self.assertNotEqual(tag, report_tag("codex", self.root, "b" * 64, set()))
+        self.assertNotEqual(tag, report_tag("claude", self.root, "a" * 64, set()))

@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.6
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.7
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.6) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.7) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.6 · 构建 49](CHANGELOG.md#v036)** 为坐舱加入 SSH 延迟缓冲，支持自动调低量程、预览本地上报字段和断线重连。使用 v0.3.3 至 v0.3.5 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
+> **[v0.3.7 · 构建 51](CHANGELOG.md#v037)** 支持自选[八组公开上报字段](docs/screenshots.md#v037)，可在本机预览后再决定是否发送。使用 v0.3.3 至 v0.3.6 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
 
 ## 手动安装
 
@@ -208,7 +208,9 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 在「设置 → API → 本地预览字段」勾选需要的项目，点击「用样例自测」。要看实时数据，打开「本机模拟上报」，等待一个上报周期后点击「审核本机模拟内容」。来源、型号与生成数量、客户端请求数、加速模式、推理强度、性能、API 等值费用和订阅额度各有开关，每次启动默认关闭。详见[模拟数据范围](docs/privacy.zh-CN.md#本地预览字段)。这些选项不改变公开上报内容。
 
-打开 **仅本次启动上报** 并确认后，应用会检查[速蹬雷达](https://deng.codexradar.com/)的服务配置，使用钥匙串中的专用密钥注册或识别设备，按协议上报已启用来源的必填汇总数字。范围为本机和所有已配置的 SSH 主机，独立于悬浮球、历史和菜单栏筛选。仅发送开启后的新增用量，不补传历史。演示模式禁止公开上报。
+在 **设置 → API → [公开上报字段](img/macos/public-fields-zh.png)** 选择要分享的信息。八组默认全关，修改前请先关闭上报。勾选客户端请求数、加速模式、推理强度或性能时会同时勾选模型。订阅额度含服务专用账号代号、套餐及窗口费用，即使未勾选费用也会发送。勾选项保存在本机。可在「本地预览字段」点击「复制公开选项」，再用样例自测。
+
+打开 **仅本次启动上报** 并确认字段后，应用会检查[速蹬雷达](https://deng.codexradar.com/)的服务配置，使用钥匙串中的专用密钥注册或识别设备，上报已启用来源的必填汇总数字及服务支持的勾选项。范围为本机和所有已配置的 SSH 主机，独立于悬浮球、历史和菜单栏筛选。仅发送开启后的新增用量，不补传历史请求。点击「查看请求」可核对最近一份已接收的报文。服务端不支持、报文超出大小限制或没有有效新数据时，部分字段可能省略。详见[公开上报的数据范围](docs/privacy.zh-CN.md#公开测速和本机模拟)。演示模式禁止公开上报。
 
 **断线重连**　断网、DNS 失败、请求超时、服务端临时故障或本机采集中断时，分享开关保持开启。「状态」显示失败环节、原因和重连倒计时。首次等待 5 秒，连续失败逐步延长至 5 分钟。限流或服务端要求等待时会延后。证书、身份、签名或昵称校验失败时，应用会停止分享并提示处理。
 

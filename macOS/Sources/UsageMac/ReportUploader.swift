@@ -26,6 +26,8 @@ final class ReportUploader {
         static let device = "radar.v1.deviceId"
         static let name = "radar.v1.nickname"
         static let keyed = "radar.v1.keyedDevice"
+        static let fields = "radar.v1.optionalFields"
+        static let quotaInstall = "radar.v1.quotaInstall"
     }
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let demo: Bool
@@ -35,7 +37,12 @@ final class ReportUploader {
     @ObservationIgnored private var service: RadarServiceClient?
     @ObservationIgnored private var signer: ReportSigner?
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var pending: (sample: PreviewSample, captured: Date)?
+    @ObservationIgnored private var pending: (sample: PreviewSample, captured: Date, details: JSONValue)?
+    @ObservationIgnored private weak var monitor: LocalMonitor?
+    @ObservationIgnored private var quotaBook = QuotaBook()
+    @ObservationIgnored private var quotaTask: Task<Void, Never>?
+    @ObservationIgnored private var nextQuotaRead = ContinuousClock.now
+    @ObservationIgnored private var quotaCadence = ReportQuotaCadence()
     @ObservationIgnored private var cycle = UUID()
     @ObservationIgnored private var sequence = 0
     @ObservationIgnored var demandChanged: ((String?) -> Void)?
@@ -43,6 +50,9 @@ final class ReportUploader {
     let deviceID: String
     private(set) var nickname: String
     private(set) var enabled = false
+    private(set) var fields: Set<PreviewField> = []
+    private(set) var activeFields: Set<PreviewField> = []
+    private(set) var omitted: Set<PreviewField> = []
     private(set) var runID: String?
     private(set) var failure: ReportingFailure?
     private(set) var stage: Stage = .discovery
@@ -70,6 +80,45 @@ final class ReportUploader {
         deviceID = (saved.flatMap(UUID.init(uuidString:)) ?? UUID()).uuidString.lowercased()
         nickname = (demo ? nil : defaults.string(forKey: Preference.name).flatMap(ReportIdentity.normalized))
             ?? ReportIdentity.guest()
+        if !demo {
+            fields = Set((defaults.stringArray(forKey: Preference.fields) ?? []).compactMap(PreviewField.init(rawValue:)))
+            if !fields.contains(.models) { fields = fields.filter { !$0.needsModels } }
+        }
+    }
+
+    func select(_ field: PreviewField, enabled value: Bool) {
+        guard !enabled, !demo else { return }
+        PreviewField.select(field, enabled: value, in: &fields)
+        defaults.set(fields.map(\.rawValue).sorted(), forKey: Preference.fields)
+    }
+
+    func refreshQuotasIfNeeded(_ monitor: LocalMonitor) {
+        guard enabled, runID != nil, activeFields.contains(.quotas), !monitor.model.demo,
+              quotaTask == nil, ContinuousClock.now >= nextQuotaRead else { return }
+        nextQuotaRead = ContinuousClock.now.advanced(by: .seconds(15))
+        let book = quotaBook
+        let install: String
+        if let saved = defaults.string(forKey: Preference.quotaInstall) {
+            install = saved
+        } else {
+            install = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+            defaults.set(install, forKey: Preference.quotaInstall)
+        }
+        quotaTask = Task { [weak self, weak monitor] in
+            guard let monitor, !Task.isCancelled else { return }
+            await book.refresh(monitor, preview: true, reportInstall: install)
+            if !Task.isCancelled { self?.quotaTask = nil }
+        }
+    }
+
+    private func quotaEntries(at now: Date) -> [JSONValue] {
+        guard activeFields.contains(.quotas), let monitor, !quotaBook.failed else { return [] }
+        return monitor.quotaWindows.compactMap { window in
+            let entry = quotaBook.entry(window, now: now)
+            let source = window.source == "codex" ? "codex" : "claudeCode"
+            guard !entry["reportTag"].text.isEmpty else { return nil }
+            return PreviewDetails.quota(window, entry: entry, tags: [source: entry["reportTag"].text], now: now)
+        }
     }
 
     func saveProfile() {
@@ -133,6 +182,7 @@ final class ReportUploader {
                 registration = packet
                 signer = identity
                 schedule = client.schedule
+                activeFields = fields.intersection(client.capabilities.supported)
                 stage = .reporting
                 runID = identity.runID
                 task = nil
@@ -153,8 +203,9 @@ final class ReportUploader {
         interrupt(.collector(error, connected: connected))
     }
 
-    func consume(_ value: JSONValue) {
+    func consume(_ value: JSONValue, monitor: LocalMonitor? = nil) {
         guard !demo, enabled, signer != nil, service != nil else { return }
+        self.monitor = monitor
         do {
             let sample = try JSONDecoder().decode(PreviewSample.self, from: JSONEncoder().encode(value))
             speed = sample.live.outputTokS
@@ -162,7 +213,7 @@ final class ReportUploader {
             guard sample.frame != nil else { return }
             // One unsent window at most. A sent window is never replayed.
             if pending != nil { discarded += 1 }
-            pending = (sample, .now)
+            pending = (sample, .now, activeFields.isEmpty ? .null : value["previewDetails"])
             deliverPending()
         } catch {
             stage = .collector
@@ -177,7 +228,15 @@ final class ReportUploader {
         guard age >= 0, age <= schedule.maxAge else { discarded += 1; return }
         let sample = next.sample
         do {
-            let packet = try signer.report(sample, sequence: sequence + 1, now: .now)
+            let now = Date.now
+            let entries = quotaEntries(at: now)
+            let quotas = activeFields.contains(.quotas)
+                ? quotaCadence.due(entries, now: now, leaving: sample.frame?.activity == .leaving) : nil
+            let catalog = activeFields.contains(.models)
+                ? Set(monitor?.prices.catalog["models"].items.map { $0["id"].text } ?? []) : []
+            let (packet, dropped) = try signer.publicReport(sample, sequence: sequence + 1, now: now,
+                selected: activeFields, capabilities: client.capabilities, raw: next.details,
+                catalog: catalog, quotas: quotas)
             let token = cycle
             task = Task { [weak self] in
                 guard let self, enabled, cycle == token, !Task.isCancelled else { return }
@@ -185,6 +244,8 @@ final class ReportUploader {
                     _ = try await client.send(packet)
                     guard cycle == token else { return }
                     latest = packet
+                    omitted = dropped
+                    if let quotas, !dropped.contains(.quotas) { quotaCadence.sent(quotas, now: now) }
                     sequence += 1
                     count += 1
                     retryAttempt = 0
@@ -210,6 +271,14 @@ final class ReportUploader {
         task = nil
         if pending != nil { discarded += 1 }
         pending = nil
+        activeFields = []
+        omitted = []
+        monitor = nil
+        quotaTask?.cancel()
+        quotaTask = nil
+        nextQuotaRead = .now
+        quotaBook = QuotaBook()
+        quotaCadence = ReportQuotaCadence()
         service?.cancel()
         service = nil
         signer = nil

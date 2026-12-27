@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.6
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.7
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.6) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.7) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.6 · Build 49](CHANGELOG.md#v036)** keeps the cockpit steady during short SSH delays and adds automatic scale adjustments, local report previews and retries for interrupted reporting. To upgrade from v0.3.3–v0.3.5, choose **Settings → About → Software update → Update and Restart**.
+> **[v0.3.7 · Build 51](CHANGELOG.md#v037)** lets you choose [eight optional report fields](docs/screenshots.md#v037) and preview them locally before sharing. To upgrade from v0.3.3–v0.3.6, choose **Settings → About → Software update → Update and Restart**.
 
 ## Download
 
@@ -206,9 +206,11 @@ Click the offline count next to **Usage history** to see which devices are missi
 
 Use **Test with sample data** or **Simulate locally** for in-memory verification. Neither mode contacts the leaderboard. Demo mode blocks public sharing.
 
-Under **Settings → API → Local preview fields**, select fields and choose **Test with sample data**. For real measurements, start **Simulate locally** and choose **Review local data** after a reporting window. All eight options start off. They cover sources, models and generating counts, requests per client, acceleration, reasoning effort, performance, API-equivalent costs and subscription windows. See [privacy and scope](docs/privacy.md#local-preview-fields). Public reports keep the original required fields.
+Under **Settings → API → Local preview fields**, select fields and choose **Test with sample data**. For real measurements, start **Simulate locally** and choose **Review local data** after a reporting window. All eight options start off. They cover sources, models and generating counts, requests per client, acceleration, reasoning effort, performance, API-equivalent costs and subscription windows. See [privacy and scope](docs/privacy.md#local-preview-fields). Changing the preview never changes what you share.
 
-To publish, enable **Share for this launch** and confirm. Usage checks [Codex Radar](https://deng.codexradar.com/), registers or recognizes the device using a dedicated Keychain key, and submits required aggregates for enabled providers across this Mac and all configured SSH hosts. History and meter filters are independent. No historical usage is replayed.
+Choose what to share in **Settings → API → [Public report fields](img/macos/public-fields-en.png)**. All eight options are off by default. Turn off sharing to change them. Checking client counts, speed modes, effort or performance also checks models. Quotas include a service-specific account tag, the plan and window costs even when cost sharing is off. Your choices stay on this Mac. To try them offline, choose **Copy public selection** under **Local preview fields**, then test with sample data.
+
+To publish, enable **Share for this launch** and confirm the listed fields. Usage checks [Codex Radar](https://deng.codexradar.com/), registers or recognizes the device using a dedicated Keychain key, and sends required aggregates and supported selections for enabled providers across this Mac and all configured SSH hosts. History and meter filters are independent. No historical requests are replayed. **Review requests** shows the last accepted report. A field can be absent if the server does not support it, a packet reaches its size limit, or no fresh data is available. [See what the service receives](docs/privacy.md#public-reporting).
 
 A network interruption, DNS error, timeout, temporary server failure or local collector outage leaves the sharing switch on. Status shows the stage, reason and countdown. Retries start at 5 seconds and double up to 5 minutes. Rate limits and server instructions can delay the next attempt further. Certificate, identity, signature and nickname failures stop sharing and require attention.
 

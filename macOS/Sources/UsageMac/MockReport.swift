@@ -65,7 +65,7 @@ struct ReportClient: Codable, Equatable {
               let number = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               number.count <= 32,
               number.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil
-        else { return "0.3.6" }
+        else { return "0.3.7" }
         return number
     }
     static let current = Self(app: "AgentSpeed", // Required by the v1 schema. The HTTP user agent identifies Usage.
@@ -249,6 +249,41 @@ struct ReportSigner {
 
     func report(_ sample: PreviewSample, sequence: Int, now: Date) throws -> ReportPacket {
         try sign(document(sample, sequence: sequence, now: now), route: .reports, now: now)
+    }
+
+    /// Always build optional sections from the consented projection. Never
+    /// merge unfiltered collector JSON or a local preview packet into a report.
+    @MainActor func publicReport(_ sample: PreviewSample, sequence: Int, now: Date,
+                      selected: Set<PreviewField>, capabilities: ReportCapabilities,
+                      raw: JSONValue, catalog: Set<String>, quotas: [JSONValue]?) throws
+        -> (packet: ReportPacket, omitted: Set<PreviewField>) {
+        guard authority == RadarServiceClient.authority else { throw PreviewError.invalid }
+        let base = try document(sample, sequence: sequence, now: now)
+        let allowed = selected.intersection(capabilities.supported)
+        var fields = allowed
+        if !fields.contains(.models) || raw["models"].items.count > capabilities.maxModels {
+            PreviewField.select(.models, enabled: false, in: &fields)
+        }
+        let basic = try json(base)
+        var bytes = basic
+        // Preserve the complete model breakdown when possible and never
+        // truncate an array in a way that would change the reported totals.
+        let reductions: [Set<PreviewField>] = [
+            [.quotas], [.harness, .acceleration, .effort], [.performance], [.models], [.sources], [.cost]
+        ]
+        let required = try JSONDecoder().decode(JSONValue.self, from: basic).object
+        for remove in [Set<PreviewField>()] + reductions {
+            if !remove.isEmpty && fields.isDisjoint(with: remove) { continue }
+            fields.subtract(remove)
+            if fields.isEmpty { bytes = basic; break }
+            let details = try PreviewDetails(raw, fields: fields, catalog: catalog, quotas: quotas)
+            var body = required
+            body.merge(details.sections) { value, _ in value }
+            bytes = try json(JSONValue.object(body))
+            if bytes.count <= capabilities.maxBytes { break }
+        }
+        guard bytes.count <= capabilities.maxBytes else { throw PreviewError.invalid }
+        return (try signBytes(bytes, route: .reports, now: now), allowed.subtracting(fields))
     }
 
     fileprivate func localPacket(_ sample: PreviewSample, sequence: Int, now: Date,

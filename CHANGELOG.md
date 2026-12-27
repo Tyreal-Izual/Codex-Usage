@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.7
+
+**Apple silicon · macOS 14.4+ · Build 51** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.7) · [Screenshots / 界面](docs/screenshots.md#v037)
+
+### English
+
+- **Settings → API → Public report fields** lets you choose sources, models, requests by client, speed modes, reasoning effort, performance, API-equivalent costs and subscription windows. All eight start off. Your choices are saved on this Mac. Sharing still requires confirmation on each launch.
+- **Check before sharing.** Use Copy public selection under Local preview fields to test the same choices with sample data. Changing the preview leaves your public settings untouched. Review requests shows the latest accepted report.
+- **Model and quota details.** The four model breakdowns also enable model IDs and client categories. Quotas include a service-specific account tag, plan, reset countdown and window costs even if cost sharing is off. The tag can link the same account across devices.
+- **Compatibility.** Usage checks the server’s capabilities whenever it connects. It omits unsupported fields and trims optional groups when a report would exceed the size limit.
+- **Upgrade** from v0.3.3 through v0.3.6 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **公开上报字段** 可在「设置 → API」勾选来源、模型、客户端请求数、加速模式、推理强度、性能、API 等值费用和订阅额度。八组默认全关，勾选项保存在本机。每次启动仍需手动确认才会上报。
+- **发送前预览** 在「本地预览字段」点击「复制公开选项」，即可用样例自测。修改预览不会改变公开选择。开启上报后，点击「查看请求」可核对最近一份已接收的报文。
+- **模型和额度明细** 客户端请求数、加速模式、推理强度和性能统计会同时启用模型名及客户端类别。订阅额度包含套餐、重置倒计时、窗口费用及服务专用账号代号，即使未勾选费用也会发送。该代号可关联同一账号的多台设备。
+- **服务兼容性** 每次连接时重新检查服务端支持的字段。服务端未支持的字段会自动排除，报文超出大小限制时会按组省略可选信息。
+- **升级方式** v0.3.3 至 v0.3.6 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.6
 
 **Apple silicon · macOS 14.4+ · Build 49** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.6)

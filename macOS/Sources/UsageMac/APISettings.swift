@@ -24,13 +24,7 @@ final class ReportSimulation {
 
     func select(_ field: PreviewField, enabled value: Bool) {
         guard !enabled else { return }
-        if value {
-            fields.insert(field)
-            if field.needsModels { fields.insert(.models) }
-        } else {
-            fields.remove(field)
-            if field == .models { fields = fields.filter { !$0.needsModels } }
-        }
+        PreviewField.select(field, enabled: value, in: &fields)
     }
 
     func refreshQuotasIfNeeded(_ monitor: LocalMonitor) {
@@ -147,6 +141,7 @@ struct APISettings: View {
         Form {
             identity
             sharing
+            publicOptions
             previewOptions
             localTest
             privacy
@@ -168,8 +163,9 @@ struct APISettings: View {
             }
         } message: {
             let user = name ?? ""
-            Text(l.text("Public nickname “\(user)” and combined speed from this Mac and all configured SSH hosts will appear on the leaderboard. speed-api.codexradar.com receives your device ID, public key, platform, activity and token counts. A changed nickname syncs to this device. Sharing reconnects automatically without resending past usage. Turn it off to cancel retries. Off again on relaunch.",
-                        "将以「\(user)」公开显示此 Mac 和所有已配置 SSH 主机的合计速度。speed-api.codexradar.com 会收到设备 ID、公钥、平台、活动与 token 计数。昵称变更会同步。断线后会自动重连，不补传历史。关闭开关即停止重试，下次启动仍默认关闭。"))
+            Text(l.text("“\(user)” and combined speed from this Mac and all configured SSH hosts will be public. speed-api.codexradar.com receives your device ID, public key, platform, activity and token counts. Sharing reconnects automatically and stops on quit.",
+                        "将以「\(user)」公开显示此 Mac 和所有已配置 SSH 主机的合计速度。speed-api.codexradar.com 会收到设备 ID、公钥、平台、活动与 token 计数。断线自动重连，退出即停止。")
+                 + "\n\n" + publicSummary)
         }
     }
 
@@ -305,31 +301,96 @@ struct APISettings: View {
         }
     }
 
+    private var publicSummary: String {
+        let fields = uploader.fields
+        guard !fields.isEmpty else { return l.text("Required fields only.", "仅发送必填字段。") }
+        let names = PreviewField.names(fields, l)
+        var text = l.text("Additional public fields include \(names).", "还将公开上报\(names)。")
+        if fields.contains(.quotas) { text += "\n" + quotaNotice }
+        return text
+    }
+
+    private var quotaNotice: String {
+        l.text("Quotas include a service-specific account tag, plan, reset time and window costs even when cost is off. The tag can link the same account across devices.",
+               "额度含服务专用账号代号、套餐、重置时间和窗口费用，即使未选费用也会发送。该代号可关联同一账号的多台设备。")
+    }
+
+    private var publicOptions: some View {
+        Section(l.text("Public report fields", "公开上报字段")) {
+            HStack {
+                let count = uploader.fields.count
+                Label(count == 0 ? l.text("Required fields only", "仅必填字段")
+                      : l.text("\(count) of 8 optional groups selected", "已勾选 \(count) / 8 组可选信息"),
+                      systemImage: "checklist")
+                Spacer()
+                Button(l.text("Clear", "清空")) {
+                    for field in PreviewField.allCases { uploader.select(field, enabled: false) }
+                }.disabled(isPublic || count == 0 || monitor.model.demo)
+            }
+            fieldGrid(publicFields: true)
+            Text(l.text("Client counts, speed modes, effort and performance include model IDs and client categories. Clearing models also clears these four options.",
+                        "客户端请求数、加速模式、推理强度和性能统计会一并发送模型名和客户端类别。取消模型时同步取消这四项。"))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if uploader.fields.contains(.quotas) {
+                Text(quotaNotice).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            if uploader.runID != nil {
+                let missing = uploader.fields.subtracting(uploader.activeFields)
+                if !missing.isEmpty {
+                    let names = PreviewField.names(missing, l)
+                    Text(l.text("Unavailable on this service · \(names)", "服务端未启用 · \(names)"))
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                if !uploader.omitted.isEmpty {
+                    let names = PreviewField.names(uploader.omitted, l)
+                    Text(l.text("Omitted to fit the last report · \(names)", "上次报文因大小限制省略 · \(names)"))
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }
+            Text(isPublic ? l.text("Turn sharing off before changing the selection.", "关闭上报后可更改选择。")
+                 : l.text("Selections are saved on this Mac. Sharing still needs confirmation on each launch.",
+                          "勾选项保存在本机。每次启动仍须手动确认才能上报。"))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func fieldGrid(publicFields: Bool) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
+                  alignment: .leading, spacing: 10) {
+            ForEach(PreviewField.allCases) { field in
+                Toggle(field.title(l), isOn: Binding(
+                    get: { (publicFields ? uploader.fields : simulation.fields).contains(field) },
+                    set: { value in
+                        if publicFields { uploader.select(field, enabled: value) }
+                        else { simulation.select(field, enabled: value) }
+                    }
+                ))
+                .toggleStyle(.checkbox)
+                .accessibilityIdentifier((publicFields ? "api.public." : "api.preview.") + field.rawValue)
+            }
+        }
+        .padding(.vertical, 4)
+        .disabled(isPublic || (publicFields ? monitor.model.demo : simulation.enabled))
+    }
+
     private var previewOptions: some View {
         Section(l.text("Local preview fields", "本地预览字段")) {
             HStack {
                 Label(l.text("Preview only · no upload", "仅本机模拟，不上传"), systemImage: "lock.shield")
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button(l.text("Copy public selection", "复制公开选项")) {
+                    for field in PreviewField.allCases {
+                        simulation.select(field, enabled: uploader.fields.contains(field))
+                    }
+                }.disabled(simulation.enabled || isPublic || uploader.fields.isEmpty)
                 let all = simulation.fields.count == PreviewField.allCases.count
                 Button(all ? l.text("Clear", "清空") : l.text("Select all", "全选")) {
                     for field in PreviewField.allCases { simulation.select(field, enabled: !all) }
                 }
                 .disabled(simulation.enabled || isPublic)
             }
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
-                      alignment: .leading, spacing: 10) {
-                ForEach(PreviewField.allCases) { field in
-                    Toggle(field.title(l), isOn: Binding(
-                        get: { simulation.fields.contains(field) },
-                        set: { simulation.select(field, enabled: $0) }
-                    ))
-                    .toggleStyle(.checkbox)
-                    .accessibilityIdentifier("api.preview." + field.rawValue)
-                }
-            }
-            .padding(.vertical, 4)
-            .disabled(simulation.enabled || isPublic)
+            fieldGrid(publicFields: false)
             Text(l.text("Model breakdowns include client labels and enable model IDs. Unrecognized IDs become “unknown”. Quotas include plan, reset countdown and local window costs even if cost sharing is off. Account tags are temporary. No window token totals.",
                         "模型明细含客户端类别，未识别型号记为 unknown。额度使用临时代号，含套餐、重置倒计时和本机周期费用，即使未选费用也会列出。不会附带周期 Token 总量。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -384,11 +445,11 @@ struct APISettings: View {
     }
 
     private var privacy: some View {
-        Section(l.text("Public sharing · required fields only", "公开上报 · 仅限必填字段")) {
-            Text(l.text("Sharing combines all configured devices, even those hidden from the meter. Only new usage, rates, counts, timing, dial level, public identity and client versions are sent. The signing key stays in Keychain.",
-                        "汇总本机及全部已配置的 SSH 主机，包括仪表中未选中的设备。仅上报新增用量、速度、计数、计时、档位、公开身份和版本信息。签名私钥保存在钥匙串。"))
-            Text(l.text("No conversations, paths, hostnames, model names, costs, quotas, traffic or credentials. The service can see your public IP and activity times. Switching off stops new requests and does not erase prior data.",
-                        "不含对话、路径、主机名、模型名、费用、额度、流量和凭据。服务端可见公网 IP 和活动时间。关闭后停止新请求，不删除已上报的数据。"))
+        Section(l.text("Public sharing and privacy", "公开上报与隐私")) {
+            Text(l.text("Sharing includes all configured devices, even those hidden from the meter. Required data includes new usage, speed, timing, dial level, identity and client versions. Only selected optional groups supported by the service can be added.",
+                        "汇总所有已配置设备，包括仪表中未选中的设备。必填内容包括新增用量、速度、计时、档位、公开身份和客户端版本。仅附加已勾选且服务端支持的可选信息。"))
+            Text(l.text("No conversations, paths, hostnames, raw account IDs, network traffic or credentials. The service sees your IP and activity times. Stopping does not erase earlier reports.",
+                        "不含对话、路径、主机名、原始账号 ID、网络流量或凭据。服务端可见公网 IP 和活动时间。停止上报不会删除已发送的数据。"))
                 .foregroundStyle(.secondary)
             HStack {
                 Link(l.text("Terms", "使用说明"), destination: URL(string: "https://deng.codexradar.com/agent-speed/terms/")!)

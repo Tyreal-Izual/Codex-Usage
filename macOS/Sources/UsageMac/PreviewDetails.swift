@@ -1,10 +1,48 @@
 import Foundation
 
-/// Session-only options. Neither the public uploader nor its transport owns these.
+/// Window countdowns and live spend change constantly. Only send a new
+/// quota section on a meaningful change, once a minute, or on leaving.
+struct ReportQuotaCadence {
+    private var previous: [[JSONValue]]?
+    private var lastSent: Date?
+
+    private func signature(_ entries: [JSONValue]) -> [[JSONValue]] {
+        entries.map { [$0["account"], $0["window"], $0["usedPercent"],
+                       $0["estimate"]["confidence"], .bool($0["resetsInMs"] == .null)] }
+    }
+
+    func due(_ entries: [JSONValue], now: Date, leaving: Bool) -> [JSONValue]? {
+        if entries.isEmpty && previous == nil { return nil }
+        if let lastSent, !leaving, (0..<60).contains(now.timeIntervalSince(lastSent)),
+           previous == signature(entries) { return nil }
+        return entries
+    }
+
+    mutating func sent(_ entries: [JSONValue], now: Date) {
+        previous = signature(entries)
+        lastSent = now
+    }
+}
+
+/// Local and public selections are independent. Only their field definitions are shared.
 enum PreviewField: String, CaseIterable, Identifiable {
     case sources, models, harness, acceleration, effort, performance, cost, quotas
     var id: String { rawValue }
     var needsModels: Bool { [.harness, .acceleration, .effort, .performance].contains(self) }
+
+    static func select(_ field: Self, enabled: Bool, in fields: inout Set<Self>) {
+        if enabled {
+            fields.insert(field)
+            if field.needsModels { fields.insert(.models) }
+        } else {
+            fields.remove(field)
+            if field == .models { fields = fields.filter { !$0.needsModels } }
+        }
+    }
+
+    static func names(_ fields: Set<Self>, _ language: Language) -> String {
+        allCases.filter(fields.contains).map { $0.title(language) }.joined(separator: language.text(", ", "、"))
+    }
 
     func title(_ l: Language) -> String {
         switch self {
@@ -20,8 +58,8 @@ enum PreviewField: String, CaseIterable, Identifiable {
     }
 }
 
-/// This projection is accepted only by the local signer and local receiver.
-/// It never extends ReportDocument, the wire type for public submissions.
+/// Project collector data through an allowlist before either signer sees it.
+/// Public callers also intersect explicit consent with the current service document.
 struct PreviewDetails {
     private(set) var sections: [String: JSONValue] = [:]
     private static let clients: Set<String> = ["codex", "claudeCode", "claudeDesktop"]
@@ -52,7 +90,7 @@ struct PreviewDetails {
 
     init() {}
 
-    init(_ raw: JSONValue, fields: Set<PreviewField>, catalog: Set<String>, quotas: [JSONValue]) throws {
+    init(_ raw: JSONValue, fields: Set<PreviewField>, catalog: Set<String>, quotas: [JSONValue]?) throws {
         guard !fields.isEmpty else { return }
         if fields.contains(.sources) {
             sections["sources"] = .array(raw["sources"].items.map {
@@ -85,7 +123,8 @@ struct PreviewDetails {
             if fields.contains(.performance) { sections["perfScore"] = raw["perfScore"] }
         }
         if fields.contains(.cost) { sections["cost"] = raw["cost"] }
-        if fields.contains(.quotas) {
+        if fields.contains(.quotas), let quotas {
+            guard quotas.count <= 16 else { throw PreviewError.invalid }
             sections["quotas"] = .array(quotas.map {
                 var row = $0.object
                 if !fields.contains(.models) { row["mix"] = .array([]) }

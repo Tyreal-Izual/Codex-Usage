@@ -24,6 +24,9 @@ private final class RecordingTransport: ReportingTransport {
     var discoveryError: URLError.Code?
     var reportError: URLError.Code?
     var status: Int?
+    var sections: [String] = []
+    var extensions: [String: Int] = [:]
+    var expectedOptionalKeys: Set<String> = []
 
     func cancel() { cancelled = true }
 
@@ -44,6 +47,7 @@ private final class RecordingTransport: ReportingTransport {
             if let discoveryError { throw URLError(discoveryError) }
             return try response(200,["protocol":"agent-speed-report","versions":[1],
                 "api":foreign ? "https://outside.invalid" : RadarServiceClient.base, "apiKey":["mode":"none"],
+                "sections":sections, "extensions":extensions,
                 "limits":["intervalSeconds":interval,"heartbeatSeconds":50,"maxBodyBytes":16_384,
                           "maxAgeSeconds": maxAge]])
         }
@@ -80,8 +84,9 @@ private final class RecordingTransport: ReportingTransport {
             return try response(200,["status":"updated","username":serverName!])
         }
         XCTAssertEqual(url.path, "/api/agent-speed/v1/reports")
-        XCTAssertEqual(Set(dict.keys),["schema","client","deviceId","username","run","sentAt",
-                                       "windowMs","activity","live","peak","delta","title"])
+        let required: Set<String> = ["schema","client","deviceId","username","run","sentAt",
+                                     "windowMs","activity","live","peak","delta","title"]
+        XCTAssertEqual(Set(dict.keys), required.union(expectedOptionalKeys))
         XCTAssertEqual(dict["username"] as? String,serverName)
         XCTAssertEqual(dict["deviceId"] as? String,device)
         if delayReport { await withCheckedContinuation { pending = $0 } }
@@ -144,6 +149,69 @@ final class ReportUploadTests: XCTestCase {
         frame["delta"] = .object(delta)
         body["frame"] = .object(frame)
         return .object(body)
+    }
+
+    @MainActor func testOptionalConsentDoesNotStartSharingOrImportPreviewChoices() {
+        let defaults = isolatedDefaults(), transport = RecordingTransport()
+        let upload = make(defaults, transport)
+        let local = ReportSimulation()
+        local.select(.performance, enabled: true)
+        XCTAssertTrue(upload.fields.isEmpty)
+        upload.select(.effort, enabled: true)
+        upload.select(.quotas, enabled: true)
+        XCTAssertEqual(upload.fields, [.models, .effort, .quotas])
+        XCTAssertEqual(local.fields, [.models, .performance])
+        let restored = make(defaults, transport)
+        XCTAssertEqual(restored.fields, upload.fields)
+        XCTAssertFalse(restored.enabled)
+        XCTAssertTrue(restored.activeFields.isEmpty)
+        restored.select(.models, enabled: false)
+        XCTAssertEqual(restored.fields, [.quotas])
+        XCTAssertTrue(make(defaults, transport, demo: true).fields.isEmpty)
+        XCTAssertTrue(transport.requests.isEmpty)
+    }
+
+    @MainActor func testSignedSelectionIsRenegotiatedOnReconnect() async throws {
+        let mock = RecordingTransport(), gate = RetryGate()
+        mock.sections = ["models","cost","traffic"]
+        mock.extensions = ["executionModes":2,"perfScore":1]
+        mock.expectedOptionalKeys = ["models"]
+        let upload = retrying(mock, gate)
+        defer { upload.stop(); gate.resume() }
+        upload.select(.effort, enabled: true)
+        upload.select(.sources, enabled: true)
+        upload.startConfirmed()
+        await waitFor { upload.runID != nil }
+        XCTAssertEqual(upload.activeFields, [.models,.effort])
+        upload.select(.cost, enabled: true)
+        XCTAssertFalse(upload.fields.contains(.cost))
+        let monitor = LocalMonitor(model: DashboardModel(demo:true))
+        var input = try sample(requests:3).object
+        let details = try PreviewDetails.sample(Set(PreviewField.allCases), tags: MockSession().quotaTags)
+        input["previewDetails"] = .object(details.sections)
+        upload.consume(.object(input), monitor:monitor)
+        await waitFor { upload.count == 1 }
+        let body = try JSONDecoder().decode(JSONValue.self,from:XCTUnwrap(upload.latest?.body))
+        XCTAssertEqual(body["models"].items.count, 2)
+        for model in body["models"].items {
+            XCTAssertEqual(Set(model["modeUsage"].items.map { $0["kind"].text }), ["effort"])
+            XCTAssertNil(model.object["deltaMicroUsd"])
+            XCTAssertNil(model.object["perfStats"])
+        }
+        upload.collectionFailed(CancellationError(), connected:true)
+        await waitFor { gate.pending != nil }
+        XCTAssertTrue(upload.activeFields.isEmpty)
+        mock.sections = ["sources"]
+        mock.expectedOptionalKeys = ["sources"]
+        gate.resume()
+        await waitFor { upload.runID != nil }
+        XCTAssertEqual(upload.activeFields, [.sources])
+        upload.consume(.object(input), monitor:monitor)
+        await waitFor { upload.count == 2 }
+        let second = try JSONDecoder().decode(JSONValue.self,from:XCTUnwrap(upload.latest?.body))
+        XCTAssertNil(second.object["models"])
+        XCTAssertEqual(second["sources"].items.count, 2)
+        XCTAssertTrue(second["sources"].items.allSatisfy { $0.object["cost"] == nil })
     }
 
     @MainActor func testRecoverableErrorsAndServerDelays() {

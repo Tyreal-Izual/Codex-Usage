@@ -245,10 +245,11 @@ final class DashboardModel {
         ])
     }
 
-    func quotaUsage(_ windows: [JSONValue], preview: Bool = false) async throws -> JSONValue {
+    func quotaUsage(_ windows: [JSONValue], preview: Bool = false, reportInstall: String? = nil) async throws -> JSONValue {
         guard connected, !demo, !connecting, preview || liveDevices.contains(.local) else { throw CancellationError() }
         return try await client.request("report", values: [
-            "report": .string("mac-quota"), "windows": .array(windows), "quotaPreview": .bool(preview)
+            "report": .string("mac-quota"), "windows": .array(windows), "quotaPreview": .bool(preview),
+            "quotaInstall": reportInstall.map(JSONValue.string) ?? .null
         ])
     }
 

@@ -9,7 +9,12 @@ from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
+import hmac
+import json
 import math
+from pathlib import Path
+import re
 from statistics import median
 import time
 
@@ -20,6 +25,43 @@ from local_prices import api_estimate
 DAY = 86400
 WINDOWS = (5 * 3600, 7 * DAY)
 LOOKBACK = 14 * DAY
+
+
+def report_tag(source, home, install, markers):
+    """Agent Speed QUOTAS 10.1. Only the service-specific tag leaves this helper."""
+    if not isinstance(install, str) or not re.fullmatch(r"[0-9a-f]{64}", install):
+        return None
+    if source == "codex":
+        path = home / "auth.json"
+        client = "codex"
+    else:
+        path = home / ".claude.json"
+        if home == Path.home() / ".claude" and not path.is_file():
+            path = Path.home() / ".claude.json"
+        client = "claudeCode"
+    identity = None
+    try:
+        with path.open("rb") as f:
+            config = obj(json.loads(f.read(4 * 1024 * 1024)))
+        if source == "codex":
+            account = obj(config.get("tokens")).get("account_id")
+            if isinstance(account, str) and account.strip():
+                if markers and hash(account.strip()) not in markers:
+                    return None
+                identity = "codex:" + account.strip()
+        else:
+            profile = obj(config.get("oauthAccount"))
+            org, user = profile.get("organizationUuid"), profile.get("accountUuid")
+            if all(isinstance(v, str) and v.strip() for v in (org, user)):
+                identity = "claudeCode:" + org.strip().lower() + ":" + user.strip().lower()
+    except (OSError, ValueError, RecursionError):
+        pass
+    if not identity:
+        identity = f"pair:{install}:local:{client}"
+    salt = hashlib.sha256(b"agent-speed quota account v1").digest()
+    key = hmac.digest(salt, identity.encode(), "sha256")[:8].hex()
+    domain = b"agent-speed quota account|https://speed-api.codexradar.com"
+    return hmac.digest(domain, key.encode(), "sha256")[:8].hex()
 
 
 def number(value):
@@ -155,12 +197,13 @@ class QuotaUsage(TranscriptReader):
 
     def __init__(self, codex, claude):
         super().__init__(codex, claude)
+        self.homes = {"codex": codex, "claude": claude}
         self.history = {}
         self.accounts = frozenset()
         self.version = None
         self.model_spend = None
 
-    def report(self, windows, enabled, prices, now=None, *, preview=False):
+    def report(self, windows, enabled, prices, now=None, *, preview=False, report_install=None):
         now = time.time() if now is None else now
         if not isinstance(windows, list) or len(windows) > 4:
             raise ValueError("Invalid subscription windows")
@@ -207,6 +250,7 @@ class QuotaUsage(TranscriptReader):
                 if key not in self.history or self.history[key].at < point.at:
                     self.history[key] = point
         output = {}
+        tags = {}
         for (source, seconds), point in requests.items():
             self.history[source, seconds, point.plan, point.reset] = point
             candidates = [p for (s, duration, _, _), p in self.history.items() if s == source and seconds == duration]
@@ -220,6 +264,11 @@ class QuotaUsage(TranscriptReader):
                 result.pop("coverage", None)
                 result.pop("account", None)
             if preview and "cost" in result:
+                if report_install is not None:
+                    if source not in tags:
+                        tags[source] = report_tag(source, self.homes[source], report_install, accounts)
+                    if tags[source]:
+                        result["reportTag"] = tags[source]
                 result["observedCost"] = self.summary[source].between(
                     point.reset - seconds, min(point.at, now)).cost
                 result["priceVersion"] = prices.version
