@@ -4,19 +4,19 @@
 
 **Usage for Mac** tracks Codex and Claude output, token usage and estimated API costs on your Mac and selected SSH hosts. See live rates in the menu bar and account limits in the dashboard.
 
-> **Repository rename.** The GitHub repository will move from `Codex-Usage` to `MultiAgent-Usage`. On v0.3.3–v0.3.14, install **v0.3.15** via **Settings → About → Software update** before the move. If you miss it, use the installer or ZIP below. The app remains `Usage.app` and keeps your settings and history.
+> **Repository renamed.** `Codex-Usage` is now `MultiAgent-Usage`. The app is still `Usage.app`. If you use **v0.3.14 or earlier**, quit with `⌘Q` and upgrade once using the installer or ZIP below. In-app updates work from v0.3.15 onward. Your settings and history stay in place.
 
 ## One-command install
 
 On an **Apple silicon Mac running macOS 14.4 or later**, paste this into Terminal.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh
 ```
 
-This runs the [installer](install.sh) from `main`. It downloads the latest stable ZIP and SHA-256 file from GitHub, verifies the archive and app signature, installs Usage and opens it. No `sudo`, Homebrew or separate Python installation is needed.
+This runs the [installer](install.sh) from `main`. It downloads the latest stable ZIP and SHA-256 file from GitHub, verifies the archive and app signature, installs Usage and opens it. No `sudo`, Homebrew or separate Python installation is needed. The installer reuses an existing copy in `/Applications` or `~/Applications`. A fresh install uses `/Applications` when writable and `~/Applications` otherwise.
 
-**Upgrading from public v0.3.2 or earlier?** Quit Usage with `⌘Q` and run the command above once, or replace the app manually. The installer reuses an existing copy in `/Applications` or `~/Applications` and preserves settings. A fresh install uses `/Applications` when writable and `~/Applications` otherwise. Usage is ad-hoc signed and has not been notarized by Apple. See [Apple’s opening instructions](https://support.apple.com/en-us/102445) if prompted.
+Usage is ad-hoc signed and has not been notarized by Apple. See [Apple’s opening instructions](https://support.apple.com/en-us/102445) if prompted.
 
 **When upgrading from v0.3.2 or earlier**, export a CSV from [Usage history](#usage-history) if any days exist only in your old cache. The first upgrade rebuilds summaries by time zone using available logs.
 
@@ -28,20 +28,20 @@ This runs the [installer](install.sh) from `main`. It downloads the latest stabl
 Install without starting the app.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --no-launch
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --no-launch
 ```
 
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.15
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.15
 ```
 
-Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
+Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.15) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.15) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
@@ -51,7 +51,7 @@ Use an absolute directory path. `--version` selects the release assets. The inst
 
 If you prefer to install manually, use the Apple silicon download above.
 
-To verify a release, download `Usage-macOS-arm64.zip` and `Usage-macOS-arm64.zip.sha256` from the same [release page](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest). Run `shasum -a 256 -c Usage-macOS-arm64.zip.sha256` in the download directory. Check that the result ends in `OK`. If you are upgrading, quit the previous version with `⌘Q` before replacing it.
+To verify a release, download `Usage-macOS-arm64.zip` and `Usage-macOS-arm64.zip.sha256` from the same [release page](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest). Run `shasum -a 256 -c Usage-macOS-arm64.zip.sha256` in the download directory. Check that the result ends in `OK`. If you are upgrading, quit the previous version with `⌘Q` before replacing it.
 
 Unzip the verified download, move `Usage.app` to Applications and open it.
 

@@ -27,7 +27,7 @@ final class UpdateTests: XCTestCase {
 
     private func feed(_ tag: String = "v1.10.0", draft: Bool = false, prerelease: Bool = false,
                       host: String = "github.com", size: Int = 120, duplicate: Bool = false,
-                      repository: String = "Tyreal-Izual/Codex-Usage", checksumRepository: String? = nil) throws -> Data {
+                      repository: String = "Tyreal-Izual/MultiAgent-Usage", checksumRepository: String? = nil) throws -> Data {
         func asset(_ name: String, _ length: Int) -> [String: Any] {
             let path = name.hasSuffix(".sha256") ? checksumRepository ?? repository : repository
             return ["name": name, "size": length, "digest": "sha256:" + digest,
@@ -79,6 +79,7 @@ final class UpdateTests: XCTestCase {
     }
 
     func testRepositoryRenamePreservesReleaseLinksAndCachedOffers() throws {
+        XCTAssertEqual(UpdateRelease.releases.absoluteString, "https://github.com/Tyreal-Izual/MultiAgent-Usage/releases")
         XCTAssertEqual(UpdateRelease.feed.absoluteString, "https://api.github.com/repositories/1291404934/releases/latest")
         for repository in ["Tyreal-Izual/Codex-Usage", "Tyreal-Izual/MultiAgent-Usage"] {
             let data = try feed("v0.3.16", repository: repository)
@@ -92,10 +93,10 @@ final class UpdateTests: XCTestCase {
     }
 
     func testMigrationRejectsMixedOrLookalikeRepositories() throws {
-        let current = "Tyreal-Izual/Codex-Usage"
-        let next = "Tyreal-Izual/MultiAgent-Usage"
-        for (zip, sum) in [(current, next), (next, current), ("other/MultiAgent-Usage", "other/MultiAgent-Usage"),
-                           (next + "-mirror", next + "-mirror"), (next + "/extra", next + "/extra")] {
+        let previous = "Tyreal-Izual/Codex-Usage"
+        let current = "Tyreal-Izual/MultiAgent-Usage"
+        for (zip, sum) in [(previous, current), (current, previous), ("other/MultiAgent-Usage", "other/MultiAgent-Usage"),
+                           (current + "-mirror", current + "-mirror"), (current + "/extra", current + "/extra")] {
             XCTAssertThrowsError(try UpdateRelease.newer(in: feed(repository: zip, checksumRepository: sum),
                                                          than: "0.3.15")) {
                 XCTAssertEqual($0 as? UpdateFailure, .untrustedURL)

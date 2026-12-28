@@ -98,8 +98,8 @@ struct AboutSettings: View {
             }
             UpdateSection(updates: updates, language: language)
             Section(language.text("Project", "项目信息")) {
-                Text(language.text("This version supports the GitHub rename from Codex-Usage to MultiAgent-Usage. The app stays Usage for Mac.",
-                                   "此版本支持 GitHub 仓库从 Codex-Usage 更名为 MultiAgent-Usage。应用仍叫 Usage for Mac。"))
+                Text(language.text("The GitHub repository is now MultiAgent-Usage. The app is still Usage for Mac.",
+                                   "GitHub 仓库已更名为 MultiAgent-Usage，应用仍叫 Usage for Mac。"))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 link(language.text("Source code", "项目源码"), "chevron.left.forwardslash.chevron.right",
                      UpdateRelease.project)

@@ -21,7 +21,7 @@ curl() {
     url=$3
     printf '%s\n' "$url" >> "$TEST_DIR/requests"
     case "$url" in
-        https://github.com/Tyreal-Izual/Codex-Usage/releases/*) ;;
+        https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/*) ;;
         *) return 23 ;;
     esac
     if [ "$SCENARIO" = offline ]; then return 6; fi

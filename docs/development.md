@@ -132,7 +132,7 @@ codesign --verify --deep --strict "$CHECK_DIR/Usage.app"
 python3 -B scripts/check_bundle.py "$CHECK_DIR/Usage.app" --expect-sdk "$SDK"
 ```
 
-Both READMEs use the stable [GitHub Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases) asset name `Usage-macOS-arm64.zip`. Publish `Usage-macOS-arm64.zip.sha256` alongside it. Write the archive basename into the checksum file so verification works after downloading. Confirm the tag resolves to the tested commit and download both published assets to verify the checksum again. Release notes should identify the architecture, SHA-256, ad-hoc signature and notarization status. Include the application license and the bundled helper’s third-party notices.
+Both READMEs use the stable [GitHub Releases](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases) asset name `Usage-macOS-arm64.zip`. Publish `Usage-macOS-arm64.zip.sha256` alongside it. Write the archive basename into the checksum file so verification works after downloading. Confirm the tag resolves to the tested commit and download both published assets to verify the checksum again. Release notes should identify the architecture, SHA-256, ad-hoc signature and notarization status. Include the application license and the bundled helper’s third-party notices.
 
 ### One-command installer
 
@@ -170,9 +170,9 @@ python3 -B scripts/check_updater.py
 
 ### Repository rename
 
-Publish v0.3.15 under `Tyreal-Izual/Codex-Usage` before renaming the existing repository. Versions v0.3.3–v0.3.14 require that exact repository path in both asset URLs. The transition build checks the latest release by GitHub repository ID `1291404934`. Both assets must come from the same allowlisted repository path, with the expected tag and filenames. The release notes link follows that path, including for cached offers.
+The repository moved from `Tyreal-Izual/Codex-Usage` to `Tyreal-Izual/MultiAgent-Usage` after v0.3.15. Keep the old name unused for redirects. Existing clones can run `git remote set-url origin git@github.com:Tyreal-Izual/MultiAgent-Usage.git`.
 
-After users have had a chance to upgrade, rename the same repository to `Tyreal-Izual/MultiAgent-Usage`. Keep the old name unused so GitHub redirects continue working. Switch the project links, README commands, installer and installer test to the new canonical path, update local Git remotes and verify the live feed, downloads and upgrade from v0.3.15. Keep the app bundle ID, Keychain service, cache paths, executable and archive names unchanged. Users who missed the transition can use the installer or ZIP.
+Versions v0.3.3–v0.3.14 require the old repository path in both asset URLs. Users on v0.3.14 or earlier should upgrade once using the installer or ZIP. From v0.3.15 the updater checks GitHub repository ID `1291404934`. Both assets must come from the same approved repository path with the expected tag and filenames. The app bundle ID, Keychain service, cache paths, executable and archive names remain unchanged.
 
 ### Release checklist
 

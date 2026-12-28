@@ -47,11 +47,11 @@ struct UpdateRelease: Equatable, Sendable {
     // The repository ID survives the rename. Never discover an update by
     // probing an unclaimed name or accepting an arbitrary repository URL.
     static let feed = URL(string: "https://api.github.com/repositories/1291404934/releases/latest")!
-    static let project = "https://github.com/Tyreal-Izual/Codex-Usage"
+    static let project = "https://github.com/Tyreal-Izual/MultiAgent-Usage"
     static let releases = URL(string: project + "/releases")!
     private static let releaseRoots = [
         releases,
-        URL(string: "https://github.com/Tyreal-Izual/MultiAgent-Usage/releases")!
+        URL(string: "https://github.com/Tyreal-Izual/Codex-Usage/releases")!
     ]
     static let filename = "Usage-macOS-arm64.zip"
     static let maxArchive = 300 * 1024 * 1024

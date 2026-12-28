@@ -87,7 +87,7 @@ main() {
     printf '%s\n' "$os" | awk -F. '($1+0 > 14 || ($1+0 == 14 && $2+0 >= 4)) { ok=1 } END { exit !ok }' ||
         fail "Requires macOS 14.4 or later (found $os)." "需要 macOS 14.4 或更高版本，当前为 ${os}。"
 
-    base=https://github.com/Tyreal-Izual/Codex-Usage/releases
+    base=https://github.com/Tyreal-Izual/MultiAgent-Usage/releases
     asset=Usage-macOS-arm64.zip
     if [ -n "$tag" ]; then
         case "$tag" in *[!v0-9.]*) fail "Use --version vX.Y.Z" "版本号格式为 vX.Y.Z" ;; esac

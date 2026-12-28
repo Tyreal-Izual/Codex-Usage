@@ -4,19 +4,19 @@
 
 **Usage for Mac** 在菜单栏显示本机和所选 SSH 设备的 Codex、Claude 合计输出速度，也可以为各个来源单独设置桌面悬浮球。主窗口可查看账号额度、每日用量和模型费用。
 
-> **仓库更名预告**　GitHub 仓库将从 `Codex-Usage` 更名为 `MultiAgent-Usage`。使用 v0.3.3 至 v0.3.14 的用户，请在更名前通过「设置 → 关于 → 软件更新」升级到 **v0.3.15**。错过过渡版的用户可使用下方安装命令或 ZIP 更新。应用仍叫 `Usage.app`，保留已有设置和历史记录。
+> **仓库已更名。** `Codex-Usage` 现为 `MultiAgent-Usage`，应用仍叫 `Usage.app`。使用 **v0.3.14 或更早版本** 时，请先按 `⌘Q` 退出，再用下方安装命令或 ZIP 更新一次。v0.3.15 及以上版本可继续使用应用内更新。已有设置和历史记录会保留。
 
 ## 一条命令安装
 
 在运行 **macOS 14.4 或更高版本的 Apple 芯片 Mac** 上，打开「终端」，粘贴下面这行命令并回车。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh
 ```
 
-这条命令会运行 `main` 分支的[安装脚本](install.sh)，从 GitHub 下载最新正式版 ZIP 和 SHA-256 校验文件。脚本会校验安装包和应用签名，安装完成后自动打开 Usage。无需 `sudo`、Homebrew 或另装 Python。
+这条命令会运行 `main` 分支的[安装脚本](install.sh)，从 GitHub 下载最新正式版 ZIP 和 SHA-256 校验文件。脚本会校验安装包和应用签名，安装完成后自动打开 Usage。无需 `sudo`、Homebrew 或另装 Python。脚本沿用已有安装位置和设置。首次安装优先选择可写的 `/Applications`，否则使用 `~/Applications`。
 
-**从公开的 v0.3.2 或更早版本升级**　按 `⌘Q` 退出 Usage，再运行上面的命令或手动替换应用。脚本沿用已有安装位置和设置。首次安装优先选择可写的 `/Applications`，否则使用 `~/Applications`。应用采用临时签名，未经 Apple 公证。如遇系统提示，可查看 [Apple 的打开说明](https://support.apple.com/zh-cn/102445)。
+应用采用临时签名，未经 Apple 公证。如遇系统提示，可查看 [Apple 的打开说明](https://support.apple.com/zh-cn/102445)。
 
 **从 v0.3.2 或更早版本升级时**，应用会按时区重新建立历史汇总。若部分历史只存在于旧缓存，建议升级前先在「用量历史」导出 CSV。详见[历史统计与重建](#用量历史副页)。
 
@@ -28,20 +28,20 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 只安装，不启动应用。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --no-launch
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --no-launch
 ```
 
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.15
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.15
 ```
 
-目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
+目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.15) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.15) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
@@ -49,7 +49,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 
 ## 手动安装
 
-也可直接使用上方下载链接。从[同一版本页面](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest)下载 `Usage-macOS-arm64.zip` 和 `Usage-macOS-arm64.zip.sha256`，在下载目录运行 `shasum -a 256 -c Usage-macOS-arm64.zip.sha256`。结果应显示 `OK`。升级前先按 `⌘Q` 退出旧版，再替换应用。
+也可直接使用上方下载链接。从[同一版本页面](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest)下载 `Usage-macOS-arm64.zip` 和 `Usage-macOS-arm64.zip.sha256`，在下载目录运行 `shasum -a 256 -c Usage-macOS-arm64.zip.sha256`。结果应显示 `OK`。升级前先按 `⌘Q` 退出旧版，再替换应用。
 
 校验通过后解压，将 `Usage.app` 拖入「应用程序」并打开。
 

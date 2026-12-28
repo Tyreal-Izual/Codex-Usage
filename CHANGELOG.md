@@ -1,10 +1,10 @@
 # Usage for Mac · Changelog / 更新记录
 
-[English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
+[English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases)
 
 ## v0.3.15
 
-**Apple silicon · macOS 14.4+ · Build 61** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.15)
+**Apple silicon · macOS 14.4+ · Build 61** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.15)
 
 ### English
 
@@ -24,7 +24,7 @@
 
 ## v0.3.14
 
-**Apple silicon · macOS 14.4+ · Build 60** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.14)
+**Apple silicon · macOS 14.4+ · Build 60** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.14)
 
 ### English
 
@@ -42,7 +42,7 @@
 
 ## v0.3.13
 
-**Apple silicon · macOS 14.4+ · Build 59** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.13)
+**Apple silicon · macOS 14.4+ · Build 59** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.13)
 
 ### English
 
@@ -62,7 +62,7 @@
 
 ## v0.3.12
 
-**Apple silicon · macOS 14.4+ · Build 58** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.12) · [Screenshots / 界面](docs/screenshots.md#v0312)
+**Apple silicon · macOS 14.4+ · Build 58** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.12) · [Screenshots / 界面](docs/screenshots.md#v0312)
 
 ### English
 
@@ -82,7 +82,7 @@
 
 ## v0.3.11
 
-**Apple silicon · macOS 14.4+ · Build 57** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.11) · [Screenshots / 界面](docs/screenshots.md#v0311)
+**Apple silicon · macOS 14.4+ · Build 57** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.11) · [Screenshots / 界面](docs/screenshots.md#v0311)
 
 ### English
 
@@ -102,7 +102,7 @@
 
 ## v0.3.10
 
-**Apple silicon · macOS 14.4+ · Build 56** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.10) · [Screenshots / 界面](docs/screenshots.md#v0310)
+**Apple silicon · macOS 14.4+ · Build 56** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.10) · [Screenshots / 界面](docs/screenshots.md#v0310)
 
 ### English
 
@@ -122,7 +122,7 @@
 
 ## v0.3.9
 
-**Apple silicon · macOS 14.4+ · Build 55** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.9) · [Screenshots / 界面](docs/screenshots.md#v039)
+**Apple silicon · macOS 14.4+ · Build 55** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.9) · [Screenshots / 界面](docs/screenshots.md#v039)
 
 ### English
 
@@ -142,7 +142,7 @@
 
 ## v0.3.8
 
-**Apple silicon · macOS 14.4+ · Build 53** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.8) · [Screenshots / 界面](docs/screenshots.md#v038)
+**Apple silicon · macOS 14.4+ · Build 53** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.8) · [Screenshots / 界面](docs/screenshots.md#v038)
 
 ### English
 
@@ -162,7 +162,7 @@
 
 ## v0.3.7
 
-**Apple silicon · macOS 14.4+ · Build 51** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.7) · [Screenshots / 界面](docs/screenshots.md#v037)
+**Apple silicon · macOS 14.4+ · Build 51** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.7) · [Screenshots / 界面](docs/screenshots.md#v037)
 
 ### English
 
@@ -182,7 +182,7 @@
 
 ## v0.3.6
 
-**Apple silicon · macOS 14.4+ · Build 49** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.6)
+**Apple silicon · macOS 14.4+ · Build 49** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.6)
 
 ### English
 
@@ -202,7 +202,7 @@
 
 ## v0.3.5
 
-**Apple silicon · macOS 14.4+ · Build 43** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.5) · [Screenshots / 界面](docs/screenshots.md#v035)
+**Apple silicon · macOS 14.4+ · Build 43** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.5) · [Screenshots / 界面](docs/screenshots.md#v035)
 
 ### English
 
@@ -222,7 +222,7 @@
 
 ## v0.3.4
 
-**Apple silicon · macOS 14.4+ · Build 36** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.4) · [Screenshots / 界面](docs/screenshots.md#v034)
+**Apple silicon · macOS 14.4+ · Build 36** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.4) · [Screenshots / 界面](docs/screenshots.md#v034)
 
 ### English
 
@@ -240,7 +240,7 @@
 
 ## v0.3.3
 
-**Apple silicon · macOS 14.4+ · Build 34** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.3) · [Screenshots / 界面](docs/screenshots.md#v033)
+**Apple silicon · macOS 14.4+ · Build 34** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.3) · [Screenshots / 界面](docs/screenshots.md#v033)
 
 ### English
 
@@ -262,7 +262,7 @@
 
 ## v0.3.2
 
-**Apple silicon · macOS 14.4+ · Build 27** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.2) · [Dials / 表盘](docs/screenshots.md#v032)
+**Apple silicon · macOS 14.4+ · Build 27** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.2) · [Dials / 表盘](docs/screenshots.md#v032)
 
 ### English
 
@@ -282,7 +282,7 @@
 
 ## v0.3.1
 
-**Apple silicon · macOS 14.4+ · Build 24** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.1)
+**Apple silicon · macOS 14.4+ · Build 24** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.1)
 
 ### English
 
@@ -302,7 +302,7 @@
 
 ## v0.3.0
 
-**Apple silicon · macOS 14.4+ · Build 23** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.0)
+**Apple silicon · macOS 14.4+ · Build 23** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.0)
 
 ### English
 
@@ -372,4 +372,4 @@ shasum -a 256 -c Usage-macOS-arm64.zip.sha256
 
 ## Earlier releases / 历史版本
 
-[v0.1.8](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.1.8) · [v0.1.7](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.1.7) · [v0.1.6](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.1.6)
+[v0.1.8](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.1.8) · [v0.1.7](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.1.7) · [v0.1.6](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.1.6)
