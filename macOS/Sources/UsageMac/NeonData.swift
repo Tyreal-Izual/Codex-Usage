@@ -67,6 +67,30 @@ struct NeonOptions: Equatable, Codable {
     }
 }
 
+/// Keep the SSH username out of the menu, cockpit and performance card.
+struct AgentDisplayName {
+    let title: String
+    let host: String
+    let subtitleHost: String
+
+    init(_ row: JSONValue, showProjects: Bool, hardwareNames: [String: String] = [:]) {
+        let target = row["host"].text
+        let alias = hardwareNames[target]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        host = target.isEmpty || alias.isEmpty ? String(target.split(separator: "@").last ?? "") : alias
+        let thread = showProjects ? row["threadName"].text : ""
+        if host.isEmpty {
+            let project = showProjects ? row["project"].text : ""
+            title = project.isEmpty ? MeterPalette.name(row["source"].text) : project
+            subtitleHost = ""
+        } else {
+            let base = thread.isEmpty ? host : thread
+            let hint = showProjects ? row["threadHint"].text : ""
+            title = hint.isEmpty ? base : base + " · " + hint
+            subtitleHost = thread.isEmpty ? "" : host
+        }
+    }
+}
+
 struct NeonAgent: Identifiable, Equatable {
     let id: String
     var parent = ""
@@ -79,6 +103,7 @@ struct NeonAgent: Identifiable, Equatable {
     var speed: Double
     var score: Double?
     var last: Double = 0
+    var subtitleHost = ""
     var contributor: String?
     var scoreID: String { contributor ?? id }
     var children: [NeonAgent] = []
@@ -116,7 +141,8 @@ struct NeonReading: Equatable {
         }
     }
 
-    static func read(_ data: JSONValue, selection: String, showProjects: Bool, available: Bool) -> Self {
+    static func read(_ data: JSONValue, selection: String, showProjects: Bool, available: Bool,
+                     hardwareNames: [String: String] = [:]) -> Self {
         let b = data["board"]
         guard available, b["source"].text == selection else { return Self(available: false) }
         let ids = data["sources"].object.keys.filter {
@@ -125,13 +151,12 @@ struct NeonReading: Equatable {
         let costs = CostSummary(rows: ids.map { data["sources"][$0] })
         let agents = b["agents"].items.map { row -> NeonAgent in
             let source = row["source"].text
-            let project = showProjects ? row["project"].text : ""
-            let host = row["host"].text.split(separator: "@").last.map(String.init) ?? ""
-            let label = !host.isEmpty ? host : project.isEmpty ? MeterPalette.name(source) : project
+            let label = AgentDisplayName(row, showProjects: showProjects, hardwareNames: hardwareNames)
             return NeonAgent(id: row["id"].text, parent: row["parent"].text,
-                             source: source, name: label, model: row["model"].text,
+                             source: source, name: label.title, model: row["model"].text,
                              effort: row["effort"].text, tier: row["tier"].text, phase: row["phase"].text,
-                             speed: row["speed"].number ?? 0, score: row["score"].number, last: row["last"].number ?? 0)
+                             speed: row["speed"].number ?? 0, score: row["score"].number, last: row["last"].number ?? 0,
+                             subtitleHost: label.subtitleHost)
         }
         return Self(speed: b["speed"].number ?? 0, peak: b["peak"].number ?? 0,
                     output: ids.reduce(0) { $0 + (data["sources"][$1]["output"].number ?? 0) },

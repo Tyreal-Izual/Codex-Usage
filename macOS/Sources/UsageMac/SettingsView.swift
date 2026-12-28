@@ -183,8 +183,10 @@ struct SettingsView: View {
                 Text(language.text("Hover over an agent for performance details. Click its row to pin or dismiss the card.",
                                    "悬停在 Agent 行查看性能详情，点击固定，再次点击收起。"))
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle(language.text("Project folder names", "显示项目文件夹名"), isOn: $monitor.options.showProjects)
-                    .disabled(!monitor.options.showAgents)
+                Toggle(language.text("Project folders and SSH thread names", "显示项目文件夹名和 SSH 线程名"),
+                       isOn: $monitor.options.showProjects)
+                    .help(language.text("Show names in the menu and cockpit. Remote thread names are read over SSH for display only.",
+                                        "菜单和坐舱通过 SSH 读取远端线程名，仅用于显示。"))
                 Toggle(language.text("Today and history", "今日统计和历史"), isOn: $monitor.options.showTotals)
                 Toggle(language.text("API equivalent in USD", "API 等值费用（美元）"), isOn: $monitor.options.showCost)
                 Text(language.text("Select an amount in Sources or Today to see pricing details.",

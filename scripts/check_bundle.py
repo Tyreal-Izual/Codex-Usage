@@ -106,9 +106,13 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
         assert host_data["model_usage"]["total_tokens"] == 17
         # The new local monitor has its own report slot and a request-based counter.
         live = session_dir / "live.jsonl"
-        live.write_text(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(),
-                                    "type": "token_usage_record",
+        stamp = datetime.now(timezone.utc).isoformat()
+        live.write_text(json.dumps({"timestamp": stamp, "type": "session_meta",
+                                    "payload": {"id": "fixture-thread"}}) + "\n" +
+                        json.dumps({"timestamp": stamp, "type": "token_usage_record",
                                     "payload": {"response_id": "live-test", "usage": {"output_tokens": 42}}}) + "\n")
+        (codex / "session_index.jsonl").write_text(
+            json.dumps({"id": "fixture-thread", "thread_name": "Fixture display name"}) + "\n")
         reply = json.loads(run("--sources", "codex", payload=(
             '{"id":1,"action":"report","report":"mac-live","codex":true}\n'
         )))
@@ -152,6 +156,17 @@ def check(app: Path, *, https: bool = False, development: bool = False) -> None:
                         stream.write(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(),
                                                  "type": "token_usage_record",
                                                  "payload": {"response_id": "append", "usage": {"output_tokens": 8}}}) + "\n")
+            request = dict(action="report", report="mac-live", live_local=False, live_hosts=["fixture"],
+                           codex=True, board="all", compact=True)
+            deadline = time.monotonic() + 12
+            while True:
+                current = exchange(**request, sshNames="board")
+                if any(a.get("threadName") == "Fixture display name" for a in current["board"]["agents"]):
+                    break
+                assert time.monotonic() < deadline, "SSH thread name unavailable"
+                time.sleep(0.1)
+            assert "fixture-thread" not in json.dumps(current)
+            assert "Fixture display name" not in json.dumps(exchange(**request))
             exchange(action="configure", sources=["codex"], ssh_hosts=[])
             bridge.stdin.close()
             assert bridge.wait(timeout=10) == 0

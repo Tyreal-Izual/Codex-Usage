@@ -264,13 +264,14 @@ final class DashboardModel {
     func localActivity(traffic: Bool, compact: Bool, trafficOnly: Bool = false,
                        trafficSession: UUID? = nil, mockRun: String? = nil,
                        schedule: ReportSchedule? = nil, board: String? = nil,
-                       boardDetail: String? = nil, orbs: OrbQuery = OrbQuery(),
+                       boardDetail: String? = nil, sshNames: String? = nil, orbs: OrbQuery = OrbQuery(),
                        previewSections: Set<PreviewField> = []) async throws -> JSONValue {
         guard connected, !demo, !connecting, deferredReports == nil else { throw CancellationError() }
         return try await client.request("report", values: [
             "report": .string("mac-live"), "codex": .bool(codexEnabled),
             "board": board.map(JSONValue.string) ?? .null,
             "boardDetail": boardDetail.map(JSONValue.string) ?? .null,
+            "sshNames": trafficOnly ? .null : sshNames.map(JSONValue.string) ?? .null,
             "orbScopes": .array(orbs.scopes.sorted().map(JSONValue.string)), "orbMetrics": orbs.metrics,
             "live_hosts": .array(trafficOnly ? [] : liveDevices.compactMap(\.remoteHost).map(JSONValue.string)),
             "live_local": .bool(liveDevices.contains(.local)),

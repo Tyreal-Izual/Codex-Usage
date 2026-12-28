@@ -20,12 +20,13 @@ Only **Update and Restart** requests the ZIP and SHA-256 file. The updater accep
 | Exclude a device from the meter | Switch it off under **Connections → Live token speed**. Dashboard history has a separate scope. |
 | Limit dashboard queries | Disable individual providers under **Data sources**. Turning off **General → Refresh automatically** stops scheduled dashboard polls. Manual refresh, the live meter and Radar have separate triggers. |
 | Stop process sampling | Turn off **Network traffic → Sample Codex and Claude processes**. This disables agent traffic wake-up. Meters set to Mac traffic can still wake on interface activity. Disable the main network switch to stop interface sampling too. |
-| Hide project names | Turn off **Menu bar → Project folder names**. This affects the menu and cockpit. SSH labels can still appear on screen. Review JSON exports separately. |
+| Hide project and thread names | Turn off **Menu bar → Project folders and SSH thread names**. This affects the menu and cockpit. SSH labels can still appear on screen. Review JSON exports separately. |
 | Stop the app | Quit with `⌘Q`. Closing the window leaves Usage running. Independently installed Claude capture and refresh jobs have [separate removal commands](claude-setup.md#remove-capture-or-scheduling). |
 
 ## Local data and previews
 
 - Automatic scaling stores each source mix’s current limit and next adjustment time, plus the time fixed mode paused the clock, in local preferences. Live readings include in-flight estimates. Reset a limit in **Settings → Floating windows**. Demo and settings examples do not train the scale. Limits and timing stay on this Mac.
+- **SSH thread names** follow the existing project-name preference, on by default. For agent rows in the cockpit or open menu, the Mac requests names by opaque identifier over the existing SSH connection. Only explicit name metadata is used, including Codex thread names and Claude custom or automatic titles. Names can reveal what you are working on. They stay in memory, capped at 96 characters, and are excluded from public reports, history and exports. Turning off the preference hides them immediately and stops requests on the next poll.
 - Neon cockpit is off by default. It reuses enabled live sources. SSH workers can include a hashed parent link for grouping while the board is on. This field never enters API reports. The settings illustration uses synthetic readings. The cockpit holds up to five minutes of speed samples in memory for range switching. It shows two minutes by default. The trace stays on this Mac and is discarded when the app quits. Turning on the cockpit does not enable public reporting.
 
 - With costs enabled and this Mac selected, the open menu can read up to 14 days of local Codex and Claude usage metadata for subscription estimates. These estimates stay in memory. SSH spend is excluded. No extra sign-in or provider requests are needed.

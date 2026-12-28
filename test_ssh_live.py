@@ -13,7 +13,7 @@ from unittest.mock import patch
 from live_worker import Stream
 from local_activity import DISPLAY_EXPIRY, LocalActivity
 from native_backend import NativeBackend
-from ssh_live import LiveHosts, Snapshot, STALE_AFTER, OFFLINE_AFTER
+from ssh_live import Link, LiveHosts, Snapshot, STALE_AFTER, OFFLINE_AFTER, read_names
 
 
 class LiveUsageTests(unittest.TestCase):
@@ -48,6 +48,97 @@ class LiveUsageTests(unittest.TestCase):
     def snap(self, stream, previous=None):
         frame = stream.read(self.sources, self.midnight)
         return (previous or Snapshot()).apply("lab" if stream is self.lab else "pc", self.sources, frame, self.now)
+
+    def test_codex_names_are_requested_by_digest_and_refresh_without_transcript_changes(self):
+        self.lab_file.write_text(self.codex("private-id"))
+        index = self.root / "lab/session_index.jsonl"
+        index.write_text(json.dumps(dict(id="private-id", thread_name="First name")) + "\n" +
+                         json.dumps(dict(id="other", thread_name="Other private name")) + "\n")
+        frame = self.lab.read(self.sources, self.midnight, board=True)
+        self.assertNotIn("threadNames", frame)
+        self.assertNotIn("First name", json.dumps(frame))
+        key = next(iter(frame["files"].values()))["identity"]
+        def read():
+            return self.lab.read(self.sources, self.midnight, board=True, name_ids=[key])
+        self.assertEqual(read()["threadNames"], {key: "First name"})
+        with index.open("a") as f:
+            f.write("malformed\n" + json.dumps(dict(id="private-id", thread_name="  新名称\nA\u202e  ")) + "\n")
+        changed = read()
+        self.assertFalse(changed["files"])
+        self.assertEqual(changed["threadNames"], {key: "新名称 A"})
+        self.assertNotIn("private", json.dumps(changed))
+        self.assertNotIn("threadNames", self.lab.read(self.sources, self.midnight))
+        index.write_text(json.dumps(dict(id="private-id", title="raw first prompt")) + "\n")
+        self.assertEqual(read()["threadNames"], {})
+        index.unlink()
+        self.assertEqual(read()["threadNames"], {})
+
+    def test_claude_title_without_timestamp_and_subagent_nickname(self):
+        self.pc_file.write_text(self.row(1, "user", sessionId="session", message={"content":"private"}) +
+                                json.dumps({"type":"ai-title", "aiTitle":"Proposed"}) + "\n" +
+                                json.dumps({"type":"custom-title", "customTitle":"Chosen"}) + "\n")
+        key = next(iter(self.snap(self.pc).files.values())).identity
+        frame = self.pc.read(self.sources, self.midnight, name_ids=[key])
+        self.assertEqual(frame["threadNames"], {key: "Chosen"})
+        self.assertNotIn("private", json.dumps(frame))
+        self.lab_file.write_text(self.row(0, "session_meta", payload=dict(
+            id="child", parent_thread_id="root", agent_nickname="Reviewer", title="first prompt")))
+        key = next(iter(self.snap(self.lab).files.values())).identity
+        self.assertEqual(self.lab.read(self.sources, self.midnight, name_ids=[key])["threadNames"], {key: "Reviewer"})
+
+    def test_name_scope_fallback_duplicate_and_reporting_isolation(self):
+        self.lab_file.write_text(self.codex("first"))
+        (self.lab_file.parent/"second.jsonl").write_text(self.codex("second", "r2"))
+        backend = NativeBackend(sources=self.sources, cache_dir=self.root)
+        self.addCleanup(backend.close)
+        backend.activity = self.reader
+        backend.handle(dict(action="configure", ssh_hosts=["lab"], sources=["codex"]))
+        state = self.snap(self.lab)
+        link = Link("lab", frozenset(["codex"]))
+        link.snapshot = state
+        backend.live.links["lab"] = link
+        self.addCleanup(backend.live.links.clear)
+        req = dict(action="report", report="mac-live", codex=True, live_hosts=["lab"],
+                   board="all", live_local=False, mock_run="fixture")
+        with patch.object(backend.live, "sample", return_value={"lab":state}), patch("time.time", return_value=self.now):
+            pending = backend.handle(dict(req, sshNames="all"))
+            self.assertEqual(len(link.name_request.ids), 2)
+            hints = {a["threadHint"] for a in pending["board"]["agents"]}
+            self.assertEqual(len(hints), 2)
+            self.assertEqual(hints, {a["threadHint"] for a in pending["agents"]})
+            link.name_request.labels = {key:"Private thread" for key in link.name_request.ids}
+            named = backend.handle(dict(req, sshNames="all"))
+            self.assertEqual(named["speed"], pending["speed"])
+            for group in (named["board"], named):
+                self.assertEqual({a["threadHint"] for a in group["agents"]}, hints)
+                self.assertEqual({a["threadName"] for a in group["agents"]}, {"Private thread"})
+            self.assertNotIn("Private thread", json.dumps(named["mock"]))
+            self.assertNotIn("threadName", json.dumps(named["sources"]))
+            link.name_request.labels = {key:"Group " + str(i) for i,key in enumerate(link.name_request.ids)}
+            cockpit = backend.handle(dict(req, sshNames="board"))
+            self.assertNotIn("threadName", json.dumps(cockpit["agents"]))
+            self.assertNotIn("threadHint", json.dumps(cockpit["board"]))
+            self.assertEqual(len({a["threadName"] for a in cockpit["board"]["agents"]}), 2)
+            hidden = backend.handle(req)
+            self.assertNotIn("threadName", json.dumps(hidden))
+            self.assertFalse(link.name_request.ids)
+            self.assertFalse(link.name_request.labels)
+
+    def test_optional_invalid_or_unrequested_names_do_not_break_meter(self):
+        self.assertEqual(read_names({"a": "OK", "b": "unrequested", "c": "bad\nname", "d": "x"*97,
+                                    "e": 123}, {"a","c","d","e"}), {"a":"OK"})
+        self.assertEqual(read_names([], {"a"}), {})
+
+    def test_late_name_reply_cannot_repopulate_cache_after_off_on(self):
+        link = Link("lab", self.sources)
+        wanted = frozenset({"a" * 32})
+        link.request_names(wanted)
+        previous = link.name_request
+        link.request_names(frozenset())
+        link.request_names(wanted)
+        previous.labels = read_names({"a" * 32: "Late reply"}, previous.ids)
+        self.assertIsNot(link.name_request, previous)
+        self.assertFalse(link.request_names(wanted))
 
     def test_live_clock_alignment_with_delay_and_no_log_root(self):
         from ssh_live import ClockSamples
@@ -348,6 +439,8 @@ class LiveUsageTests(unittest.TestCase):
 
     def test_persistent_worker_one_process_for_several_polls_then_cleanup(self):
         self.lab_file.write_text(self.codex())
+        index = self.root / "lab/session_index.jsonl"
+        index.write_text(json.dumps({"id":"thread", "thread_name":"Before reconnect"}) + "\n")
         live = LiveHosts()
         self.addCleanup(live.close)
         opened = []
@@ -364,14 +457,26 @@ class LiveUsageTests(unittest.TestCase):
         def wait_for(count, launches=1):
             deadline = time.monotonic() + 8
             while time.monotonic() < deadline:
-                state = live.sample(["lab"],self.sources)["lab"]
+                state = live.sample(["lab"], self.sources, name_hosts=("lab",))["lab"]
                 if (state.status == "online" and len(opened) == launches
                         and sum(len(s.responses) for s in state.files.values()) == count):
                     return state
                 time.sleep(0.05)
             self.fail("worker did not return changes")
+        def wait_for_name(identity, expected):
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                live.sample(["lab"], self.sources, name_hosts=("lab",))
+                row = dict(host="lab", id=identity)
+                live.label_agents([row])
+                if row.get("threadName") == expected:
+                    return
+                time.sleep(0.05)
+            self.fail("worker did not return the expected name")
         with patch("ssh_live.subprocess.Popen", side_effect=launch):
-            wait_for(1)
+            first = wait_for(1)
+            identity = next(iter(first.files.values())).identity
+            wait_for_name(identity, "Before reconnect")
             with self.lab_file.open("a") as handle:
                 handle.write(self.row(5, "token_usage_record", payload=dict(response_id="more",usage={"output_tokens":8})))
             wait_for(2)
@@ -381,9 +486,15 @@ class LiveUsageTests(unittest.TestCase):
             live.configure(["lab"], self.sources)
             self.assertIs(live.links["lab"], link)
             self.assertEqual(len(opened), 1)
+            index.write_text(json.dumps({"id":"thread", "thread_name":"After reconnect"}) + "\n")
             opened[0].kill()
             recovered = wait_for(2, launches=2)
             self.assertEqual(sum(r.output for s in recovered.files.values() for r in s.responses.values()), 128)
+            wait_for_name(identity, "After reconnect")
+            # The host can remain connected solely for reporting.
+            live.sample(["lab"], self.sources)
+            self.assertFalse(link.name_request.ids)
+            self.assertFalse(link.name_request.labels)
             live.sample([], self.sources)
             link.thread.join(3)
             self.assertTrue(all(proc.poll() is not None for proc in opened))

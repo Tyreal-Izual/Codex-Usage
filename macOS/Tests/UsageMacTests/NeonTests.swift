@@ -84,6 +84,80 @@ final class NeonTests: XCTestCase {
         XCTAssertFalse(ranking.newLeader)
     }
 
+    func testSSHDisplayNamesMatchAgentIdentityAndRespectPrivacy() throws {
+        let rows: [JSONValue] = ["first", "second"].map { id in
+            .object(["id": .string(id), "source": .string("codex"), "host": .string("user@lab"),
+                     "threadName": .string("Data audit"), "threadHint": .string(id),
+                     "model": .string("model"), "phase": .string("generating")])
+        }
+        let data = JSONValue.object(["board": .object(["source": .string("all"), "agents": .array(rows)])])
+        let visible = NeonReading.read(data, selection: "all", showProjects: true, available: true)
+        XCTAssertEqual(Set(visible.rows.map(\.name)), ["Data audit · first", "Data audit · second"])
+        XCTAssertTrue(visible.rows.allSatisfy { $0.subtitleHost == "lab" && $0.model == "model" })
+        let hidden = NeonReading.read(data, selection: "all", showProjects: false, available: true)
+        XCTAssertEqual(Set(visible.rows.map(\.id)), Set(hidden.rows.map(\.id)))
+        XCTAssertTrue(hidden.rows.allSatisfy { $0.name == "lab" && $0.subtitleHost.isEmpty })
+        let fallback = JSONValue.object(["host": .string("user@lab"), "threadHint": .string("abcd1")])
+        XCTAssertEqual(AgentDisplayName(fallback, showProjects: true).title, "lab · abcd1")
+        let local = JSONValue.object(["project": .string("Project"), "source": .string("codex")])
+        XCTAssertEqual(AgentDisplayName(local, showProjects: true).title, "Project")
+        XCTAssertEqual(AgentDisplayName(local, showProjects: false).title, "Codex")
+    }
+
+    func testHardwareDisplayNamesUseFullTargetAndKeepTheThreadAndMode() throws {
+        let target = "alice@lab"
+        let names = [target: "  LAB A ", "bob@lab": "LAB B", "desk": "STUDIO"]
+        let row = JSONValue.object(["id": .string("opaque"), "source": .string("codex"),
+                                    "host": .string(target), "threadName": .string("Rendering"),
+                                    "effort": .string("persistent"), "tier": .string("fast")])
+        let data = JSONValue.object(["board": .object(["source": .string("all"), "agents": .array([row])])])
+        let reading = NeonReading.read(data, selection: "all", showProjects: true, available: true, hardwareNames: names)
+        let agent = try XCTUnwrap(reading.rows.first)
+        XCTAssertEqual(agent.name, "Rendering")
+        XCTAssertEqual(agent.subtitleHost, "LAB A")
+        XCTAssertEqual(agent.effort, "persistent")
+        XCTAssertEqual(agent.tier, "fast")
+        XCTAssertEqual(AgentDisplayName(row, showProjects: false, hardwareNames: names).title, "LAB A")
+        XCTAssertEqual(AgentDisplayName(row, showProjects: true, hardwareNames: [target: " "]).subtitleHost, "lab")
+        for (host, name) in [("bob@lab", "LAB B"), ("desk", "STUDIO"), ("unknown@lab", "lab")] {
+            let unnamed = JSONValue.object(["host": .string(host)])
+            XCTAssertEqual(AgentDisplayName(unnamed, showProjects: true, hardwareNames: names).title, name)
+        }
+    }
+
+    func testRankingKeepsFourDigitsBeforeAbbreviating() {
+        XCTAssertEqual(NeonRankFormat.number(nil), "—")
+        XCTAssertEqual(NeonRankFormat.number(.infinity), "—")
+        XCTAssertEqual(NeonRankFormat.number(1234), "1234")
+        XCTAssertEqual(NeonRankFormat.number(9999), "9999")
+        XCTAssertEqual(NeonRankFormat.number(9999.5), "10k")
+        XCTAssertEqual(NeonRankFormat.speed(0), "—")
+        XCTAssertEqual(NeonRankFormat.speed(0, idle: "0"), "0")
+        XCTAssertEqual(NeonRankFormat.speed(0.5), "0.5")
+        XCTAssertEqual(NeonRankFormat.speed(999.9), "1000")
+        XCTAssertEqual(NeonRankFormat.speed(4321), "4321")
+        XCTAssertEqual(NeonRankFormat.speed(12345), "12k")
+        XCTAssertEqual(NeonRankFormat.speed(999500), "1M")
+        XCTAssertEqual(NeonRankFormat.speed(1240000), "1.2M")
+        XCTAssertEqual(NeonRankFormat.fullSpeed(12345, .en), "12345 tok/s")
+    }
+
+    @MainActor func testRemoteNamesOnlyRequestedForEnabledAgentViews() {
+        let monitor = LocalMonitor(model: DashboardModel(demo: true))
+        defer { monitor.stop() }
+        XCTAssertNil(monitor.sshNameScope)
+        monitor.neon.enabled = true
+        XCTAssertEqual(monitor.sshNameScope, "board")
+        monitor.showPanel(true)
+        XCTAssertEqual(monitor.sshNameScope, "all")
+        monitor.options.showAgents = false
+        XCTAssertEqual(monitor.sshNameScope, "board")
+        monitor.options.showProjects = false
+        XCTAssertNil(monitor.sshNameScope)
+        monitor.options.showAgents = true
+        XCTAssertNil(monitor.sshNameScope)
+    }
+
     func testBoardFilterIgnoresOtherProviderAndHidesProject() throws {
         let value = try JSONDecoder().decode(JSONValue.self,from:Data(#"""
         {"sources":{"codex":{"output":55},"claude":{"output":15},"desktop":{"output":10}},

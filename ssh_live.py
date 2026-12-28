@@ -1,7 +1,7 @@
 """Demand-driven SSH streams. Never wait for a host on the Mac meter's report thread."""
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import lru_cache
@@ -57,6 +57,14 @@ def counter(value):
 def text(value):
     require(isinstance(value, str) and len(value) <= 128 and value.isprintable())
     return value
+
+
+def read_names(labels, wanted):
+    # Optional display metadata must never invalidate a speed sample.
+    if not isinstance(labels, dict):
+        return {}
+    return {k: v.strip() for k, v in labels.items()
+            if k in wanted and isinstance(v, str) and 0 < len(v) <= 96 and v.isprintable() and v.strip()}
 
 
 def timestamp(value):
@@ -222,6 +230,13 @@ class Snapshot:
                         **metadata)
 
 
+@dataclass
+class NameRequest:
+    """Each selection owns its response, including across an off/on cycle."""
+    ids: frozenset = frozenset()
+    labels: dict = field(default_factory=dict)
+
+
 class Link:
     """One persistent SSH child per selected host. Only immutable snapshots are shared."""
     def __init__(self, host, sources, previous=None):
@@ -234,11 +249,20 @@ class Link:
         self.deadline = 0.
         self.demand = time.monotonic()
         self.board = False
+        self.name_request = NameRequest()
         self.powershell = uses_powershell(host)
         self.thread = threading.Thread(target=self.run, daemon=True, name="usage-ssh-live")
 
     def start(self):
         self.thread.start()
+
+    def request_names(self, wanted):
+        current = self.name_request
+        if wanted != current.ids:
+            retained = {k: v for k, v in current.labels.items() if k in wanted}
+            self.name_request = NameRequest(wanted, retained)
+            self.poll.set()
+        return self.name_request.labels
 
     def close(self):
         self.closed.set()
@@ -275,6 +299,9 @@ class Link:
                                    namespace=fingerprint(self.host))
                     if self.board:
                         request["board"] = True
+                    names = self.name_request
+                    if names.ids:
+                        request["nameIDs"] = sorted(names.ids)
                     proc.stdin.write((json.dumps(request) + "\n").encode("ascii"))
                     proc.stdin.flush()
                     line = proc.stdout.readline(MAX_FRAME + 1)
@@ -287,6 +314,10 @@ class Link:
                         require(type(frame) is dict and frame.get("reset") is True)
                     skew, rtt = clock.observe(frame, sent, received)
                     self.snapshot = self.snapshot.apply(self.host, self.sources, frame, sent, skew, rtt)
+                    # A selection change replaces the request. A late reply can
+                    # only update the old object, never the current display.
+                    if names.ids:
+                        names.labels = read_names(frame.get("threadNames"), names.ids)
                     if first:
                         remember_powershell(self.host, self.powershell)
                     first = False
@@ -362,7 +393,34 @@ class LiveHosts:
             return {host for host, link in self.links.items()
                     if link.snapshot.current(time.time()).status == "offline"}
 
-    def sample(self, hosts, sources, *, pause=False, board=False):
+    def label_agents(self, rows):
+        """Use the previous poll's names. Only ask for rows in these private views."""
+        by_host = {}
+        for row in rows:
+            if row.get("host"):
+                by_host.setdefault(row["host"], []).append(row)
+        with self.lock:
+            for host, link in self.links.items():
+                # The menu uses a file key, the cockpit uses the agent identity.
+                # Request one label per agent even when both views are visible.
+                files = link.snapshot.files
+                agents = {}
+                for row in by_host.get(host, ()):
+                    session = files.get(row["id"])
+                    identity = session.identity if session else row["id"]
+                    agents.setdefault(identity, []).append(row)
+                wanted = frozenset(list(agents)[:128])
+                names = link.request_names(wanted)
+                counts = Counter(names.get(key) for key in agents)
+                for key, matches in agents.items():
+                    name = names.get(key)
+                    for row in matches:
+                        if name:
+                            row["threadName"] = name
+                        if not name or counts[name] > 1:
+                            row["threadHint"] = key[:5]
+
+    def sample(self, hosts, sources, *, pause=False, board=False, name_hosts=()):
         wanted = host_list(list(hosts)) if sources else ()
         with self.lock:
             if self.closed:
@@ -379,6 +437,10 @@ class LiveHosts:
                     self.links[host].start()
                 link = self.links[host]
                 link.board = board
+                # Reporting can keep a link alive after the display drops it.
+                # Remove its prior selection before waking the worker.
+                if host not in name_hosts:
+                    link.request_names(frozenset())
                 link.demand = time.monotonic()
                 link.poll.set()
             if self.links and self.watcher is None:

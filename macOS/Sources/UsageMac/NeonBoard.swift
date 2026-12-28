@@ -147,7 +147,8 @@ struct NeonBoard: View {
     }
 
     private var hero: some View {
-        let number = value.available ? MeterPalette.speed(value.speed) : "—"
+        let number = value.available ? NeonRankFormat.speed(value.speed, idle: "0") : "—"
+        let speedDetail = value.available ? NeonRankFormat.fullSpeed(value.speed, l) + " · " : ""
         let font = NSFont.monospacedDigitSystemFont(ofSize: size.digits, weight: .bold)
         let measured = ceil((number as NSString).size(withAttributes: [.font: font]).width) + 2
         let hasGauge = options.performance || options.thinking || (options.cost && showCost)
@@ -185,9 +186,9 @@ struct NeonBoard: View {
                         .animation(motion == .off ? nil : .easeOut(duration: 0.22), value: milestone)
                 }.minimumScaleFactor(0.74).id(language)
             }
-            .help(value.held ? l.text("Includes the last reading from a delayed SSH device", "含同步延迟设备的上次读数")
+            .help(speedDetail + (value.held ? l.text("Includes the last reading from a delayed SSH device", "含同步延迟设备的上次读数")
                   : (value.estimated ? l.text("Includes an in-flight estimate", "含正在生成的估算速度")
-                                     : l.text("Measured output over three seconds", "近三秒实测输出速度")))
+                                     : l.text("Measured output over three seconds", "近三秒实测输出速度"))))
             .accessibilityElement(children:.ignore)
             .accessibilityLabel("\(number) tok/s · \(value.generating) " + l.text("generating", "生成中")
                                 + (value.held ? l.text(" · Sync delayed", " · 同步延迟") : ""))
@@ -217,7 +218,7 @@ struct NeonBoard: View {
             if options.performance {
                 let contributor = value.top
                 let score = contributor?.score
-                let digits = score.map { Int($0.rounded()).formatted(.number.locale(Locale(identifier:"en_US"))) } ?? "—"
+                let digits = NeonRankFormat.number(score)
                 Text(l.text("PERF", "性能")).font(.system(size:8,weight:.bold)).tracking(1.6).foregroundStyle(ink.secondary)
                 Text(digits).foregroundStyle(ink.score)
                     .contentTransition(.numericText(value:score ?? 0))
@@ -276,8 +277,8 @@ struct NeonBoard: View {
                              "滚动查看其他 Agent，停止操作 \(options.returnSeconds) 秒后回到榜首。"))
             }
             Spacer()
-            if options.performance { Text(l.text("PERF", "性能")).frame(width:38,alignment:.trailing) }
-            Text("tok/s").frame(width:45,alignment:.trailing)
+            if options.performance { Text(l.text("PERF", "性能")).frame(width: NeonRankFormat.width, alignment: .trailing) }
+            Text("tok/s").frame(width: NeonRankFormat.width, alignment: .trailing)
         }.padding(.horizontal,5).font(.system(size:9,weight:.semibold,design:.monospaced)).foregroundStyle(ink.dim)
     }
 

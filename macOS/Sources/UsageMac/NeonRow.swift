@@ -5,6 +5,34 @@ struct NeonPass {
     let start: TimeInterval
 }
 
+/// Four monospaced digits, shared by the cockpit readout and its ranking.
+enum NeonRankFormat {
+    static let width: CGFloat = 30
+
+    static func number(_ value: Double?) -> String {
+        guard let value, value.isFinite, value >= 0 else { return "—" }
+        if value.rounded() < 10_000 { return String(Int(value.rounded())) }
+        for (unit, suffix) in [(1e3, "k"), (1e6, "M"), (1e9, "B"), (1e12, "T")] {
+            let scaled = value / unit
+            if scaled < 9.95 {
+                return String(format: "%.1f", scaled).replacingOccurrences(of: ".0", with: "") + suffix
+            }
+            if scaled < 999.5 { return String(Int(scaled.rounded())) + suffix }
+        }
+        return "1P+"
+    }
+
+    static func speed(_ rate: Double, idle: String = "—") -> String {
+        guard rate.isFinite, rate >= 0 else { return "—" }
+        if rate == 0 { return idle }
+        return rate < 9.95 ? MeterPalette.speed(rate) : number(rate)
+    }
+
+    static func fullSpeed(_ rate: Double, _ language: Language) -> String {
+        rate.formatted(.number.grouping(.never).precision(.fractionLength(0...2)).locale(language.locale)) + " tok/s"
+    }
+}
+
 struct NeonRow: View {
     let row: NeonAgent
     let rank: Int?
@@ -34,37 +62,19 @@ struct NeonRow: View {
             }
             AgentStatusIndicator(source:row.source,phase:row.phase,isChild:rank == nil,effects:effects,light:ink.light)
                 .frame(width:10)
-            VStack(alignment:.leading, spacing:0) {
-                HStack(spacing:3) {
-                    Text(row.name).truncationMode(.middle)
-                    if !row.children.isEmpty {
-                        Text((expanded ? "−" : "+") + String(row.children.count)).foregroundStyle(tint).font(.caption2).fixedSize()
-                    }
-                }.font(.system(size:rank == nil ? 11 : 12,weight:.semibold))
-                if !compact && !row.model.isEmpty {
-                    Text(row.model).font(.system(size:9, weight:.medium)).foregroundStyle(ink.secondary)
-                        .truncationMode(.middle)
-                }
-            }.frame(maxWidth:.infinity,alignment:.leading)
-            if passed, let pass {
-                Text("▲\(pass.places)")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .foregroundStyle(tint).padding(.horizontal, 5).padding(.vertical, 2)
-                    .background(tint.opacity(0.16), in: Capsule())
-                    .transition(.scale.combined(with: .opacity))
-            } else { badge }
+            agentInfo.offset(y: compact ? -1 : 0)
             if showPerformance {
-                Text(row.score.map { Int($0.rounded()).formatted(.number.locale(Locale(identifier:"en_US"))) } ?? "—")
+                Text(NeonRankFormat.number(row.score))
                     .font(.system(size: 11, weight:.semibold, design:.monospaced))
                     .contentTransition(.numericText(value: row.score ?? 0))
                     .foregroundStyle(row.working ? ink.score : ink.dim)
-                    .minimumScaleFactor(0.7).frame(width:38,alignment:.trailing)
+                    .minimumScaleFactor(0.7).frame(width: NeonRankFormat.width, alignment: .trailing)
             }
-            Text(row.speed > 0 ? MeterPalette.speed(row.speed) : "—")
+            Text(NeonRankFormat.speed(row.speed))
                 .font(.system(size:12,weight:.bold,design:.monospaced))
                 .contentTransition(.numericText(value:row.speed))
                 .foregroundStyle(row.speed > 0 ? (passed ? ink.gold : ink.primary) : ink.dim)
-                .minimumScaleFactor(0.78).frame(width:45,alignment:.trailing)
+                .minimumScaleFactor(0.78).frame(width: NeonRankFormat.width, alignment: .trailing)
         }
         .frame(height:height)
         .padding(.horizontal,5)
@@ -98,21 +108,60 @@ struct NeonRow: View {
         }
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
-        .help([row.name, MeterPalette.name(row.source), row.model, row.effort, row.tier,
-               MeterPalette.speed(row.speed) + " tok/s",
+        .help([row.name, row.subtitleHost, MeterPalette.name(row.source), row.model, row.effort, row.tier,
+               showPerformance ? row.score.map { "PERF " + String(format: "%.0f", $0.rounded()) } ?? "" : "",
+               NeonRankFormat.fullSpeed(row.speed, language),
                row.children.isEmpty ? "" : expanded ? language.text("Collapse subagents", "收起子任务") : language.text("Click to show subagents","点击展开子任务")].filter { !$0.isEmpty }.joined(separator:" · "))
     }
 
-    @ViewBuilder private var badge: some View {
-        if !row.effort.isEmpty || AgentAcceleration(tier:row.tier) != nil {
-            HStack(spacing:3) {
-                if !row.effort.isEmpty {
-                    Image(systemName:"cellularbars").font(.system(size:9,weight:.bold))
-                    if !compact { Text(row.effort).font(.system(size:9,weight:.semibold)).fixedSize().frame(maxWidth:44).clipped() }
+    private var agentInfo: some View {
+        HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 3) {
+                    Text(row.name).truncationMode(.middle).minimumScaleFactor(0.85)
+                    if !row.children.isEmpty {
+                        Text((expanded ? "−" : "+") + String(row.children.count)).foregroundStyle(tint).font(.caption2).fixedSize()
+                    }
+                    if passed, let pass {
+                        Text("▲\(pass.places)").font(.system(size: 9, weight: .bold, design: .rounded))
+                            .foregroundStyle(tint).fixedSize()
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }.font(.system(size: compact ? 10 : rank == nil ? 11 : 12, weight: .semibold))
+                if compact {
+                    HStack(spacing: 3) {
+                        Text(row.subtitleHost.isEmpty ? row.model : row.subtitleHost)
+                            .font(.system(size: 8, weight: .medium)).foregroundStyle(ink.secondary)
+                            .minimumScaleFactor(0.82).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        badge
+                    }
+                } else if !row.model.isEmpty || !row.subtitleHost.isEmpty {
+                    Text([row.model, row.subtitleHost].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.system(size: 9, weight: .medium)).foregroundStyle(ink.secondary)
+                        .minimumScaleFactor(0.82).truncationMode(.middle)
                 }
-                if let fast = AgentAcceleration(tier:row.tier) { AccelerationSymbol(mode:fast) }
-            }.padding(.vertical,2).padding(.horizontal,5).foregroundStyle(ink.secondary)
-                .background(ink.track,in:Capsule()).fixedSize()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !compact { badge }
+        }
+    }
+
+    @ViewBuilder private var badge: some View {
+        if !row.effort.isEmpty || AgentAcceleration(tier: row.tier) != nil {
+            HStack(spacing: compact ? 2 : 3) {
+                if !row.effort.isEmpty {
+                    if !compact {
+                        Image(systemName: "cellularbars").font(.system(size: 9, weight: .bold))
+                    }
+                    Text(row.effort).font(.system(size: compact ? 8 : 9, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: 56)
+                }
+                if let fast = AgentAcceleration(tier: row.tier) { AccelerationSymbol(mode: fast) }
+            }
+            .padding(.vertical, compact ? 0 : 2).padding(.horizontal, compact ? 3 : 5)
+            .foregroundStyle(ink.secondary)
+            .background(ink.track, in: Capsule()).fixedSize()
         }
     }
 
@@ -135,8 +184,9 @@ struct NeonRow: View {
                         }.clipShape(Capsule())
                     }
                 }
-                .frame(width:w,height:1.8).shadow(color:tint.opacity(0.64),radius:motion ? 2.5 : 0)
-                .offset(x:indent,y:g.size.height - 1.8)
+                .frame(width: w, height: compact ? 1.2 : 1.8)
+                .shadow(color:tint.opacity(0.64),radius:motion ? 2.5 : 0)
+                .offset(x: indent, y: g.size.height - (compact ? 1.2 : 1.8))
                 .animation(motion ? .easeOut(duration:0.48) : nil,value:share)
         }.allowsHitTesting(false)
     }

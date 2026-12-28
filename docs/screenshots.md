@@ -2,6 +2,17 @@
 
 [English guide](../README.md) · [中文指南](../README.zh-CN.md) · [Build and demo](development.md#build-and-checks)
 
+## v0.3.12
+
+Build 58 · These simulated SSH tasks show the thread name above the device label. The 340 pt cockpit also shows the model. Both sizes keep the effort level, performance score and output rate visible.
+
+构建 58 · 示例使用模拟的 SSH 任务和设备名称。第一行显示线程名，第二行显示设备名。340 点坐舱还会显示模型。两个尺寸都保留模式等级、性能分和输出速度。
+
+| Neon cockpit / 霓虹坐舱 | English | 中文 |
+| --- | --- | --- |
+| 340 pt | [Thread names and models](../img/macos/ssh-threads-en.png) | [线程名与模型](../img/macos/ssh-threads-zh.png) |
+| 280 pt | [Compact ranking](../img/macos/ssh-threads-small-en.png) | [紧凑排行](../img/macos/ssh-threads-small-zh.png) |
+
 ## v0.3.11
 
 Build 57 · The simulated menu panel shows the cockpit on and the meter off. API is gray because public sharing is off. It turns orange when connected.

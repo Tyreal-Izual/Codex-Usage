@@ -83,13 +83,14 @@ struct PerformanceCard: View {
 
     private var header: some View {
         let name = MeterPalette.name(row["source"].text)
-        let project = row["host"].text.split(separator: "@").last.map(String.init)
-            ?? (monitor.options.showProjects ? row["project"].text : "")
+        let label = AgentDisplayName(row, showProjects: monitor.options.showProjects,
+                                     hardwareNames: monitor.model.hardwareNames)
         return HStack(alignment: .top, spacing: 8) {
             Circle().fill(MeterPalette.source(row["source"].text)).frame(width: 8, height: 8).padding(.top, 5)
             VStack(alignment: .leading, spacing: 3) {
-                Text(project.isEmpty ? name : project).font(.headline).lineLimit(1).truncationMode(.middle)
-                Text([row["model"].text, name].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(label.title).font(.headline).lineLimit(label.subtitleHost.isEmpty ? 1 : 2)
+                    .truncationMode(.middle).help(label.title)
+                Text([row["model"].text, name, label.subtitleHost].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.callout).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)

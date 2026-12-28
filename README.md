@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.11
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.12
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.11) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.12) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.11 · Build 57](CHANGELOG.md#v0311)** adds separate **Meter** and **Cockpit** controls to the [menu bar panel](docs/screenshots.md#v0311). API turns orange when connected and stays gray otherwise. To upgrade from v0.3.3–v0.3.10, choose **Settings → About → Software update → Update and Restart**.
+> **[v0.3.12 · Build 58](CHANGELOG.md#v0312)** shows SSH thread names, your device labels and effort levels in the [compact ranking](docs/screenshots.md#v0312). To upgrade from v0.3.3–v0.3.11, choose **Settings → About → Software update → Update and Restart**.
 
 ## Download
 
@@ -105,7 +105,7 @@ Choose **Rebuild** beside the saved-day notice to replace the saved totals for t
 
 ## Neon cockpit
 
-![Simulated cockpit with a two-minute Live chart, average and maximum speed](img/macos/neon-live-en.png)
+![Simulated cockpit with a two-minute Live chart, average and maximum speed](img/macos/ssh-threads-en.png)
 
 **Live** shows the last **2 minutes** by default. Right-click the cockpit and choose **Live chart range** or use **Settings → Floating windows → Neon cockpit → Readouts**. Choose 30 seconds, 1 minute, 2 minutes or 5 minutes. The floating and docked views share the saved range.
 
@@ -118,6 +118,10 @@ The dashed line marks the time-weighted **Avg** over the observed part of the ch
 While you scroll Overview or the docked cockpit is out of view, its decorative animations pause. Rates, rankings and the live trace keep updating. Animations resume once scrolling stops and the cockpit is visible.
 
 Open **Settings → Floating windows → Neon cockpit**. This independent ranking board starts off. Preview the three sizes and day or night appearance without turning it on. The settings sample runs on simulated data. The live board follows the devices selected in Connections. Choose Codex, Claude or both independently of the floating meter.
+
+**SSH thread names.** The cockpit, menu and performance card show the thread name when the remote client provides one. The device label uses **SSH hardware → Display name**. A blank name falls back to the SSH host without its username. The effort level remains visible in [compact rows](img/macos/ssh-threads-small-en.png). Hover for the model and full rate. Duplicate and unnamed threads use a short tag to help tell them apart. Turn off **Settings → Menu bar → Project folders and SSH thread names** to show only the host for remote agents. [How names are handled](docs/privacy.md#local-data-and-previews)
+
+The main cockpit readouts and the ranking show up to four digits for PERF and tok/s without thousands separators. Higher values use a suffix such as `12k`.
 
 Under [**Agent ranking**](img/macos/ranking-en.png), choose the visible row count and the delay before returning to the top. Defaults are 3 rows and 5 seconds. The 280, 340 and 420 pt panels fit up to 3, 5 and 7 rows respectively. A smaller panel temporarily caps the count. Scroll for more agents. The delay is adjustable from 1 to 60 seconds and pauses while a subagent popover is open.
 

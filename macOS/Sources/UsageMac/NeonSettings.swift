@@ -90,8 +90,8 @@ struct NeonSettings: View {
                 Toggle(l.text("API equivalent", "API 等值费用"),isOn:$monitor.neon.cost)
                     .disabled(!monitor.options.showCost)
             }.toggleStyle(.checkbox)
-            Text(l.text("Uses the devices in Connections. Project names and costs respect Menu bar settings.",
-                        "设备范围跟随「连接」。项目名和费用遵循「菜单栏」的显示设置。"))
+            Text(l.text("Uses the devices in Connections. Project names, SSH thread names and costs follow Menu bar settings.",
+                        "设备范围跟随「连接」。项目名、SSH 线程名和费用遵循「菜单栏」的显示设置。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }
         Section(l.text("Window", "窗口行为")) {

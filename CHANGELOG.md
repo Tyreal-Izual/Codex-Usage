@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.12
+
+**Apple silicon · macOS 14.4+ · Build 58** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.12) · [Screenshots / 界面](docs/screenshots.md#v0312)
+
+### English
+
+- **SSH thread names** appear in the cockpit, menu and performance card when available. The device label uses SSH hardware → Display name. A short tag distinguishes unnamed threads and threads with the same name on one host.
+- **Compact ranking.** Effort levels such as persistent and xhigh stay visible. PERF and tok/s show four digits without commas before switching to suffixes such as 12k. Hover over a row to inspect its model and full rate.
+- **Name privacy.** The existing project-name preference also controls SSH thread names and defaults to on. Turn it off under Settings → Menu bar → Project folders and SSH thread names. Names travel over the existing SSH connection for display only. They stay out of public reports, history and exports.
+- **Reconnections.** The menu and cockpit share one name request per agent. Late responses cannot restore a previous selection after you hide the names or switch devices.
+- **Upgrade** from v0.3.3 through v0.3.11 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **SSH 线程名** 坐舱、菜单栏和性能卡优先显示远端线程名，设备名沿用「SSH 硬件监控 → 显示名称」。未命名或同一台设备上重名的线程会带有简短标记。
+- **紧凑排行** 保留 persistent、xhigh 等模式等级。PERF 和 tok/s 最多直接显示四位数字，不加千位逗号。更大的数值缩写为 12k 等形式，悬停可查看模型和完整速度。
+- **名称隐私** 沿用原有的项目名显示偏好，默认开启。可在「设置 → 菜单栏」关闭「显示项目文件夹名和 SSH 线程名」。名称仅通过现有 SSH 连接传回本机显示，不进入公开上报、用量历史或导出。
+- **断线重连** 菜单和坐舱共用同一任务的名称请求。隐藏名称或切换设备后，晚到的旧响应不会恢复之前的名称。
+- **升级方式** v0.3.3 至 v0.3.11 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.11
 
 **Apple silicon · macOS 14.4+ · Build 57** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.11) · [Screenshots / 界面](docs/screenshots.md#v0311)

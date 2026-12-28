@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.11
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.12
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.11) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.12) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.11 · 构建 57](CHANGELOG.md#v0311)** 可从[菜单栏面板](docs/screenshots.md#v0311)分别开关悬浮球和霓虹坐舱。API 已连接时显示橙色，未连接时显示灰色。使用 v0.3.3 至 v0.3.10 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
+> **[v0.3.12 · 构建 58](CHANGELOG.md#v0312)** [紧凑排行](docs/screenshots.md#v0312)可显示 SSH 线程名、设备显示名称和模式等级。使用 v0.3.3 至 v0.3.11 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
 
 ## 手动安装
 
@@ -103,7 +103,7 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 ## 霓虹坐舱
 
-![霓虹坐舱模拟画面，显示两分钟曲线、平均和最高速度](img/macos/neon-live-zh.png)
+![霓虹坐舱模拟画面，显示两分钟曲线、平均和最高速度](img/macos/ssh-threads-zh.png)
 
 **实时曲线** 默认显示近 **2 分钟**。右键点击坐舱，选择「实时曲线范围」，或打开「设置 → 悬浮窗 → 霓虹坐舱 → 数据显示」。可选 30 秒、1 分钟、2 分钟或 5 分钟。悬浮和嵌入总览时共用同一设置，重启后仍然有效。
 
@@ -116,6 +116,10 @@ open -b com.tyreal.codex-usage.mac --args --demo
 滚动总览或坐舱移出可视区域时，嵌入式坐舱会暂停装饰动画，速度、排名和曲线继续更新。停止滚动且坐舱可见时，动画自动恢复。
 
 打开 **设置 → 悬浮窗 → 霓虹坐舱**。独立看板默认关闭。无需开启就能预览三种尺寸和日夜外观，预览使用模拟数据，可随时暂停。启用后按「连接」选定的设备范围显示实时排名，来源可选择 Codex、Claude 或两者合计。悬浮球可以单独开启。
+
+**SSH 线程名**　坐舱、菜单栏和性能卡优先显示远端线程名。设备名沿用「SSH 硬件监控 → 显示名称」的设置，留空时使用去掉用户名的 SSH 主机名。[紧凑行](img/macos/ssh-threads-small-zh.png)保留模式等级，悬停可查看模型和完整速度。未命名或同一主机上重名的任务会带一个简短标记。关闭「设置 → 菜单栏 → 显示项目文件夹名和 SSH 线程名」后，远端任务只显示主机名。详见[隐私说明](docs/privacy.zh-CN.md)。
+
+坐舱顶部和排行里的 PERF、tok/s 最多直接显示四位数字，省略千位分隔符。更高的数值用 `12k` 等形式缩写。
 
 在 [**Agent 排行**](img/macos/ranking-zh.png) 中可调整默认显示行数和自动归位时间。默认显示前三组，滚动可查看其余分组，停止操作 5 秒后回到榜首。归位时间可选 1–60 秒，查看子任务弹窗时暂停计时。280、340、420 pt 坐舱分别最多显示 3、5、7 行。切到小尺寸会暂时限制行数，切回大尺寸会恢复之前的选择。
 

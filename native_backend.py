@@ -102,8 +102,12 @@ class NativeBackend:
                 board = request.get("board") if not traffic_only else None
                 if board not in ("all", "codex", "claude"):
                     board = None
+                name_scope = request.get("sshNames")
+                menu_names = name_scope == "all" and request.get("compact") is not True
+                board_names = board is not None and name_scope in ("board", "all")
                 remote = self.live.sample(() if traffic_only else requested, selected, pause=traffic_only,
-                                          board=board is not None)
+                                          board=board is not None,
+                                          name_hosts=live_hosts if menu_names or board_names else ())
         if action in {"hello", "configure"}:
             return {"protocol": 1, "sources": sorted(enabled),
                     "bundled_python": bool(getattr(sys, "frozen", False)),
@@ -156,6 +160,13 @@ class NativeBackend:
                     prices=self.prices.table,
                     interval=self.integer(request, "reportInterval", 5, 5, 300),
                     heartbeat=self.integer(request, "reportHeartbeat", 50, 30, 900))
+            # Names are display-only. Keep them outside usage, reporting and saved snapshots.
+            display = []
+            if board_names:
+                display.extend(snapshot.get("board", {}).get("agents", ()))
+            if menu_names:
+                display.extend(snapshot.get("agents", ()))
+            self.live.label_agents(display)
             sampling = selected and request.get("traffic") is True
             session = request.get("trafficSession") if sampling else None
             # The UI may pause all polls between disabling and re-enabling

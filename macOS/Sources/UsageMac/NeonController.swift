@@ -20,7 +20,7 @@ private struct NeonSurface: View {
             : NeonReading.read(monitor.data, selection:options.source, showProjects:monitor.options.showProjects,
                                available:monitor.onlineDeviceCount > 0 && monitor.sources.contains(where:{
                                    options.source == "all" || $0 == options.source || (options.source == "claude" && $0 == "desktop")
-                               }))
+                               }), hardwareNames: monitor.model.hardwareNames)
         let dim = !embedded && options.fadeIdle && !sample.active && (!hovered || options.ignoreClicks)
         let motion = !reduceMotion && monitor.options.effects != .off
         let scope = NeonScope(source: options.source, providers: monitor.sources,

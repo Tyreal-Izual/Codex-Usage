@@ -65,7 +65,7 @@ struct ReportClient: Codable, Equatable {
               let number = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               number.count <= 32,
               number.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil
-        else { return "0.3.11" }
+        else { return "0.3.12" }
         return number
     }
     static let current = Self(app: "AgentSpeed", // Required by the v1 schema. The HTTP user agent identifies Usage.

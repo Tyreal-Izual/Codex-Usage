@@ -262,8 +262,8 @@ struct AgentActivityRow: View {
         let phase = row["phase"].text
         let isChild = row["child"].flag == true
         let source = row["source"].text
-        let project = row["project"].text
-        let device = row["host"].text.split(separator: "@").last.map(String.init) ?? ""
+        let label = AgentDisplayName(row, showProjects: monitor.options.showProjects,
+                                     hardwareNames: monitor.model.hardwareNames)
         let active = inspector.selected == id
         Button {
             inspector.toggle(id, at: anchor, monitor: monitor)
@@ -274,11 +274,11 @@ struct AgentActivityRow: View {
                 }
                 AgentStatusIndicator(source: source, phase: phase, isChild: isChild, effects: monitor.options.effects)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(device.isEmpty ? (monitor.options.showProjects && !project.isEmpty ? project : MeterPalette.name(source)) : device)
-                        .fontWeight(.semibold)
+                    Text(label.title).fontWeight(.semibold).help(label.title)
                     let status = phase == "generating" ? l.text("Generating", "生成中")
                         : phase == "tools" ? l.text("Tools", "工具") : l.text("Idle", "空闲")
-                    Text([status, device.isEmpty ? "" : MeterPalette.name(source), row["model"].text].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text([status, label.host.isEmpty ? "" : MeterPalette.name(source), row["model"].text, label.subtitleHost]
+                        .filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption2).foregroundStyle(.secondary)
                 }.lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)

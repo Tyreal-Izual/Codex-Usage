@@ -88,7 +88,11 @@ final class DashboardLifecycleTests: XCTestCase {
         let live = fixture.client.requests.last?.values
         XCTAssertEqual(live?["live_hosts"], .array([.string("lab")]))
         XCTAssertEqual(live?["live_local"], .bool(false))
-        _ = try await model.localActivity(traffic: true, compact: true, trafficOnly: true)
+        XCTAssertEqual(live?["sshNames"], .null)
+        _ = try await model.localActivity(traffic: false, compact: true, board: "all", sshNames: "board")
+        XCTAssertEqual(fixture.client.requests.last?.values["sshNames"], .string("board"))
+        _ = try await model.localActivity(traffic: true, compact: true, trafficOnly: true, sshNames: "all")
+        XCTAssertEqual(fixture.client.requests.last?.values["sshNames"], .null)
         XCTAssertEqual(fixture.client.requests.last?.values["live_hosts"], .array([]))
         XCTAssertEqual(model.usageScope, .local)
     }

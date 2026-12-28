@@ -477,6 +477,12 @@ final class LocalMonitor {
         }
     }
 
+    var sshNameScope: String? {
+        guard options.showProjects else { return nil }
+        if panelVisible && options.showAgents { return "all" }
+        return neon.enabled ? "board" : nil
+    }
+
     private func poll() async {
         let selection = model.sources
         let devices = model.liveDevices
@@ -505,6 +511,7 @@ final class LocalMonitor {
                                                       trafficOnly: !request.activity, trafficSession: session, mockRun: previewID,
                                                       schedule: uploader.runID == nil ? nil : uploader.schedule, board: board,
                                                       boardDetail: board == nil ? nil : boardDetail,
+                                                      sshNames: sshNameScope,
                                                       orbs: query, previewSections: uploader.enabled ? uploader.activeFields :
                                                         (simulation.enabled ? simulation.fields : []))
             }
