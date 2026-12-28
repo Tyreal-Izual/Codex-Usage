@@ -176,6 +176,8 @@ python3 -B scripts/check_updater.py
 
 ### UI checks
 
+Start with a fresh preferences domain. The status item must work before either window exists. Open Settings from its gear, close it, choose **Open Usage** and open Settings again. The Dock icon should remain until both windows close. Minimize a window and check that its Dock entry stays available. Quit with the dashboard open, relaunch, close it, quit and relaunch again. Check both fixed launch preferences and confirm that demo mode leaves the normal launch choice unchanged.
+
 [Prices](../macOS/Sources/UsageMac/ModelPrices.swift) keeps its native table in a scrollable page with group boxes. A grouped SwiftUI Form can suppress wheel input on a nested Table even when the document is taller than the viewport. [ScrollingTests](../macOS/Tests/UsageMacTests/ScrollingTests.swift) sends wheel events directly to offscreen views and checks that their offsets change. It covers a short Prices page, a wide dashboard table and a long API request preview.
 
 Check all three price tiers, a provider filter, no matches and clearing the filter. Scroll to the last row and back. In a short window, confirm that the update controls can be reached by scrolling outside the table.

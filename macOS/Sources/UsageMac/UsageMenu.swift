@@ -22,7 +22,11 @@ struct UsageMenu: View {
                         Text(l.text("Open Usage", "打开 Usage")).fontWeight(.semibold)
                         Image(systemName: "arrow.up.right").font(.caption2).foregroundStyle(.secondary)
                     }
+                    .frame(height: 36)
+                    .contentShape(Rectangle())
                 }
+                .accessibilityLabel(l.text("Open Usage", "打开 Usage"))
+                .accessibilityIdentifier("menu.openUsage")
                 Spacer()
                 MenuReportingControl(uploader: monitor.uploader, language: l)
                 Label(monitor.deviceLabel, systemImage: model.liveDevices == [.local] ? "desktopcomputer" : "network")

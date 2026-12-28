@@ -83,7 +83,6 @@ final class StatusMenuController: NSObject, NSWindowDelegate {
         destination = navigate
         monitor.navigate = { [weak self] target in
             self?.dismiss()
-            NSApp.activate()
             self?.destination?(target)
         }
         guard item == nil else { return }
@@ -206,7 +205,6 @@ final class StatusMenuController: NSObject, NSWindowDelegate {
             }
         }) { [weak self] target in
             self?.dismiss()
-            NSApp.activate()
             self?.destination?(target)
         }
         let content = NSHostingView(rootView: menu)
@@ -236,25 +234,6 @@ final class StatusMenuController: NSObject, NSWindowDelegate {
             guard let self, let panel = self.panel, !panel.isKeyWindow else { return }
             if let key = NSApp.keyWindow, key.parent == panel || key == panel.attachedSheet { return }
             self.dismiss()
-        }
-    }
-}
-
-/// Bind to the dashboard scene's actions so the independent panel can
-/// re-open the original window and settings even after the window is closed.
-struct StatusMenuRoutes: ViewModifier {
-    let controller: StatusMenuController
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
-
-    func body(content: Content) -> some View {
-        content.onAppear { [openWindow, openSettings] in
-            controller.install { target in
-                switch target {
-                case .dashboard: openWindow(id: "dashboard")
-                case .settings: openSettings()
-                }
-            }
         }
     }
 }

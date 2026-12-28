@@ -123,6 +123,10 @@ struct SettingsView: View {
                 Picker(language.text("Language", "语言"), selection: $model.language) {
                     ForEach(Language.allCases) { Text($0.label).tag($0) }
                 }
+                Picker(language.text("On launch", "启动时"), selection: $model.dashboardLaunch) {
+                    ForEach(DashboardLaunch.allCases, id: \.self) { Text($0.title(language)).tag($0) }
+                }
+                .disabled(model.demo)
                 Toggle(language.text("Refresh automatically", "自动刷新"), isOn: $model.automatic)
                 stepper(language.text("Refresh interval", "刷新间隔"), value: $model.interval,
                         range: 3...300, display: language.text("\(model.interval) s", "\(model.interval) 秒"))
@@ -133,8 +137,8 @@ struct SettingsView: View {
                 LabeledContent(language.text("Refresh enabled sources", "刷新已启用的数据来源"), value: "⌘R")
                 LabeledContent(language.text("Open settings", "打开设置"), value: "⌘,")
                 LabeledContent(language.text("Quit Usage", "退出 Usage"), value: "⌘Q")
-                Text(language.text("Closing the main window keeps Usage in the menu bar.",
-                                   "关闭主窗口后，Usage 仍在菜单栏运行。"))
+                Text(language.text("Close both windows to keep Usage in the menu bar. Click the menu bar icon, then Open Usage to reopen the main window.",
+                                   "关闭主窗口和设置后，Usage 仍在菜单栏运行。点击菜单栏图标，再点「打开 Usage」即可重新打开主窗口。"))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }.settingsForm()

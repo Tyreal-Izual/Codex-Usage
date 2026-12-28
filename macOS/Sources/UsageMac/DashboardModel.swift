@@ -59,6 +59,11 @@ final class ReportState {
 
 @MainActor @Observable
 final class DashboardModel {
+    var dashboardLaunch: DashboardLaunch { didSet { save(dashboardLaunch.rawValue, "dashboardLaunch") } }
+    // Read once. Editing the launch preference must not open or close a live window.
+    let opensDashboardAtLaunch: Bool
+    func rememberDashboard(open: Bool) { save(open, "dashboardWasOpen") }
+
     var language: Language { didSet { save(language.rawValue, "language") } }
     var days: Int { didSet { if days != oldValue { save(days, "days"); historyChanged() } } }
     var interval: Int { didSet { if interval != oldValue { save(interval, "interval"); restartPolling() } } }
@@ -187,6 +192,11 @@ final class DashboardModel {
         self.defaults = defaults
         self.demo = demo
         if !demo { DefaultSettings.prepare(defaults) }
+        let launch = DashboardLaunch(rawValue: defaults.string(forKey: "dashboardLaunch") ?? "")
+            ?? DefaultSettings.dashboardLaunch
+        dashboardLaunch = launch
+        opensDashboardAtLaunch = demo || launch == .open ||
+            (launch == .remember && defaults.bool(forKey: "dashboardWasOpen"))
         updates = UpdateController(defaults: defaults, demo: demo, target: UpdateController.installedBundle)
         self.client = client ?? CollectorClient()
         self.reconnectDelay = reconnectDelay

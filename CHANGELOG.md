@@ -2,6 +2,24 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.14
+
+**Apple silicon · macOS 14.4+ · Build 60** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.14)
+
+### English
+
+- **Start in the menu bar.** The first launch after this update leaves the dashboard closed. Click the menu bar icon and choose **Open Usage** at the top left. The gear opens Settings directly.
+- **Remember your last session.** Leave the dashboard open when quitting to bring it back next time. Close it before quitting to start in the menu bar. You can also choose a fixed behavior in Settings → General → On launch.
+- **Dock icon.** Opening the main window or Settings shows Usage in the Dock. Closing both hides the Dock icon and keeps monitoring active. Floating meters and the cockpit retain their own settings.
+- **Upgrade** from v0.3.3 through v0.3.13 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **从菜单栏启动。** 本次更新后首次启动时不弹出主窗口。点击菜单栏图标，再点面板左上角的「打开 Usage」即可查看主窗口。底部齿轮可以直接打开设置。
+- **记住上次状态。** 主窗口开着时退出，下次启动会重新打开。先关掉主窗口再退出，下次只显示菜单栏。也可在「设置 → 通用 → 启动时」固定选择「仅菜单栏」或「打开主窗口」。
+- **Dock 图标。** 打开主窗口或设置时显示，两者都关闭后隐藏。菜单栏继续监测，悬浮球和霓虹坐舱沿用各自的设置。
+- **升级方式。** v0.3.3 至 v0.3.13 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.13
 
 **Apple silicon · macOS 14.4+ · Build 59** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.13)

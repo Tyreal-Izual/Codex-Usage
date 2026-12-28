@@ -1,5 +1,17 @@
 import Foundation
 
+enum DashboardLaunch: String, CaseIterable {
+    case remember, menuOnly, open
+
+    func title(_ language: Language) -> String {
+        switch self {
+        case .remember: language.text("Remember last state", "记住上次状态")
+        case .menuOnly: language.text("Menu bar only", "仅菜单栏")
+        case .open: language.text("Open main window", "打开主窗口")
+        }
+    }
+}
+
 /// Installation defaults for the Mac app. Keep the existing UserDefaults keys
 /// so upgrades can adopt preferences written before schema versions existed.
 enum DefaultSettings {
@@ -10,6 +22,7 @@ enum DefaultSettings {
     static let automatic = true
     static let automaticPriceSync = true
     static let automaticUpdates = true
+    static let dashboardLaunch = DashboardLaunch.remember
     static let sources: Set<String> = ["codex", "claude", "radar"]
     static let meterKey = "localMeter.v1"
     static let neonKey = "neonCockpit.v1"
@@ -23,6 +36,7 @@ enum DefaultSettings {
         let initial: [String: Any] = [
             "language": language.rawValue, "days": days, "interval": interval, "automatic": automatic,
             "automaticPriceSync": automaticPriceSync, "updates.automatic": automaticUpdates,
+            "dashboardLaunch": dashboardLaunch.rawValue, "dashboardWasOpen": false,
             "sshHosts": [String](), "codexUsageScope": UsageScope.combined.id,
             "excludedLiveDevices": [String](), "sshHardwarePlatforms": [String: String](),
             "sshHardwareNames": [String: String](), "sshHardwareOrder": defaults.stringArray(forKey: "sshHosts") ?? [],

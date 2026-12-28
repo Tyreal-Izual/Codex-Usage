@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.13
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.14
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.13) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.14) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.13 · Build 59](CHANGELOG.md#v0313)** saves your settings across updates. Isambard starts off unless you have a saved selection. To upgrade from v0.3.3–v0.3.12, choose **Settings → About → Software update → Update and Restart**.
+> **[v0.3.14 · Build 60](CHANGELOG.md#v0314)** starts in the menu bar on first launch. Click the icon and choose **Open Usage** to see the dashboard. Choose a startup preference in **Settings → General → On launch**.
 
 ## Download
 
@@ -55,8 +55,9 @@ Unzip the verified download, move `Usage.app` to Applications and open it.
 
 ## First launch
 
-1. Open Usage and press `⌘,` for **Settings → Data sources**. On first launch, Usage detects local Codex and Claude installations. Codex Radar starts on and Isambard starts off. Either client works independently.
-2. Click the arc and rate in the menu bar to open the [live panel](img/macos/menu-controls-en.png). Use **Meter** and **Cockpit** in the footer to toggle the round dial and neon cockpit independently. Press `Esc`, click outside or click the menu bar icon again to dismiss the panel.
+1. Click the arc in the menu bar to open the [live panel](img/macos/menu-controls-en.png). Choose **Open Usage** at the top left for the dashboard. The gear opens Settings directly and the power button quits the app.
+2. In **Settings → General → On launch**, choose **Remember last state** (default), **Menu bar only** or **Open main window**. By default, quitting with the dashboard open brings it back next time. Close it before quitting to start in the menu bar. The Dock icon disappears when both the dashboard and Settings close. Floating meters and the cockpit keep their own settings.
+3. Check the detected local Codex and Claude installations in **Settings → Data sources**. Codex Radar starts on and Isambard starts off. Either client works independently.
 
 **Try it with sample data.** Quit Usage with `⌘Q`, then run this in Terminal. Demo mode leaves account files and saved preferences untouched. Quit and reopen normally to return to your data.
 
@@ -199,7 +200,7 @@ Press `⌘,` to open Settings. Use the native toolbar at the top to switch betwe
 
 | Settings page | Controls and information |
 | --- | --- |
-| General | English or Chinese, automatic refresh, interval (15 seconds by default) and daily history rows (30 by default) |
+| General | Language, launch behavior, automatic refresh, interval (15 seconds by default) and daily history rows (30 by default) |
 | Data sources | Codex, Claude, Isambard and Codex Radar switches, log locations and online sources |
 | Connections | SSH hosts, live device switches, history scope, setup checks and collector reconnection |
 | Menu bar | Rate, chart, agent metric, project names, prices, history, network and system load |

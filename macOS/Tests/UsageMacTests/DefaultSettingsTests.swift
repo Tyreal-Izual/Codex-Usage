@@ -10,6 +10,51 @@ final class DefaultSettingsTests: XCTestCase {
     }
 
     @MainActor
+    func testLaunchPreferenceRemembersDashboardIndependentlyOfSettingsAndDemo() throws {
+        let defaults = try isolatedDefaults()
+        func launch() -> DashboardModel { DashboardModel(defaults: defaults, demo: false) }
+        let first = launch()
+        XCTAssertEqual(first.dashboardLaunch, .remember)
+        XCTAssertFalse(first.opensDashboardAtLaunch)
+        first.rememberDashboard(open: true)
+        XCTAssertTrue(launch().opensDashboardAtLaunch)
+        first.dashboardLaunch = .menuOnly
+        XCTAssertFalse(launch().opensDashboardAtLaunch)
+        first.rememberDashboard(open: false)
+        first.dashboardLaunch = .open
+        XCTAssertTrue(launch().opensDashboardAtLaunch)
+        first.dashboardLaunch = .remember
+        let demo = DashboardModel(defaults: defaults, demo: true)
+        XCTAssertTrue(demo.opensDashboardAtLaunch)
+        demo.rememberDashboard(open: true)
+        demo.dashboardLaunch = .open
+        XCTAssertFalse(launch().opensDashboardAtLaunch)
+    }
+
+    @MainActor
+    func testDockTracksBothWindowsAndTerminationPreservesLastDashboardState() throws {
+        let defaults = try isolatedDefaults()
+        defaults.set(true, forKey: "dashboardWasOpen")
+        let model = DashboardModel(defaults: defaults, demo: false)
+        let windows = UsageWindows(model: model)
+        XCTAssertFalse(windows.needsDock)
+        windows.appeared(.dashboard)
+        windows.appeared(.settings)
+        windows.closed(.dashboard)
+        XCTAssertTrue(windows.needsDock)
+        XCTAssertFalse(defaults.bool(forKey: "dashboardWasOpen"))
+        windows.closed(.settings)
+        XCTAssertFalse(windows.needsDock)
+        windows.appeared(.settings)
+        windows.closed(.settings)
+        XCTAssertFalse(defaults.bool(forKey: "dashboardWasOpen"))
+        windows.appeared(.dashboard)
+        windows.terminating = true
+        windows.closed(.dashboard)
+        XCTAssertTrue(DashboardModel(defaults: defaults, demo: false).opensDashboardAtLaunch)
+    }
+
+    @MainActor
     func testFirstLaunchSavesUntouchedDefaultsAndWaitsForDetection() async throws {
         let defaults = try isolatedDefaults()
         let client = SettingsCollector()
