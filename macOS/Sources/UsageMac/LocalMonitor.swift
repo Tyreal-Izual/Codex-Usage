@@ -272,11 +272,12 @@ final class LocalMonitor {
         navigate?(.settings)
     }
     var neonLight: Bool { neon.appearance.isLight(systemIsLight: systemIsLight) }
-    private static let neonKey = "neonCockpit.v1"
     var neon: NeonOptions {
         didSet {
             guard neon != oldValue else { return }
-            if !model.demo { defaults.set(try? JSONEncoder().encode(neon), forKey: Self.neonKey) }
+            if !model.demo, let data = try? JSONEncoder().encode(neon) {
+                defaults.set(data, forKey: DefaultSettings.neonKey)
+            }
             guard started else { return }
             if oldValue.enabled != neon.enabled { updateDemand() }
             neonPanel?.update()
@@ -308,7 +309,6 @@ final class LocalMonitor {
     private(set) var data: JSONValue = .null
     private(set) var failed = false
     private(set) var panelVisible = false
-    private static let key = "localMeter.v1"
     let speedPeaks: SpeedPeaks
 
     func speedScale(for source: String = "all", fixed: Double? = nil) -> Double {
@@ -339,7 +339,7 @@ final class LocalMonitor {
             if oldValue.automaticScale != options.automaticScale {
                 speedPeaks.setAutomatic(options.automaticScale)
             }
-            if !model.demo, let data = try? options.preferences() { defaults.set(data, forKey: Self.key) }
+            if !model.demo, let data = try? options.preferences() { defaults.set(data, forKey: DefaultSettings.meterKey) }
             if oldValue.showSystem != options.showSystem || oldValue.showNetwork != options.showNetwork {
                 samples = []
                 sampler = MacSampler()
@@ -359,13 +359,14 @@ final class LocalMonitor {
         }
     }
 
-    init(model: DashboardModel, defaults: UserDefaults = .standard) {
+    init(model: DashboardModel, defaults override: UserDefaults? = nil) {
+        let defaults = override ?? model.defaults
         self.model = model
         uploader = ReportUploader(defaults: defaults, demo: model.demo)
         prices = PriceBook(model: model, defaults: defaults)
         self.defaults = defaults
-        neon = model.demo ? NeonOptions() : NeonOptions.load(defaults.data(forKey: Self.neonKey))
-        let loaded = model.demo ? MeterOptions() : MeterOptions.load(defaults.data(forKey: Self.key))
+        neon = model.demo ? NeonOptions() : NeonOptions.load(defaults.data(forKey: DefaultSettings.neonKey))
+        let loaded = model.demo ? MeterOptions() : MeterOptions.load(defaults.data(forKey: DefaultSettings.meterKey))
         options = loaded
         speedPeaks = model.demo ? SpeedPeaks() : SpeedPeaks(defaults: defaults, automatic: loaded.automaticScale)
         uploader.prepareCollector = { [weak model] in

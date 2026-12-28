@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.12
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.13
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.12) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.13) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.12 · 构建 58](CHANGELOG.md#v0312)** [紧凑排行](docs/screenshots.md#v0312)可显示 SSH 线程名、设备显示名称和模式等级。使用 v0.3.3 至 v0.3.11 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
+> **[v0.3.13 · 构建 59](CHANGELOG.md#v0313)** 更新后保留本机设置。未保存过来源列表时，Isambard 默认关闭。使用 v0.3.3 至 v0.3.12 的用户可在「设置 → 关于 → 软件更新」点击「更新并重启」。
 
 ## 手动安装
 
@@ -53,7 +53,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 
 ## 第一次使用
 
-1. 按 `⌘,` 打开 **设置 → 数据来源**。首次启动会检测本机 Codex 和 Claude，默认开启 Isambard 与 Codex Radar。两个客户端可以独立使用。
+1. 按 `⌘,` 打开 **设置 → 数据来源**。首次启动会检测本机 Codex 和 Claude。Codex Radar 默认开启，Isambard 默认关闭，可按需开启。两个客户端可以独立使用。
 2. 点击菜单栏的圆弧和数字，打开[实时面板](img/macos/menu-controls-zh.png)。底部的 **悬浮球** 和 **霓虹坐舱** 可以分别开关圆形仪表和方形坐舱。再次点菜单栏图标、点面板外或按 `Esc` 即可收起面板。
 
 **想先看效果？** 按 `⌘Q` 完全退出 Usage，然后在终端运行以下命令。演示模式不会读取账户文件，也不会保存设置。退出后正常打开即可恢复本机数据。
@@ -192,6 +192,8 @@ open -b com.tyreal.codex-usage.mac --args --demo
 **设置 → 网络流量** 分开展示整机网速与 Agent 进程采样。整机已包含其他应用和 Agent 流量，两组数字无需相加。Claude Code 与 Desktop 共用一个进程计数。累计字节只覆盖采样时段，切换来源或采样中断后可能重置。关闭进程采样可保留整机曲线，同时停用流量唤醒。重新开启时从新基线开始，停用期间的流量不计入累计。
 
 ## 设置与快捷键
+
+首次正常启动时，Usage 会把默认设置保存在这台 Mac 上。之后修改设置会自动保存，更新应用时沿用已保存的值。升级旧版时，如果没有保存过数据来源列表，Usage 会重新检测本机客户端并默认关闭 Isambard。公开上报、本机模拟和本地预览字段每次启动都关闭，演示模式不保存设置。
 
 按 `⌘,` 打开设置，在窗口顶部的原生工具栏切换十个标签页。窗口高度随内容自动调整，超出屏幕的部分可以滚动。设置窗口跟随 macOS 浅色或深色外观。切换标签页时会保留滚动位置和未提交的 SSH 主机输入。
 

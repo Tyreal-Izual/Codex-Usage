@@ -63,7 +63,8 @@ final class UpdateController {
         self.source = source
         self.current = current.flatMap { AppVersion($0) == nil ? nil : $0 }
         self.target = target
-        self.automatic = !demo && target != nil && (defaults.object(forKey: Key.automatic) as? Bool ?? true)
+        self.automatic = !demo && target != nil &&
+            (defaults.object(forKey: Key.automatic) as? Bool ?? DefaultSettings.automaticUpdates)
         guard !demo, let current = self.current else { return }
         if let date = defaults.object(forKey: Key.checked) as? Date, date <= .now {
             lastChecked = date

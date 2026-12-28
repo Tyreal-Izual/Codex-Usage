@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.13
+
+**Apple silicon · macOS 14.4+ · Build 59** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.13)
+
+### English
+
+- **Settings survive updates.** Usage saves initial preferences on this Mac, including settings you leave untouched. Changes save automatically.
+- **Isambard starts off** if there is no saved source list. Usage detects local Codex and Claude installations and enables Codex Radar. Your saved selection takes priority, even if you turned off every source.
+- **Floating windows.** Older meter and cockpit settings pick up missing options. An invalid setting such as a chart range no longer resets the rest of the layout.
+- **Privacy.** Public sharing, local simulation and local preview fields stay off at launch. Demo mode leaves saved preferences untouched.
+- **Upgrade** from v0.3.3 through v0.3.12 in Settings → About → Software update. For public v0.3.2 and earlier, use the installer or ZIP.
+
+### 简体中文
+
+- **更新后保留设置。** Usage 首次正常启动时会在本机保存初始设置，包括从未手动调整的选项。之后的修改也会自动保存。
+- **Isambard 默认关闭。** 没有已保存的来源列表时，Usage 会检测本机 Codex 和 Claude，并开启 Codex Radar。已有选择会保留，包括手动开启 Isambard 或关闭全部来源。
+- **悬浮窗。** 升级时自动补齐悬浮球和霓虹坐舱的缺失选项。曲线范围等单项设置无效时，其余布局仍会保留。
+- **隐私。** 公开上报、本机模拟和本地预览字段仍在每次启动时关闭。演示模式不修改本机偏好。
+- **升级方式。** v0.3.3 至 v0.3.12 可在「设置 → 关于 → 软件更新」点击「更新并重启」。公开的 v0.3.2 及更早版本请使用安装命令或 ZIP。
+
 ## v0.3.12
 
 **Apple silicon · macOS 14.4+ · Build 58** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.12) · [Screenshots / 界面](docs/screenshots.md#v0312)

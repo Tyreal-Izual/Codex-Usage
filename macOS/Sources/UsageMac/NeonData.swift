@@ -49,16 +49,10 @@ struct NeonOptions: Equatable, Codable {
     var positions: [String: CGPoint] = [:]
 
     static func load(_ data: Data?) -> Self {
-        // Preserve earlier builds' placement and ranking preferences as options are added.
-        guard let data, var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return Self() }
-        let defaults = Self()
-        fields["autoDock"] = fields["autoDock"] as? Bool ?? defaults.autoDock
-        fields["rankCount"] = fields["rankCount"] as? Int ?? defaults.rankCount
-        fields["returnSeconds"] = fields["returnSeconds"] as? Int ?? defaults.returnSeconds
-        let interval = fields["liveRange"] as? Int ?? 0
-        fields["liveRange"] = (NeonLiveRange(rawValue: interval) ?? defaults.liveRange).rawValue
-        guard let payload = try? JSONSerialization.data(withJSONObject: fields),
-              var options = try? JSONDecoder().decode(Self.self, from: payload) else { return defaults }
+        guard let data, let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let defaults = try? JSONEncoder().encode(Self()),
+              let template = try? JSONSerialization.jsonObject(with: defaults) as? [String: Any],
+              var options = decodePreferences(Self.self, saved: saved, template: template) else { return Self() }
         options.rankCount = min(NeonSize.large.maxRanks, max(1, options.rankCount))
         options.returnSeconds = min(delayRange.upperBound, max(delayRange.lowerBound, options.returnSeconds))
         if !["all", "codex", "claude"].contains(options.source) { options.source = "all" }

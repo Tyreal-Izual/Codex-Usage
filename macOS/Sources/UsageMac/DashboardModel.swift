@@ -167,7 +167,7 @@ final class DashboardModel {
     private(set) var manualRefreshID = 0
     let demo: Bool
     let updates: UpdateController
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private let client: any CollectorConnection
     @ObservationIgnored private var tasks: [Report: Task<Void, Never>] = [:]
     @ObservationIgnored private var requestIDs: [Report: UUID] = [:]
@@ -186,16 +186,16 @@ final class DashboardModel {
          client: (any CollectorConnection)? = nil, reconnectDelay: Duration = .seconds(12)) {
         self.defaults = defaults
         self.demo = demo
+        if !demo { DefaultSettings.prepare(defaults) }
         updates = UpdateController(defaults: defaults, demo: demo, target: UpdateController.installedBundle)
         self.client = client ?? CollectorClient()
         self.reconnectDelay = reconnectDelay
-        language = Language(rawValue: defaults.string(forKey: "language") ?? "")
-            ?? (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? .zh : .en)
-        days = min(365, max(1, defaults.object(forKey: "days") as? Int ?? 30))
-        interval = min(300, max(3, defaults.object(forKey: "interval") as? Int ?? 15))
-        automatic = defaults.object(forKey: "automatic") as? Bool ?? true
+        language = Language(rawValue: defaults.string(forKey: "language") ?? "") ?? DefaultSettings.language
+        days = min(365, max(1, defaults.object(forKey: "days") as? Int ?? DefaultSettings.days))
+        interval = min(300, max(3, defaults.object(forKey: "interval") as? Int ?? DefaultSettings.interval))
+        automatic = defaults.object(forKey: "automatic") as? Bool ?? DefaultSettings.automatic
         sshHosts = demo ? [] : (defaults.stringArray(forKey: "sshHosts") ?? [])
-        sources = Set(defaults.stringArray(forKey: "sources") ?? ["codex", "claude", "radar", "isambard"])
+        sources = defaults.stringArray(forKey: "sources").map(Set.init) ?? DefaultSettings.sources
         if !demo {
             hardwareOrder = Self.reconcileHardwareOrder(defaults.stringArray(forKey: "sshHardwareOrder") ?? [], hosts: sshHosts)
             let savedPlatforms = defaults.dictionary(forKey: "sshHardwarePlatforms") as? [String: String] ?? [:]
@@ -209,7 +209,7 @@ final class DashboardModel {
             if let scope = UsageScope.options(hosts: sshHosts).first(where: { $0.id == saved }) {
                 selectedUsageScope = scope
             } else {
-                defaults.removeObject(forKey: "codexUsageScope")
+                defaults.set(UsageScope.combined.id, forKey: "codexUsageScope")
             }
         }
         self.client.onDisconnect = { [weak self] message in
@@ -412,8 +412,17 @@ final class DashboardModel {
             try Task.checkCancellation()
             guard hello["protocol"].number == 1 else { throw BridgeError.message("Unsupported collector protocol") }
             adminEnabled = hello["admin_enabled"].flag == true
-            if defaults.object(forKey: "sources") == nil {
-                sources = Set(hello["detected_sources"].items.map(\.text))
+            if defaults.stringArray(forKey: "sources") == nil {
+                // An empty list is a valid user choice, but the collector always
+                // detects public sources even if neither local client is installed.
+                let detected = hello["detected_sources"].items
+                guard !detected.isEmpty, detected.allSatisfy({ !$0.text.isEmpty }) else {
+                    throw BridgeError.message("Invalid collector source detection")
+                }
+                let initial = DefaultSettings.sources.intersection(detected.map(\.text))
+                // didSet skips unchanged values when both local clients were found.
+                if initial == sources { save(initial.sorted(), "sources") }
+                else { sources = initial }
             }
             connected = true
             connectionError = nil

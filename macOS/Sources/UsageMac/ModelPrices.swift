@@ -63,7 +63,7 @@ final class PriceBook {
     init(model: DashboardModel, defaults: UserDefaults) {
         self.model = model
         self.defaults = defaults
-        automatic = defaults.object(forKey: "automaticPriceSync") as? Bool ?? true
+        automatic = defaults.object(forKey: "automaticPriceSync") as? Bool ?? DefaultSettings.automaticPriceSync
         var url = Bundle.main.url(forResource: "model-prices", withExtension: "json")
         #if !USAGE_PACKAGED_RELEASE
         if url == nil {

@@ -293,30 +293,35 @@ struct MeterOptions: Codable, Equatable {
     static func load(_ data: Data?) -> Self {
         guard let data, let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let defaults = try? JSONEncoder().encode(Self()),
-              var fields = try? JSONSerialization.jsonObject(with: defaults) as? [String: Any],
+              let fields = try? JSONSerialization.jsonObject(with: defaults) as? [String: Any],
               let template = fields["primary"] as? [String: Any] else { return Self() }
         let legacy = saved["primary"] as? [String: Any] ?? saved
-        func decode(_ raw: [String: Any]) -> OrbProfile? {
+        func decode(_ raw: [String: Any], primary: Bool = false) -> OrbProfile? {
             var merged = template
             for (key, value) in raw where template[key] != nil || key == "lastDisplay" { merged[key] = value }
             if raw["auxiliary"] == nil, raw["orbNetwork"] as? Bool == false { merged["auxiliary"] = "off" }
             if OrbAuxiliary(rawValue: merged["auxiliary"] as? String ?? "") == nil { merged["auxiliary"] = "off" }
             if OrbAppearance(rawValue: merged["appearance"] as? String ?? "") == nil { merged["appearance"] = "system" }
-            guard let payload = try? JSONSerialization.data(withJSONObject: merged),
-                  var result = try? JSONDecoder().decode(OrbProfile.self, from: payload) else { return nil }
+            var result: OrbProfile
+            if primary {
+                guard let profile = decodePreferences(OrbProfile.self, saved: merged, template: template) else { return nil }
+                result = profile
+            } else {
+                // Do not create a new visible meter from a corrupt secondary record.
+                guard let payload = try? JSONSerialization.data(withJSONObject: merged),
+                      let profile = try? JSONDecoder().decode(OrbProfile.self, from: payload) else { return nil }
+                result = profile
+            }
             if raw["autoFade"] == nil && (!result.autoHide || result.hideDelay < 2) { result.autoFade = false }
             result.validate()
             return result
         }
-        for key in fields.keys where key != "primary" && key != "additional" {
-            if let value = saved[key] { fields[key] = value }
+        var overrides = saved.filter { fields[$0.key] != nil && $0.key != "primary" && $0.key != "additional" }
+        if let effects = overrides["effects"], OrbEffects(rawValue: effects as? String ?? "") == nil {
+            overrides["effects"] = OrbEffects.off.rawValue
         }
-        if OrbEffects(rawValue: fields["effects"] as? String ?? "") == nil {
-            fields["effects"] = OrbEffects.off.rawValue
-        }
-        guard let encoded = try? JSONSerialization.data(withJSONObject: fields),
-              var options = try? JSONDecoder().decode(Self.self, from: encoded) else { return Self() }
-        options.primary = decode(legacy) ?? OrbProfile()
+        guard var options = decodePreferences(Self.self, saved: overrides, template: fields) else { return Self() }
+        options.primary = decode(legacy, primary: true) ?? OrbProfile()
         var seen = Set([options.primary.id])
         for item in (saved["additional"] as? [Any] ?? []).prefix(limit - 1) {
             if let raw = item as? [String: Any], let profile = decode(raw),

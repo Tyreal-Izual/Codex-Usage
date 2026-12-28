@@ -32,18 +32,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.12
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.13
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.12) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.13) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.12 · Build 58](CHANGELOG.md#v0312)** shows SSH thread names, your device labels and effort levels in the [compact ranking](docs/screenshots.md#v0312). To upgrade from v0.3.3–v0.3.11, choose **Settings → About → Software update → Update and Restart**.
+> **[v0.3.13 · Build 59](CHANGELOG.md#v0313)** saves your settings across updates. Isambard starts off unless you have a saved selection. To upgrade from v0.3.3–v0.3.12, choose **Settings → About → Software update → Update and Restart**.
 
 ## Download
 
@@ -55,7 +55,7 @@ Unzip the verified download, move `Usage.app` to Applications and open it.
 
 ## First launch
 
-1. Open Usage and press `⌘,` for **Settings → Data sources**. On first launch, Usage detects local Codex and Claude installations and enables Isambard and Codex Radar. Either client works independently.
+1. Open Usage and press `⌘,` for **Settings → Data sources**. On first launch, Usage detects local Codex and Claude installations. Codex Radar starts on and Isambard starts off. Either client works independently.
 2. Click the arc and rate in the menu bar to open the [live panel](img/macos/menu-controls-en.png). Use **Meter** and **Cockpit** in the footer to toggle the round dial and neon cockpit independently. Press `Esc`, click outside or click the menu bar icon again to dismiss the panel.
 
 **Try it with sample data.** Quit Usage with `⌘Q`, then run this in Terminal. Demo mode leaves account files and saved preferences untouched. Quit and reopen normally to return to your data.
@@ -192,6 +192,8 @@ Pricing recognizes known provider prefixes, version aliases and context suffixes
 **Settings → Network traffic** separates Mac interface rates from agent process samples. Mac rates already include agent traffic and other apps. Both Claude clients share one process counter. Totals cover observed samples and can reset after a source change or a gap. Turn off process sampling to keep only Mac rates and disable network wake-up. Re-enabling it establishes a fresh baseline and excludes traffic while paused.
 
 ## Settings and shortcuts
+
+Usage saves the initial settings on this Mac at first launch and saves changes as you make them. App updates keep saved choices. If an older installation has no saved source list, Usage detects local clients again with Isambard off by default. Public sharing, local simulation and local preview fields start off each time. Demo mode never saves preferences.
 
 Press `⌘,` to open Settings. Use the native toolbar at the top to switch between ten panes. The window fits each pane and scrolls when space runs out. Settings follows the macOS light or dark appearance. Switching panes preserves scroll positions and any unsubmitted SSH host entry.
 

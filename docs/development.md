@@ -33,7 +33,9 @@
 
 ## Configuration
 
-Settings persist in UserDefaults. Without a saved selection, Usage detects Codex and Claude and enables Isambard and Radar. The initial dashboard interval is 15 seconds (3–300), with 30 daily rows (1–365). The meter stores its settings under `localMeter.v1`. Its loader merges missing fields with defaults and migrates recognized legacy size/opacity pairs while keeping custom pairs.
+On normal launch, [DefaultSettings](../macOS/Sources/UsageMac/DefaultSettings.swift) fills missing Mac preferences in UserDefaults. The initial dashboard interval is 15 seconds (3–300), with 30 daily rows (1–365). An existing source list, including an empty list, wins. Otherwise the first successful collector handshake selects detected Codex and Claude clients plus Radar, leaves Isambard off, and saves the result. This policy is specific to the Mac app. Demo mode skips setup and writes.
+
+`settingsSchemaVersion` is independent of the release version. Unversioned installations keep their existing keys. The loaders for `localMeter.v1` and `neonCockpit.v1` fill missing options and recover invalid fields independently. The meter also migrates recognized legacy size/opacity pairs while keeping custom pairs. Bump the schema version when a change requires rewriting existing option records, including adding fields that should be saved before the user edits them. Keep public sharing, local simulation and preview selections session-only.
 
 | Variable | Purpose and default |
 | --- | --- |
