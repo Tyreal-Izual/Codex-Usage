@@ -31,6 +31,95 @@ final class PublicFieldsTests: XCTestCase {
                      authority:RadarServiceClient.authority, userAgent:RadarServiceClient.agent)
     }
 
+    @MainActor
+    func testEntireCatalogueOnBothSigningPaths() throws {
+        let monitor = LocalMonitor(model: DashboardModel(demo: true))
+        let catalog = monitor.prices.reportModelIDs
+        let keys = catalog.sorted()
+        XCTAssertEqual(keys.count, 214)
+        let env = ProcessInfo.processInfo.environment
+        let windows: [JSONValue]
+        if let path = env["USAGE_TEST_MODEL_WINDOWS"] {
+            // Optional full collector fixtures from test_report_models.py.
+            windows = try JSONDecoder().decode([JSONValue].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        } else {
+            // Exercise every ID even when the Python suite runs separately.
+            windows = try stride(from: 0, to: keys.count, by: 16).map { index in
+                let batch = keys[index..<min(keys.count, index + 16)]
+                let n = batch.count
+                let rows = batch.map { id in
+                    JSONValue.object(["id": .string(id), "sources": .array([.string("codex")]),
+                        "requests": .integer(1), "output": .integer(1), "measuredOutput": .integer(0),
+                        "measuredMs": .integer(0), "generating": .integer(0)])
+                }
+                let sample = PreviewSample(live: .init(outputTokS: 0, totalTokS: 0, estimatedShare: 0,
+                    agents: .init(generating: 0, tools: 0, active: 0)),
+                    frame: .init(activity: .active, windowMs: 5000, peak: .init(outputTokS: 0, totalTokS: 0),
+                    delta: .init(requests: n, output: n, input: n, cachedInput: 0, cacheWriteInput: 0,
+                                 reasoning: 0, measuredOutput: 0, measuredMs: 0)), connected: 1)
+                var value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(sample)).object
+                value["previewDetails"] = .object(["models": .array(rows)])
+                return .object(value)
+            }
+        }
+        let fields: Set<PreviewField> = env["USAGE_TEST_MODEL_WINDOWS"] == nil ? [.models] : all.subtracting([.quotas])
+        var supported = capabilities()
+        if let path = env["USAGE_TEST_DISCOVERY"] {
+            supported = ReportCapabilities(try JSONDecoder().decode(JSONValue.self,
+                from: Data(contentsOf: URL(fileURLWithPath: path))))
+        }
+        let publisher = signer()
+        let simulation = ReportSimulation()
+        for field in fields { simulation.select(field, enabled: true) }
+        simulation.setEnabled(true)
+        defer { simulation.setEnabled(false) }
+        var sent = Set<String>()
+        for (index, window) in windows.enumerated() {
+            let sample = try JSONDecoder().decode(PreviewSample.self, from: JSONEncoder().encode(window))
+            let (packet, _) = try publisher.publicReport(sample, sequence: index + 1, now: .now,
+                selected: fields, capabilities: supported, raw: window["previewDetails"], catalog: catalog, quotas: nil)
+            simulation.consume(window, monitor: monitor)
+            XCTAssertFalse(simulation.failed)
+            XCTAssertEqual(simulation.count, index + 1)
+            let local = try XCTUnwrap(simulation.latest)
+            let doc = try JSONDecoder().decode(JSONValue.self, from: packet.body)
+            let preview = try JSONDecoder().decode(JSONValue.self, from: local.body)
+            for group in ["delta", "sources", "models", "cost", "perfScore"] {
+                XCTAssertEqual(doc[group], preview[group])
+            }
+            XCTAssertLessThanOrEqual(packet.body.count, supported.maxBytes)
+            XCTAssertLessThanOrEqual(local.body.count, 16384)
+            XCTAssertLessThanOrEqual(doc["models"].items.count, supported.maxModels)
+            for row in doc["models"].items {
+                XCTAssertTrue(sent.insert(row["id"].text).inserted)
+            }
+            if let folder = env["USAGE_TEST_PUBLIC_FIXTURES"] {
+                for (prefix, data) in [("signed", packet.body), ("local", local.body)] {
+                    let path = URL(fileURLWithPath: folder).appendingPathComponent("\(prefix)-\(index).json")
+                    try data.write(to: path)
+                }
+            }
+        }
+        XCTAssertEqual(sent, catalog)
+    }
+
+    @MainActor
+    func testDuplicateAndInflatedModelBreakdownsCannotBeSigned() throws {
+        let fields: Set<PreviewField> = [.models, .cost]
+        let fixture = try PreviewDetails.sample(fields, tags: [:])
+        let rows = try XCTUnwrap(fixture.sections["models"]?.items)
+        var inflated = rows[0].object
+        inflated["requests"] = .integer(99)
+        var mispriced = rows[0].object
+        mispriced["deltaMicroUsd"] = .integer(0)
+        for bad in [[rows[0], rows[0]], [.object(inflated), rows[1]], [.object(mispriced), rows[1]]] {
+            var raw = fixture.sections
+            raw["models"] = .array(bad)
+            XCTAssertThrowsError(try signer().publicReport(.example, sequence: 1, now: .now, selected: fields,
+                capabilities: capabilities(), raw: .object(raw), catalog: ["gpt-6.1-sol", "claude-opus-5"], quotas: nil))
+        }
+    }
+
     @MainActor func testEverySelectionOnPublicSigningPath() throws {
         let signer = signer()
         let example = try PreviewDetails.sample(all, tags: MockSession().quotaTags)

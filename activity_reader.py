@@ -72,6 +72,7 @@ class Session:
     host = None
     usage_only = False
     chatgpt_review = False
+    local_runtime = False
     response_key = staticmethod(fingerprint)
     decode_line = staticmethod(json.loads)
 
@@ -185,6 +186,10 @@ class Session:
                 return
             self.created = stamp
             self.thread = identifier(p.get("id"))
+            # Keep only a boolean for known local runtimes. A custom route or
+            # a loopback URL alone does not establish that the model is free.
+            self.local_runtime = label(p.get("model_provider")).lower() in {
+                "ollama", "lmstudio", "lm-studio", "llama.cpp", "llamacpp", "vllm", "local"}
             # Identify OpenAI's ChatGPT approval threads without retaining account IDs.
             self.chatgpt_review = (p.get("model_provider") == "openai"
                                     and p.get("thread_source") == "guardian_review"
@@ -242,7 +247,8 @@ class Session:
                 return
             self.modern = True
             key = identifier(p.get("response_id")) or f"{self.thread or self.key}:{stamp}"
-            self.record(key, usage, stamp, label(p.get("service_tier") or usage.get("service_tier")))
+            self.record(key, usage, stamp, label(p.get("service_tier") or usage.get("service_tier")),
+                        label(p.get("model") or usage.get("model")))
         elif kind == "event_msg" and event == "token_count":
             if self.modern:
                 # A stream can end without a modern usage record. The legacy
@@ -267,7 +273,7 @@ class Session:
             self.record(key, usage, stamp, label(p.get("service_tier") or usage.get("service_tier")))
             self.pending_legacy = key
 
-    def record(self, key, usage, stamp, request_tier=""):
+    def record(self, key, usage, stamp, request_tier="", request_model=""):
         if not usage or key in self.responses:
             return
         self.request_tier = request_tier
@@ -290,7 +296,7 @@ class Session:
         if stamp >= self.midnight - 1800:
             if self.pending is not None:
                 self.pending.add(key)
-            self.responses[key] = Response(start, stamp, inputs, output, self.model, request_tier or self.tier,
+            self.responses[key] = Response(start, stamp, inputs, output, request_model or self.model, request_tier or self.tier,
                                            effort=self.effort, recorded_tier=bool(request_tier),
                                            first=first, reasoning=count(usage.get("reasoning_output_tokens")),
                                            cached=count(usage["cached_input_tokens"]) if "cached_input_tokens" in usage else None,
@@ -331,7 +337,11 @@ class Session:
         # A replay may arrive after the next turn started. It must not relight
         # an interrupted turn, or end the pending request of the new turn.
         if old and stamp <= old.end and (old.final or old.end <= self.turn_end):
-            return
+            # Multiple messages can finish in the same timestamp tick. A
+            # partial becoming final is new evidence, unlike a replay.
+            if (old.final or stamp != old.end or stamp < self.turn_end or self.start > stamp
+                    or msg.get("stop_reason") is None):
+                return
         self.project = Path(label(row.get("cwd"))).name or self.project
         if kind in ("assistant", "user"):
             for block in blocks:
@@ -386,7 +396,7 @@ class Session:
                 if old:
                     self.epoch = object()
                 self.responses[key] = Response(
-                    start, end, inputs, output, self.model, tier,
+                    start, end, inputs, output, label(msg.get("model")) or (old.model if old else self.model), tier,
                     effort=old.effort if old and "perTurnEffort" not in row and "effort" not in row else self.effort,
                     recorded_tier=bool(tier),
                     final=stop is not None or bool(old and old.final), first=min(old.first, stamp) if old else stamp,

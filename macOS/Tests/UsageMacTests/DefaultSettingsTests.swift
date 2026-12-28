@@ -37,6 +37,7 @@ final class DefaultSettingsTests: XCTestCase {
         defaults.set(true, forKey: "dashboardWasOpen")
         let model = DashboardModel(defaults: defaults, demo: false)
         let windows = UsageWindows(model: model)
+        windows.resolveInitialDashboard(show: true)
         XCTAssertFalse(windows.needsDock)
         windows.appeared(.dashboard)
         windows.appeared(.settings)

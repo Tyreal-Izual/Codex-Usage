@@ -120,7 +120,7 @@ def metrics(session, reset):
     tools = [[t.start, groups.setdefault(t.signature, len(groups)), t.end, t.failed]
              for t in session.tools.calls.values()]
     return dict(reset=reset, identity=session.identity, source=session.source,
-                chatgpt_review=session.chatgpt_review,
+                chatgpt_review=session.chatgpt_review, local_runtime=session.local_runtime,
                 archived="archived_sessions" in session.path.parts, compressed=session.path.suffix == ".zst",
                 created=session.created, last=session.last, start=session.start,
                 phase=session.phase, child=session.child, offset=session.offset,

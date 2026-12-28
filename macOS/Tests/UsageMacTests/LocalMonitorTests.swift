@@ -61,6 +61,32 @@ final class LocalMonitorTests: XCTestCase {
         XCTAssertTrue(ModelPrice.rows(data, mode: .fast, now: boundary).isEmpty)
     }
 
+    @MainActor
+    func testAllModelPricesIncludeFreeAliasesAndUTCOffPeakRates() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: root.appendingPathComponent("model-prices.json")))
+        let monday = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-21T01:00:00Z"))
+        let rows = ModelPrice.rows(data, mode: .standard, now: monday)
+        XCTAssertEqual(Set(rows.map(\.model)).count, 214)
+        XCTAssertEqual(Set(rows.map(\.provider)).count, 13)
+        let book = PriceBook(model: DashboardModel(demo: true), defaults: .standard)
+        XCTAssertEqual(book.reportModelIDs, Set(rows.map(\.model)))
+        XCTAssertTrue(book.reportModelIDs.contains("deepseek-v4-pro"))
+        XCTAssertFalse(book.reportModelIDs.contains("k3"))
+        XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+        XCTAssertEqual(rows.filter(\.free).count, 3)
+        XCTAssertTrue(rows.filter(\.free).allSatisfy { $0.rate("output") == "0" })
+        XCTAssertEqual(Set(rows.filter { $0.matches("Gemini 3.1 Pro (High)") }.map(\.model)), ["gemini-3.1-pro-preview"])
+        XCTAssertEqual(rows.first { $0.model == "deepseek-v4-pro" }?.rate("output"), "3.96")
+        for delta: TimeInterval in [-1, 10800, 432000] {
+            let off = ModelPrice.rows(data, mode: .standard, now: monday.addingTimeInterval(delta))
+            let pro = try XCTUnwrap(off.first { $0.model == "deepseek-v4-pro" })
+            XCTAssertTrue(pro.offPeak)
+            XCTAssertEqual(pro.rate("output"), "1.98")
+        }
+    }
+
     func testPriceBreakdownKeepsUnknownTierOutOfPricedSubtotal() {
         let data: JSONValue = .object(["modes": .object([
             "fast": .object(["requests": .integer(2), "cost": .number(1.5)]),

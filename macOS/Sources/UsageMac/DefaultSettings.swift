@@ -36,7 +36,7 @@ enum DefaultSettings {
         let initial: [String: Any] = [
             "language": language.rawValue, "days": days, "interval": interval, "automatic": automatic,
             "automaticPriceSync": automaticPriceSync, "updates.automatic": automaticUpdates,
-            "dashboardLaunch": dashboardLaunch.rawValue, "dashboardWasOpen": false,
+            "dashboardLaunch": dashboardLaunch.rawValue, "dashboardWasOpen": false, "launchAtLogin": false,
             "sshHosts": [String](), "codexUsageScope": UsageScope.combined.id,
             "excludedLiveDevices": [String](), "sshHardwarePlatforms": [String: String](),
             "sshHardwareNames": [String: String](), "sshHardwareOrder": defaults.stringArray(forKey: "sshHosts") ?? [],

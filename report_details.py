@@ -10,7 +10,7 @@ from collections import Counter, defaultdict
 from math import ceil, floor, log
 
 from local_performance import performance
-from local_prices import api_estimate, price_mode
+from local_prices import price_mode, response_cost
 
 SOURCES = {"codex": "codex", "claude": "claudeCode", "desktop": "claudeDesktop"}
 SECTIONS = frozenset(("sources", "models", "harness", "acceleration", "effort", "performance", "cost", "quotas"))
@@ -41,19 +41,22 @@ def micro(value):
 
 
 def cost(row, session, table):
-    return api_estimate(row.model, row.inputs, row.cached or 0, row.output, row.writes,
-                        row.hour_writes, tier=row.tier, stamp=row.end, table=table,
-                        chatgpt_review=session.chatgpt_review)
+    parts = response_cost(session, row, table)
+    if parts is None:
+        return None
+    # Round once per request, before grouping. All v1 cost deltas must
+    # reconcile exactly, including sub-cent charges folded into "other".
+    return (sum(round(amount * 10**12) for amount in parts) + 500_000) // 1_000_000
 
 
 def counters(values, fields):
     return {field: values[field] for field in fields}
 
 
-def modes(row, fields):
+def modes(row, fields, table):
     if "acceleration" in fields:
         tier = row.tier.lower().replace("-", "").replace("_", "")
-        value = price_mode(row.model, row.tier)
+        value = price_mode(row.model, row.tier, table)
         if value == "standard" and tier not in ("standard", "default", "normal", "auto"):
             yield "serviceTier", "unknown", "unknown"
         else:
@@ -107,6 +110,10 @@ class Details:
         self.stats[key]["activeMs"] += max(0, stop - max(start, previous))
         self.covered[agent, key] = max(previous, stop)
 
+    def _model_key(self, session, model):
+        name = self.table.public_id(model, local_runtime=getattr(session, "local_runtime", False))
+        return name, SOURCES[session.source]
+
     def add(self, session, row, delta):
         source = SOURCES[session.source]
         by_source = self.delta[source]
@@ -114,15 +121,15 @@ class Details:
         if "cost" in self.fields:
             amount = cost(row, session, self.table)
             by_source["unknown"] += int(amount is None)
-            by_source["usd"] += amount or 0.
+            by_source["microUsd"] += amount or 0
         if "models" not in self.fields:
             return
-        key = self.table.public_id(row.model), source
+        key = self._model_key(session, row.model)
         measured = counters(delta, MODEL_FIELDS)
         self.usage[key].update(measured)
         if "cost" in self.fields:
-            self.usage[key]["usd"] += amount or 0.
-        for mode in modes(row, self.fields):
+            self.usage[key]["microUsd"] += amount or 0
+        for mode in modes(row, self.fields, self.table):
             self.mode[key, mode].update(measured)
         if "performance" not in self.fields or not row.duration or self.responses >= 100_000:
             return
@@ -154,7 +161,7 @@ class Details:
             self.calls += 1
             previous = next((r for r in rows if r.end <= tool.start), None)
             model = previous.model if previous else session.model
-            key = self.table.public_id(model), source
+            key = self._model_key(session, model)
             duration = rounded((tool.end - tool.start) * 1000)
             self.stats[key].update(toolN=1, toolLnSum=log(max(50, duration)), toolFailed=int(tool.failed is True))
             self._interval(session.identity, key, tool.end, duration)
@@ -164,7 +171,7 @@ class Details:
         live = self.live[source]
         live.update(active=1, generating=int(phase == "generating"), tools=int(phase == "tools"),
                     output=rate, total=total, guess=guess)
-        key = self.table.public_id(session.model), source
+        key = self._model_key(session, session.model)
         if phase == "generating":
             self.generating[key] += 1
         thinking = 0.
@@ -177,9 +184,9 @@ class Details:
                 weight = overlap / (3 * row.duration)
                 thinking += min(row.reasoning, row.output) * weight
                 if "cost" in self.fields:
-                    amount = cost(row, session, self.table)
-                    if amount is not None:
-                        live.update(usd=amount * weight, known=row.output * weight)
+                    parts = response_cost(session, row, self.table)
+                    if parts is not None:
+                        live.update(usd=sum(parts) * weight, known=row.output * weight)
         if "performance" in self.fields:
             self._tools(session, source, rows, since)
             self.scores[key].append((phase != "idle" or rate > 0,
@@ -190,7 +197,7 @@ class Details:
 
     @staticmethod
     def _cost(live, delta):
-        return dict(liveMicroUsdPerSecond=micro(live["usd"]), deltaMicroUsd=micro(delta["usd"]),
+        return dict(liveMicroUsdPerSecond=micro(live["usd"]), deltaMicroUsd=delta["microUsd"],
                     knownShare=rounded(min(1., live["known"] / live["output"]), 3) if live["output"] else 1.,
                     unpricedRequests=delta["unknown"])
 
@@ -207,14 +214,15 @@ class Details:
                 row["cost"] = self._cost(live, delta)
             yield row
 
-    def _models(self):
+    def _models(self, limit):
         keys = set(self.usage) | set(self.generating) | set(self.stats)
         keys.update(key for key, scores in self.scores.items() if any(v[0] for v in scores))
         totals = Counter()
         for key in keys:
             totals[key[0]] += self.usage[key]["output"]
         names = sorted(totals, key=lambda name: (-totals[name], name))
-        mapping = {name: ("other" if len(names) > 16 and i >= 15 else name) for i, name in enumerate(names)}
+        mapping = {name: ("other" if len(names) > limit and i >= limit - 1 else name)
+                   for i, name in enumerate(names)}
         groups = defaultdict(list)
         for key in sorted(keys):
             groups[mapping[key[0]]].append(key)
@@ -228,7 +236,7 @@ class Details:
             row = dict(id=name, sources=sources, generating=sum(self.generating[k] for k in members),
                        **counters(usage, MODEL_FIELDS))
             if "cost" in self.fields:
-                row["deltaMicroUsd"] = micro(usage["usd"])
+                row["deltaMicroUsd"] = usage["microUsd"]
             if "harness" in self.fields:
                 row["harnessRequests"] = [dict(source=s, requests=n) for s in sources
                     if (n := sum(self.usage[k]["requests"] for k in members if k[1] == s))]
@@ -249,15 +257,15 @@ class Details:
                         row["perfStats"].append(dict(source=s, latencyBins=sorted(bins.items()), **values))
             yield row
 
-    def report(self):
+    def report(self, max_models=16):
         result = {}
         if "sources" in self.fields:
             result["sources"] = list(self._sources())
-        if "models" in self.fields:
-            result["models"] = list(self._models())
+        if "models" in self.fields and max_models > 0:
+            result["models"] = list(self._models(min(max_models, 16)))
         if "cost" in self.fields:
             result["cost"] = dict(self._cost(sum(self.live.values(), Counter()), sum(self.delta.values(), Counter())),
                                   peakMicroUsdPerSecond=micro(self.peak_cost), priceVersion=self.table.version)
-        if "performance" in self.fields:
+        if "performance" in self.fields and max_models > 0:
             result["perfScore"] = score([v for group in self.scores.values() for v in group])
         return result

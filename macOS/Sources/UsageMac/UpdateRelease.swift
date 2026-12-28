@@ -44,9 +44,15 @@ enum UpdateFailure: Error, Equatable {
 }
 
 struct UpdateRelease: Equatable, Sendable {
-    static let repository = "Tyreal-Izual/Codex-Usage"
-    static let feed = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
-    static let releases = URL(string: "https://github.com/\(repository)/releases")!
+    // The repository ID survives the rename. Never discover an update by
+    // probing an unclaimed name or accepting an arbitrary repository URL.
+    static let feed = URL(string: "https://api.github.com/repositories/1291404934/releases/latest")!
+    static let project = "https://github.com/Tyreal-Izual/Codex-Usage"
+    static let releases = URL(string: project + "/releases")!
+    private static let releaseRoots = [
+        releases,
+        URL(string: "https://github.com/Tyreal-Izual/MultiAgent-Usage/releases")!
+    ]
     static let filename = "Usage-macOS-arm64.zip"
     static let maxArchive = 300 * 1024 * 1024
     static let maxFeed = 2 * 1024 * 1024
@@ -62,7 +68,8 @@ struct UpdateRelease: Equatable, Sendable {
     let archive: Asset
     let checksum: Asset
     var notes = ""
-    var page: URL { Self.releases.appendingPathComponent("tag/v\(version)") }
+    private(set) var releaseRoot: URL = Self.releases
+    var page: URL { releaseRoot.appendingPathComponent("tag/v\(version)") }
 
     private struct Feed: Codable {
         struct File: Codable {
@@ -104,21 +111,25 @@ struct UpdateRelease: Equatable, Sendable {
         let version = String(tag.dropFirst())
         guard tag.first == "v", let remote = AppVersion(version) else { throw UpdateFailure.metadata }
         guard remote > local else { return nil }
-        func asset(_ name: String, limit: Int) throws -> Asset {
+        func asset(_ name: String, limit: Int) throws -> (Asset, URL) {
             let matches = feed.assets.filter { $0.name == name }
             guard matches.count == 1, let file = matches.first else { throw UpdateFailure.metadata }
             guard file.size > 0, file.size <= limit else { throw UpdateFailure.size }
-            let canonical = releases.appendingPathComponent("download/\(tag)/\(name)")
-            guard file.browser_download_url == canonical.absoluteString else { throw UpdateFailure.untrustedURL }
+            let path = "download/\(tag)/\(name)"
+            guard let root = releaseRoots.first(where: {
+                $0.appendingPathComponent(path).absoluteString == file.browser_download_url
+            }) else { throw UpdateFailure.untrustedURL }
             let hash = try file.digest.map { value -> String in
                 guard value.hasPrefix("sha256:") else { throw UpdateFailure.checksum }
                 return try digest(String(value.dropFirst(7)))
             }
-            return Asset(url: canonical, size: file.size, digest: hash)
+            return (Asset(url: root.appendingPathComponent(path), size: file.size, digest: hash), root)
         }
-        return Self(version: version, archive: try asset(filename, limit: maxArchive),
-                    checksum: try asset(filename + ".sha256", limit: maxChecksum),
-                    notes: String((feed.body ?? "").prefix(12_000)))
+        let (archive, root) = try asset(filename, limit: maxArchive)
+        let (checksum, checksumRoot) = try asset(filename + ".sha256", limit: maxChecksum)
+        guard root == checksumRoot else { throw UpdateFailure.untrustedURL }
+        return Self(version: version, archive: archive, checksum: checksum,
+                    notes: String((feed.body ?? "").prefix(12_000)), releaseRoot: root)
     }
 
     func expectedDigest(_ data: Data) throws -> String {

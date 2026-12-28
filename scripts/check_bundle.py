@@ -293,6 +293,10 @@ time.sleep(8)
             '{"id":1,"action":"report","report":"mac-prices"}\n'
         )))["result"]
         assert prices["version"] == panel["priceVersion"] and prices["attempted"] == 0
+        assert len({m["id"] for m in prices["models"]}) == len(prices["models"]) == 214
+        assert len({m["provider"] for m in prices["models"]}) == 13
+        assert sum(m.get("free", False) for m in prices["models"]) == 3
+        assert sum(m["requests"] for m in panel["models"]) == panel["sources"]["codex"]["requests"]
         rate = next(m for m in prices["models"] if m["id"] == "gpt-6.1-sol")
         assert rate["fast"]["prices"]["output"] > rate["prices"]["output"]
         cost = panel["sources"]["codex"]["modes"]["ultrafast"]

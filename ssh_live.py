@@ -168,6 +168,7 @@ def read_session(key, host, data, previous, sources, skew=0.):
     return SimpleNamespace(
         key=key, identity=digest(data["identity"]), host=host, project="", source=source, epoch=epoch,
         chatgpt_review=source == "codex" and data.get("chatgpt_review") is True,
+        local_runtime=source == "codex" and data.get("local_runtime") is True,
         parent_identity=digest(data["parent"]) if "parent" in data else None,
         path=path.with_suffix(".zst" if data["compressed"] else ".jsonl"),
         created=shifted(timestamp(data["created"]), skew), last=shifted(timestamp(data["last"]), skew),

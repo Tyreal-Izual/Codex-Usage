@@ -1,8 +1,10 @@
 [English](README.md) · **简体中文**
 
-# Usage for Mac
+# MultiAgent-Usage
 
-在 Mac 菜单栏查看本机和所选 SSH 设备的 Codex、Claude 合计输出速度，或为各个来源单独设置桌面悬浮球。主窗口可查看账号额度、每日用量和模型费用。
+**Usage for Mac** 在菜单栏显示本机和所选 SSH 设备的 Codex、Claude 合计输出速度，也可以为各个来源单独设置桌面悬浮球。主窗口可查看账号额度、每日用量和模型费用。
+
+> **仓库更名预告**　GitHub 仓库将从 `Codex-Usage` 更名为 `MultiAgent-Usage`。使用 v0.3.3 至 v0.3.14 的用户，请在更名前通过「设置 → 关于 → 软件更新」升级到 **v0.3.15**。错过过渡版的用户可使用下方安装命令或 ZIP 更新。应用仍叫 `Usage.app`，保留已有设置和历史记录。
 
 ## 一条命令安装
 
@@ -32,18 +34,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.14
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.15
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.14) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.15) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.14 · 构建 60](CHANGELOG.md#v0314)** 首次启动时只显示菜单栏图标。点击图标，再点「打开 Usage」即可查看主窗口。可在「设置 → 通用 → 启动时」选择下次启动方式。
+> **[v0.3.15 · 构建 61](CHANGELOG.md#v0315)** 兼容新旧仓库名，新增登录时自动在菜单栏运行的选项。本机估价、模拟和可选的公开上报均可识别 13 家厂商的 214 个模型。
 
 ## 手动安装
 
@@ -54,8 +56,10 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 ## 第一次使用
 
 1. 点击菜单栏的圆弧图标打开[实时面板](img/macos/menu-controls-zh.png)，点击左上角的 **打开 Usage** 查看主窗口。面板底部的齿轮可以直接打开设置，电源按钮可完全退出应用。
-2. 在 **设置 → 通用 → 启动时** 选择「记住上次状态」（默认）、「仅菜单栏」或「打开主窗口」。默认情况下，退出时主窗口开着，下次启动就会打开。先关主窗口再退出，下次只显示菜单栏。主窗口和设置都关闭时，Dock 图标会隐藏。悬浮球和霓虹坐舱仍按各自的开关运行。
+2. 在 **设置 → 通用 → 手动启动时** 选择「记住上次状态」（默认）、「仅菜单栏」或「打开主窗口」。默认情况下，退出时主窗口开着，下次启动就会打开。先关主窗口再退出，下次只显示菜单栏。主窗口和设置都关闭时，Dock 图标会隐藏。悬浮球和霓虹坐舱仍按各自的开关运行。
 3. 在 **设置 → 数据来源** 查看自动检测到的本机 Codex 和 Claude。Codex Radar 默认开启，Isambard 默认关闭，可按需开启。两个客户端可以独立使用。
+
+**登录时自动启动** 默认关闭。在 **设置 → 通用** 开启后，下次登录 Mac 时 Usage 只在菜单栏运行，主窗口、Dock 图标、悬浮球和霓虹坐舱都不会自动出现。点击菜单栏图标可按需打开它们。手动启动时仍会沿用原来的窗口设置。如果 macOS 要求批准，点击「打开登录项」并在系统设置中允许 Usage。
 
 **想先看效果？** 按 `⌘Q` 完全退出 Usage，然后在终端运行以下命令。演示模式不会读取账户文件，也不会保存设置。退出后正常打开即可恢复本机数据。
 
@@ -171,11 +175,11 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 **点击金额查看明细。** 来源行显示单个来源的今日估算，「今天 → API 等值费用」显示合计。普通输入、缓存读取、缓存写入和输出分别乘以模型对应的每百万 token 美元单价，再除以一百万。合计前不取整。
 
-在 **设置 → 模型价格** 按模型名或厂商搜索，切换标准、Fast、Ultrafast 查看单价、长上下文门槛和限时价格。把指针移到[价格表](img/macos/prices-scroll-zh.png)内滚动可查看其余模型。窗口较矮时，在表格外滚动可查看页面其他选项。
+在 **设置 → 模型价格** 按模型名、别名或厂商搜索，切换标准、Fast、Ultrafast 查看单价、长上下文门槛和限时价格。把指针移到[价格表](img/macos/prices-scroll-zh.png)内滚动可查看其余模型。窗口较矮时，在表格外滚动可查看页面其他选项。
 
 正常启动约一分钟后检查是否到期，此后每 24 小时检查一次。可关闭自动检查或点「立即检查」。更新失败时继续使用上次有效缓存或[内置价格表](model-prices.json)。更新成功后，下一次实时读取会重新计算今天的费用。
 
-随包价目表收录 77 个模型，其中 33 个有 Fast 价格，4 个有 Ultrafast 价格。后续更新可能调整收录范围。点击金额还可查看各档位的请求数和小计。优先采用请求记录的档位，其次使用会话设置。`priority` 对应 Fast，`superfast` 对应 Ultrafast。按响应结束时间选择适用价期。缺少对应档位单价的请求会排除并标注。面板估算的是 API 等值费用，订阅费、额度抵扣和实际扣款请核对服务商账单。
+随包的 Agent Speed 价目表收录 13 家厂商的 214 个模型，其中 3 个免费，33 个有 Fast 价格，4 个有 Ultrafast 价格。DeepSeek 按请求结束时的 UTC 时间匹配高峰价或低峰价。后续更新可能调整收录范围。点击金额还可查看各档位的请求数和小计。优先采用请求记录的档位，其次使用会话设置。`priority` 对应 Fast，`superfast` 对应 Ultrafast。按响应结束时间选择适用价期。缺少对应档位单价的请求会排除并标注。面板估算的是 API 等值费用，订阅费、额度抵扣和实际扣款请核对服务商账单。
 
 | 金额示例 | 含义 |
 | --- | --- |
@@ -183,6 +187,8 @@ open -b com.tyreal.codex-usage.mac --args --demo
 | `≥US$7.46` | 部分请求未定价，显示已知部分 |
 | `<US$0.01` | 已计价金额大于零且不足一美分。若还有未定价请求，显示 `>US$0.00` |
 | `—` | 暂无可用数据，或全部请求缺少单价 |
+
+**模型计数**　Usage 读取所选设备上 Codex、Claude Code 和 Claude Desktop 记录的请求。使用这些客户端调用 Kimi、DeepSeek 等模型时，实时统计和用量历史先按请求去重，再按客户端和标准模型名汇总。同一请求的副本只算一次，不同请求即使模型和 token 数相同也分别计数。价格目录不代表已接入对应的独立客户端。已识别的第三方模型费用不计入 Codex 或 Claude 订阅额度估算。
 
 定价会识别已知的厂商前缀、版本别名和 `[1m]` 等后缀。无法识别的版本、缺少对应档位价格的请求仍标为未定价。若额度采样范围内检测到多个 Codex 账号，会隐藏周期金额与上限估算，厂商百分比仍可查看。
 
@@ -200,7 +206,7 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 | 设置页 | 可以调整或查看 |
 | --- | --- |
-| 通用 | 中英文、启动方式、自动刷新、刷新间隔（默认 15 秒）和每日历史行数（默认 30 行） |
+| 通用 | 中英文、手动启动方式、登录时自动启动、自动刷新、刷新间隔（默认 15 秒）和每日历史行数（默认 30 行） |
 | 数据来源 | 开关 Codex、Claude、Isambard 和 Codex Radar，查看日志路径、额度来源和公开服务 |
 | 连接 | SSH 主机、实时速度汇总、历史用量范围、检查配置、重新连接采集器 |
 | 菜单栏 | 实时数字、曲线、Agent 指标、项目名、费用、历史、流量和系统使用率 |
@@ -226,6 +232,8 @@ open -b com.tyreal.codex-usage.mac --args --demo
 **每次启动都关闭**。在 **设置 → API** 修改公开昵称，点击 `deviceId` 旁的复制按钮只会复制随机设备标识。编辑昵称和复制 ID 不会发起注册。关闭上报后可改名，下次手动开启时同步，保留原来的设备身份。
 
 选择「用样例自测」可查看虚拟数据。打开「本机模拟上报」可用实际读数在应用内验签。两种测试都不联系公开天梯。
+
+**模型上报**　本机模拟和确认后的公开上报均支持全部 214 个内置模型，包括 Codex 和 Claude 日志中的第三方模型。勾选模型后才会发送标准模型 ID，勾选费用后才会包含对应的 API 等值费用。别名和自定义路由名留在本机。单份报文最多列出 16 个模型，超出时按输出量保留前 15 个，其余合并为 `other`。服务端上限更低时按其限制合并。模型明细、客户端明细和总计来自同一批去重请求，不能相加。
 
 在「设置 → API → 本地预览字段」勾选需要的项目，点击「用样例自测」。要看实时数据，打开「本机模拟上报」，等待一个上报周期后点击「审核本机模拟内容」。来源、型号与生成数量、客户端请求数、加速模式、推理强度、性能、API 等值费用和订阅额度各有开关，每次启动默认关闭。详见[模拟数据范围](docs/privacy.zh-CN.md#本地预览字段)。这些选项不改变公开上报内容。
 

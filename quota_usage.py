@@ -19,7 +19,7 @@ from statistics import median
 import time
 
 from activity_reader import Session, TranscriptReader, label, obj
-from local_activity import unique_responses
+from local_activity import source_family, unique_responses
 from local_prices import api_estimate
 
 DAY = 86400
@@ -232,7 +232,14 @@ class QuotaUsage(TranscriptReader):
             for session, r in unique_responses(self.files.values()):
                 if r.end < floor:
                     continue
-                source = "codex" if session.source == "codex" else "claude"
+                source = source_family(session.source)
+                provider = {"codex": "openai", "claude": "anthropic"}.get(source)
+                entry, mode = prices.match(r.model)
+                # The client may route a request to a different vendor. Its
+                # API equivalent is not spend on the client's subscription.
+                if (not provider or session.local_runtime or mode == "free"
+                        or entry and (entry["provider"] != provider or entry.get("free"))):
+                    continue
                 if not r.final:
                     unfinished[source].append(r.end)
                     continue

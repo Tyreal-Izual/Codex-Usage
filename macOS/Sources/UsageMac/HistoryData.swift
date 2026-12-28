@@ -151,6 +151,7 @@ struct HistoryReport {
     let days: [HistoryDay]
     let total, previous: HistoryTotals
     let models: [(key: HistoryModelKey, value: HistoryTotals)]
+    private(set) var modelProviders: [String: String] = [:]
     let trafficStart: String?
     let scopeID: String
     let excludedCount: Int
@@ -186,6 +187,8 @@ struct HistoryReport {
             current[date, default: [:]][source] = (current[date]?[source] ?? HistoryTotals()) + value
             let key = HistoryModelKey(source: source, name: row["model"].text,
                                       reviewPeriod: .init(rawValue: row["reviewPeriod"].text))
+            let provider = row["provider"].text
+            if !provider.isEmpty { modelProviders[key.name] = provider }
             modelOutput[source, default: [:]][key.name, default: 0] += value.output
             grouped[key] = (grouped[key] ?? HistoryTotals()) + value
         }

@@ -4,7 +4,8 @@ https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9ba
 Local performance measurements in local_performance.py reference section 6.9 of
 https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9bafeb/spec/METRICS.md
 
-Price data in model-prices.json and sync in local_prices.py adapted from
+model-prices.json is the unmodified schema 2 catalogue (version 20).
+Pricing and normalization in local_prices.py reference METRICS section 9 and
 https://github.com/zoefix/agent-speed/blob/7c3a6373a0f688965d553614e3e44c872e9bafeb/spec/assets/prices-schema-2.json
 
 Adaptive window sizing references the interaction in

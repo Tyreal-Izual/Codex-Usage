@@ -57,6 +57,7 @@ struct SettingsView: View {
                 model.updates.openAbout = false
             }
             .background(SettingsWindowObserver { visible in
+                if visible && !windowVisible { model.loginItem.refresh() }
                 windowVisible = visible
                 // A retained, hidden settings scene may defer its next SwiftUI update.
                 monitor.showNetworkPage(visible && page == .network)
@@ -123,10 +124,11 @@ struct SettingsView: View {
                 Picker(language.text("Language", "语言"), selection: $model.language) {
                     ForEach(Language.allCases) { Text($0.label).tag($0) }
                 }
-                Picker(language.text("On launch", "启动时"), selection: $model.dashboardLaunch) {
+                Picker(language.text("On manual launch", "手动启动时"), selection: $model.dashboardLaunch) {
                     ForEach(DashboardLaunch.allCases, id: \.self) { Text($0.title(language)).tag($0) }
                 }
                 .disabled(model.demo)
+                loginItem
                 Toggle(language.text("Refresh automatically", "自动刷新"), isOn: $model.automatic)
                 stepper(language.text("Refresh interval", "刷新间隔"), value: $model.interval,
                         range: 3...300, display: language.text("\(model.interval) s", "\(model.interval) 秒"))
@@ -142,6 +144,44 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }.settingsForm()
+    }
+
+    private var loginItem: some View {
+        let item = model.loginItem
+        return VStack(alignment: .leading, spacing: 5) {
+            Toggle(language.text("Launch at login", "登录时自动启动"),
+                   isOn: Binding(get: { item.enabled }, set: { item.setRegistered($0) }))
+                .disabled(!item.available || item.needsApproval)
+                .accessibilityIdentifier("general.launchAtLogin")
+            if !model.demo && (item.failed || item.needsApproval || !item.available) {
+                HStack {
+                    if item.failed {
+                        Text(language.text("Couldn’t change the login item. Check System Settings.",
+                                           "未能更改登录项，请检查系统设置。"))
+                    } else if item.needsApproval {
+                        Text(language.text("Allow Usage in System Settings to start at login.",
+                                           "请在系统设置中允许 Usage 登录时启动，批准前不会自动运行。"))
+                    } else {
+                        Text(language.text("Open the installed Usage app to manage login items.",
+                                           "请打开已安装的 Usage 应用来管理登录项。"))
+                    }
+                    if item.available {
+                        Button(language.text("Open Login Items", "打开登录项")) { item.openSettings() }
+                    }
+                    if item.needsApproval {
+                        Button(language.text("Remove", "移除登录项")) { item.setRegistered(false) }
+                    }
+                }.font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(language.text("Starts in the menu bar without opening the main window or floating windows.",
+                                   "登录 Mac 后仅在菜单栏运行，不弹出主窗口或悬浮窗。"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .onAppear { item.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if windowVisible { item.refresh() }
+        }
     }
 
     private var connections: some View {

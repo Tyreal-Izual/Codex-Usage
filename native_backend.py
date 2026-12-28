@@ -158,6 +158,7 @@ class NativeBackend:
             if preview is not None:
                 snapshot["mock"] = preview.sample(self.activity, remote, snapshot["timestamp"],
                     prices=self.prices.table,
+                    max_models=self.integer(request, "reportMaxModels", 16, 0, 16),
                     interval=self.integer(request, "reportInterval", 5, 5, 300),
                     heartbeat=self.integer(request, "reportHeartbeat", 50, 30, 900))
             # Names are display-only. Keep them outside usage, reporting and saved snapshots.

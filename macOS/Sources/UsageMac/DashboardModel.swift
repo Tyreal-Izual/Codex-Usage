@@ -62,6 +62,7 @@ final class DashboardModel {
     var dashboardLaunch: DashboardLaunch { didSet { save(dashboardLaunch.rawValue, "dashboardLaunch") } }
     // Read once. Editing the launch preference must not open or close a live window.
     let opensDashboardAtLaunch: Bool
+    let loginItem: LoginItem
     func rememberDashboard(open: Bool) { save(open, "dashboardWasOpen") }
 
     var language: Language { didSet { save(language.rawValue, "language") } }
@@ -192,6 +193,7 @@ final class DashboardModel {
         self.defaults = defaults
         self.demo = demo
         if !demo { DefaultSettings.prepare(defaults) }
+        loginItem = LoginItem(defaults: defaults, demo: demo, service: demo ? nil : LoginItem.mainApp)
         let launch = DashboardLaunch(rawValue: defaults.string(forKey: "dashboardLaunch") ?? "")
             ?? DefaultSettings.dashboardLaunch
         dashboardLaunch = launch
@@ -289,6 +291,7 @@ final class DashboardModel {
             "trafficOnly": .bool(trafficOnly), "mock_run": mockRun.map(JSONValue.string) ?? .null,
             "previewSections": .array(previewSections.map(\.rawValue).sorted().map(JSONValue.string)),
             "reportInterval": .integer(schedule?.interval ?? 5),
+            "reportMaxModels": .integer(schedule?.maxModels ?? 16),
             "reportHeartbeat": .integer(schedule?.heartbeat ?? 50),
             "trafficSession": trafficSession.map { .string($0.uuidString) } ?? .null
         ])

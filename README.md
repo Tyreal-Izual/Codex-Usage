@@ -1,8 +1,10 @@
 **English** · [简体中文](README.zh-CN.md)
 
-# Usage for Mac
+# MultiAgent-Usage
 
-See live Codex and Claude output on your Mac and selected SSH hosts. Keep a combined rate in the menu bar or give each source its own desktop meter. The dashboard shows account limits, daily usage and model costs.
+**Usage for Mac** tracks Codex and Claude output, token usage and estimated API costs on your Mac and selected SSH hosts. See live rates in the menu bar and account limits in the dashboard.
+
+> **Repository rename.** The GitHub repository will move from `Codex-Usage` to `MultiAgent-Usage`. On v0.3.3–v0.3.14, install **v0.3.15** via **Settings → About → Software update** before the move. If you miss it, use the installer or ZIP below. The app remains `Usage.app` and keeps your settings and history.
 
 ## One-command install
 
@@ -32,18 +34,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/inst
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.14
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.15
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/Codex-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.14) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.15) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.14 · Build 60](CHANGELOG.md#v0314)** starts in the menu bar on first launch. Click the icon and choose **Open Usage** to see the dashboard. Choose a startup preference in **Settings → General → On launch**.
+> **[v0.3.15 · Build 61](CHANGELOG.md#v0315)** supports both repository names, adds optional menu bar startup at login and recognizes 214 models across 13 providers in local estimates, simulations and opt-in reports.
 
 ## Download
 
@@ -56,8 +58,10 @@ Unzip the verified download, move `Usage.app` to Applications and open it.
 ## First launch
 
 1. Click the arc in the menu bar to open the [live panel](img/macos/menu-controls-en.png). Choose **Open Usage** at the top left for the dashboard. The gear opens Settings directly and the power button quits the app.
-2. In **Settings → General → On launch**, choose **Remember last state** (default), **Menu bar only** or **Open main window**. By default, quitting with the dashboard open brings it back next time. Close it before quitting to start in the menu bar. The Dock icon disappears when both the dashboard and Settings close. Floating meters and the cockpit keep their own settings.
+2. In **Settings → General → On manual launch**, choose **Remember last state** (default), **Menu bar only** or **Open main window**. By default, quitting with the dashboard open brings it back next time. Close it before quitting to start in the menu bar. The Dock icon disappears when both the dashboard and Settings close. Floating meters and the cockpit keep their own settings.
 3. Check the detected local Codex and Claude installations in **Settings → Data sources**. Codex Radar starts on and Isambard starts off. Either client works independently.
+
+**Launch at login** is off by default. Enable it in **Settings → General** to start Usage in the menu bar when you sign in to your Mac. The dashboard, Dock icon, meters and cockpit stay hidden until you open them from the menu bar. Manual launches keep your saved window preferences. If macOS requires approval, choose **Open Login Items** and allow Usage in System Settings.
 
 **Try it with sample data.** Quit Usage with `⌘Q`, then run this in Terminal. Demo mode leaves account files and saved preferences untouched. Quit and reopen normally to return to your data.
 
@@ -173,9 +177,9 @@ Idle time, sleep and time away count on the next reading. **Fixed** pauses the c
 
 **Click a price for its breakdown.** A source row shows that source's estimate for today. **Today → API equivalent** combines enabled sources on the selected live devices. Usage multiplies each category's token count by its USD price per million and divides by one million. Uncached input, cache reads, cache writes and output are priced separately. Rounding happens after aggregation.
 
-Use **Settings → Prices** to search by model or provider. Scroll inside the [table](img/macos/prices-compact-en.png) to browse models. Scroll outside it to reach the other controls in a short window. Switch between Standard, Fast and Ultrafast to see prices, long-context thresholds and temporary rates. Usage checks whether an update is due about one minute after launch and every 24 hours thereafter. You can disable automatic checks or select **Check now**. If an update fails, Usage keeps the last valid cache or [bundled price table](model-prices.json). The next live read after an update reprices today's requests.
+Use **Settings → Prices** to search by model ID, alias or provider. Scroll inside the [table](img/macos/prices-compact-en.png) to browse models. Scroll outside it to reach the other controls in a short window. Switch between Standard, Fast and Ultrafast to see prices, long-context thresholds and temporary rates. Usage checks whether an update is due about one minute after launch and every 24 hours thereafter. You can disable automatic checks or select **Check now**. If an update fails, Usage keeps the last valid cache or [bundled price table](model-prices.json). The next live read after an update reprices today's requests.
 
-Click a price to compare request counts and subtotals by tier. At launch the bundled table covers 77 models, including 33 with Fast prices and four with Ultrafast prices. Updates can change this coverage. The recorded request tier takes priority over session settings. Usage treats `priority` as Fast and `superfast` as Ultrafast, applying the applicable rate period at response completion. Missing tier prices are excluded and flagged. Check your provider's statement for actual subscription charges, credits and spending.
+Click a price to compare request counts and subtotals by tier. The bundled Agent Speed catalogue covers 214 models from 13 providers. Three models are free, 33 have Fast prices and four have Ultrafast prices. DeepSeek peak and off-peak prices use the UTC completion time. Updates can change this coverage. The recorded request tier takes priority over session settings. Usage treats `priority` as Fast and `superfast` as Ultrafast, applying the applicable rate period at response completion. Missing tier prices are excluded and flagged. Check your provider's statement for actual subscription charges, credits and spending.
 
 | Example | Meaning |
 | --- | --- |
@@ -183,6 +187,8 @@ Click a price to compare request counts and subtotals by tier. At launch the bun
 | `≥US$7.46` | Partial total with some unpriced requests |
 | `<US$0.01` | Positive estimate below one cent. With unpriced requests too, the label reads `>US$0.00`. |
 | `—` | Data unavailable or every request unpriced |
+
+**Model counts.** Usage reads requests recorded by Codex, Claude Code and Claude Desktop on the selected devices. A third-party model such as Kimi or DeepSeek can appear under the client that recorded it. The live and daily history readers deduplicate mirrored requests before grouping by client and canonical model. Separate calls with the same model and token counts still count separately. A catalogue entry alone does not add a reader for a new client. Identified third-party model costs are excluded from Codex and Claude subscription estimates.
 
 Pricing recognizes known provider prefixes, version aliases and context suffixes such as `[1m]`. Unknown versions and unavailable tiers stay unpriced. If the local sample includes multiple identifiable Codex accounts, Usage hides window spend and capacity estimates while keeping provider percentages visible.
 
@@ -200,7 +206,7 @@ Press `⌘,` to open Settings. Use the native toolbar at the top to switch betwe
 
 | Settings page | Controls and information |
 | --- | --- |
-| General | Language, launch behavior, automatic refresh, interval (15 seconds by default) and daily history rows (30 by default) |
+| General | Language, manual launch behavior, launch at login, automatic refresh, interval (15 seconds by default) and daily history rows (30 by default) |
 | Data sources | Codex, Claude, Isambard and Codex Radar switches, log locations and online sources |
 | Connections | SSH hosts, live device switches, history scope, setup checks and collector reconnection |
 | Menu bar | Rate, chart, agent metric, project names, prices, history, network and system load |
@@ -226,6 +232,8 @@ Click the offline count next to **Usage history** to see which devices are missi
 **Public sharing starts off on every launch.** Use **Settings → API** to edit the public nickname and copy the stable `deviceId`. Neither editing nor copying triggers registration. Edit the name while sharing is off. The next confirmed start applies it to the same identity.
 
 Use **Test with sample data** or **Simulate locally** for in-memory verification. Neither mode contacts the leaderboard. Demo mode blocks public sharing.
+
+**Model reporting.** Local simulation and confirmed public reports recognize all 214 bundled model IDs, including third-party models recorded in Codex and Claude logs. Enable models to include canonical IDs and enable costs to include API equivalents. Raw aliases and private route names stay local. A report lists up to 16 models. If more are active, the top 15 by output are listed separately and the rest are grouped as `other`. A lower service limit takes precedence. The model and client breakdowns describe the same requests as the overall total.
 
 Under **Settings → API → Local preview fields**, select fields and choose **Test with sample data**. For real measurements, start **Simulate locally** and choose **Review local data** after a reporting window. All eight options start off. They cover sources, models and generating counts, requests per client, acceleration, reasoning effort, performance, API-equivalent costs and subscription windows. See [privacy and scope](docs/privacy.md#local-preview-fields). Changing the preview never changes what you share.
 

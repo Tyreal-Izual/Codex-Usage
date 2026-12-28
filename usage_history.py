@@ -15,8 +15,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from activity_reader import TranscriptReader, fingerprint
 from history_worker import HistorySession
-from local_activity import unique_responses
-from local_prices import api_estimate, review_period
+from local_activity import count_response, model_counts, source_family, unique_responses
+from local_prices import PROVIDERS, response_cost, review_period
 from ssh_history import HostHistory
 from usage_common import atomic_write_json
 
@@ -116,10 +116,6 @@ class TrafficDays:
                     for day, row in self.days.items() if sources.intersection(row)}
 
 
-def _counts():
-    return dict(requests=0, inputs=0, output=0, timedOutput=0, seconds=0., cost=0., unknown=0, unfinished=0)
-
-
 def preserve_days(previous, current, today, floor):
     """Keep whole day/provider snapshots. Never sum overlapping aggregates.
 
@@ -130,7 +126,7 @@ def preserve_days(previous, current, today, floor):
     def group(rows):
         result = defaultdict(list)
         for row in rows:
-            result[row["day"], row["source"] == "codex"].append(row)
+            result[row["day"], source_family(row["source"])].append(row)
         return result
 
     fresh = group(current)
@@ -192,19 +188,20 @@ class UsageHistory(TranscriptReader):
                     or not archive and (snapshot["through"] != calendar.date(time.time()).isoformat()
                                         or snapshot["fromDate"] > first)):
                 return {}
-            fields = set(_counts()) | {"day", "model", "source"}
+            fields = set(model_counts()) | {"day", "model", "source"}
             for row in snapshot["rows"]:
                 if not isinstance(row, dict):
                     return {}
                 row.setdefault("unfinished", 0)
-                if (set(row) - {"reviewPeriod"} != fields
+                if (set(row) - {"reviewPeriod", "provider"} != fields
+                        or ("provider" in row and row["provider"] not in PROVIDERS)
                         or row.get("reviewPeriod", "") not in ("", "before", "free")
                         or not isinstance(row["model"], str) or len(row["model"]) > 128
                         or row["source"] not in ("codex", "claude", "desktop")
-                        or ("claude" if row["source"] == "desktop" else row["source"]) not in enabled
+                        or source_family(row["source"]) not in enabled
                         or date.fromisoformat(row["day"]).isoformat() != row["day"]
                         or any(type(row[k]) not in (int, float) or not 0 <= row[k] < 1e18 or
-                               not math.isfinite(row[k]) for k in _counts())):
+                               not math.isfinite(row[k]) for k in model_counts())):
                     return {}
             if type(snapshot["updated"]) not in (int, float) or not 0 < snapshot["updated"] <= time.time():
                 return {}
@@ -276,7 +273,7 @@ class UsageHistory(TranscriptReader):
         path = self._scope_path(hosts, local, enabled, calendar)
         revision = (prices.version, calendar.key, today, floor, enabled, local, tuple(revisions))
         if self.summary is None or self.version != revision:
-            days = defaultdict(_counts)
+            days = defaultdict(model_counts)
             # Convert each local midnight once. Use calendar days, including
             # the 23/25-hour days at daylight-saving transitions.
             dates = [date.fromordinal(n) for n in range(
@@ -288,26 +285,13 @@ class UsageHistory(TranscriptReader):
                 day = dates[bisect_right(boundaries, response.end) - 1]
                 # The UTC price change can split a single local calendar day.
                 period = review_period(response.model, response.end, session.chatgpt_review)
-                row = days[day.isoformat(), session.source, response.model, period]
+                provider, model = prices.identity(response.model)
+                row = days[day.isoformat(), session.source, model, period]
+                if provider:
+                    row["provider"] = provider
                 if period:
                     row["reviewPeriod"] = period
-                if not response.final:
-                    row["unfinished"] += 1
-                    continue
-                row["requests"] += 1
-                row["inputs"] += response.inputs
-                row["output"] += response.output
-                if response.duration:
-                    row["timedOutput"] += response.output
-                    row["seconds"] += response.duration
-                amount = api_estimate(response.model, response.inputs, response.cached or 0,
-                                      response.output, response.writes, response.hour_writes,
-                                      tier=response.tier, stamp=response.end, table=prices,
-                                      chatgpt_review=session.chatgpt_review)
-                if amount is None:
-                    row["unknown"] += 1
-                else:
-                    row["cost"] += amount
+                count_response(row, response, response_cost(session, response, prices) if response.final else None)
             self.summary = [dict(row, day=day, source=source, model=model)
                             for (day, source, model, _), row in sorted(days.items())]
             self.version = revision

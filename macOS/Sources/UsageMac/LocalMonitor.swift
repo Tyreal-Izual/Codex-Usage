@@ -272,10 +272,18 @@ final class LocalMonitor {
         navigate?(.settings)
     }
     var neonLight: Bool { neon.appearance.isLight(systemIsLight: systemIsLight) }
+    // A login launch hides the floating windows for this session only. Keep
+    // their saved switches intact when the user edits unrelated preferences.
+    @ObservationIgnored private var deferredCockpit = false
+    @ObservationIgnored private var deferredMeters = false
+
     var neon: NeonOptions {
         didSet {
             guard neon != oldValue else { return }
-            if !model.demo, let data = try? JSONEncoder().encode(neon) {
+            if neon.enabled { deferredCockpit = false }
+            var saved = neon
+            if deferredCockpit { saved.enabled = true }
+            if !model.demo, saved != oldValue, let data = try? JSONEncoder().encode(saved) {
                 defaults.set(data, forKey: DefaultSettings.neonKey)
             }
             guard started else { return }
@@ -339,7 +347,12 @@ final class LocalMonitor {
             if oldValue.automaticScale != options.automaticScale {
                 speedPeaks.setAutomatic(options.automaticScale)
             }
-            if !model.demo, let data = try? options.preferences() { defaults.set(data, forKey: DefaultSettings.meterKey) }
+            if options.floating { deferredMeters = false }
+            var saved = options
+            if deferredMeters { saved.floating = true }
+            if !model.demo, saved != oldValue, let data = try? saved.preferences() {
+                defaults.set(data, forKey: DefaultSettings.meterKey)
+            }
             if oldValue.showSystem != options.showSystem || oldValue.showNetwork != options.showNetwork {
                 samples = []
                 sampler = MacSampler()
@@ -380,8 +393,18 @@ final class LocalMonitor {
         updateBadge()
     }
 
-    func start() {
+    func start(menuBarOnly: Bool = false) {
         guard !started else { return }
+        if menuBarOnly {
+            if options.floating {
+                deferredMeters = true
+                options.floating = false
+            }
+            if neon.enabled {
+                deferredCockpit = true
+                neon.enabled = false
+            }
+        }
         started = true
         // The dashboard forces dark mode at the window level.
         // Resolve "System" against the application, independent of the host view.

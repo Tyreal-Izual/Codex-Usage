@@ -26,10 +26,12 @@ final class UpdateTests: XCTestCase {
     private let digest = String(repeating: "a", count: 64)
 
     private func feed(_ tag: String = "v1.10.0", draft: Bool = false, prerelease: Bool = false,
-                      host: String = "github.com", size: Int = 120, duplicate: Bool = false) throws -> Data {
+                      host: String = "github.com", size: Int = 120, duplicate: Bool = false,
+                      repository: String = "Tyreal-Izual/Codex-Usage", checksumRepository: String? = nil) throws -> Data {
         func asset(_ name: String, _ length: Int) -> [String: Any] {
-            ["name": name, "size": length, "digest": "sha256:" + digest,
-             "browser_download_url": "https://\(host)/Tyreal-Izual/Codex-Usage/releases/download/\(tag)/\(name)"]
+            let path = name.hasSuffix(".sha256") ? checksumRepository ?? repository : repository
+            return ["name": name, "size": length, "digest": "sha256:" + digest,
+                    "browser_download_url": "https://\(host)/\(path)/releases/download/\(tag)/\(name)"]
         }
         var files = [asset(UpdateRelease.filename, size), asset(UpdateRelease.filename + ".sha256", 88)]
         if duplicate { files.append(files[0]) }
@@ -74,6 +76,31 @@ final class UpdateTests: XCTestCase {
         XCTAssertThrowsError(try UpdateRelease.newer(in: feed(size: UpdateRelease.maxArchive + 1), than: "0.3.2"))
         XCTAssertThrowsError(try UpdateRelease.newer(in: feed(duplicate:true), than: "0.3.2"))
         XCTAssertThrowsError(try UpdateRelease.newer(in: Data("{}".utf8), than: "0.3.2"))
+    }
+
+    func testRepositoryRenamePreservesReleaseLinksAndCachedOffers() throws {
+        XCTAssertEqual(UpdateRelease.feed.absoluteString, "https://api.github.com/repositories/1291404934/releases/latest")
+        for repository in ["Tyreal-Izual/Codex-Usage", "Tyreal-Izual/MultiAgent-Usage"] {
+            let data = try feed("v0.3.16", repository: repository)
+            let offer = try XCTUnwrap(UpdateRelease.newer(in: data, than: "0.3.15"))
+            let base = "https://github.com/\(repository)/releases"
+            XCTAssertEqual(offer.page.absoluteString, base + "/tag/v0.3.16")
+            XCTAssertEqual(offer.archive.url.absoluteString, base + "/download/v0.3.16/Usage-macOS-arm64.zip")
+            XCTAssertEqual(offer.checksum.url.absoluteString, offer.archive.url.absoluteString + ".sha256")
+            XCTAssertEqual(try UpdateRelease.newer(in: XCTUnwrap(offer.cache), than: "0.3.15"), offer)
+        }
+    }
+
+    func testMigrationRejectsMixedOrLookalikeRepositories() throws {
+        let current = "Tyreal-Izual/Codex-Usage"
+        let next = "Tyreal-Izual/MultiAgent-Usage"
+        for (zip, sum) in [(current, next), (next, current), ("other/MultiAgent-Usage", "other/MultiAgent-Usage"),
+                           (next + "-mirror", next + "-mirror"), (next + "/extra", next + "/extra")] {
+            XCTAssertThrowsError(try UpdateRelease.newer(in: feed(repository: zip, checksumRepository: sum),
+                                                         than: "0.3.15")) {
+                XCTAssertEqual($0 as? UpdateFailure, .untrustedURL)
+            }
+        }
     }
 
     func testReleaseNotesOnlyShowMatchingLanguageAndSkipInstallCommands() throws {

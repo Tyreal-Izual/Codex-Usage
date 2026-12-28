@@ -84,9 +84,9 @@ final class ReportSimulation {
                         PreviewDetails.quota($0, entry: quotaBook.entry($0, now: now), tags: session.quotaTags, now: now)
                     }
                 }
-                let catalog = fields.isEmpty ? [] : monitor?.prices.catalog["models"].items.map { $0["id"].text } ?? []
+                let catalog = fields.isEmpty ? [] : monitor?.prices.reportModelIDs ?? []
                 let details = try PreviewDetails(value["previewDetails"], fields: fields,
-                                                 catalog: Set(catalog), quotas: quotas)
+                                                 catalog: catalog, quotas: quotas)
                 try session.accept(sample, now: now, details: details)
                 omitted = session.omitted
                 quotaCount = quotas.count
@@ -314,6 +314,10 @@ struct APISettings: View {
         guard !fields.isEmpty else { return l.text("Required fields only.", "仅发送必填字段。") }
         let names = PreviewField.names(fields, l)
         var text = l.text("Additional public fields include \(names).", "还将公开上报\(names)。")
+        if fields.contains(.models) {
+            text += "\n" + l.text("This includes recognized third-party model IDs. Custom route names stay private.",
+                                  "包含已识别的第三方模型 ID。自定义路由名不会上报。")
+        }
         if fields.contains(.quotas) { text += "\n" + quotaNotice }
         return text
     }
@@ -336,8 +340,8 @@ struct APISettings: View {
                 }.disabled(isPublic || count == 0 || monitor.model.demo)
             }
             fieldGrid(publicFields: true)
-            Text(l.text("Client counts, speed modes, effort and performance include model IDs and client categories. Clearing models also clears these four options.",
-                        "客户端请求数、加速模式、推理强度和性能统计会一并发送模型名和客户端类别。取消模型时同步取消这四项。"))
+            Text(l.text("Model IDs include third-party models in Prices. Clearing models also clears client counts, speed modes, effort and performance. Extra models are grouped as other.",
+                        "模型 ID 包含价格表中的第三方模型。取消模型时同步取消客户端请求数、加速模式、推理强度和性能统计。超出服务端上限的模型合并为 other。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if uploader.fields.contains(.quotas) {
                 Text(quotaNotice).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -399,8 +403,8 @@ struct APISettings: View {
                 .disabled(simulation.enabled || isPublic)
             }
             fieldGrid(publicFields: false)
-            Text(l.text("Model breakdowns include client labels and enable model IDs. Unrecognized IDs become “unknown”. Quotas include plan, reset countdown and local window costs even if cost sharing is off. Account tags are temporary. No window token totals.",
-                        "模型明细含客户端类别，未识别型号记为 unknown。额度使用临时代号，含套餐、重置倒计时和本机周期费用，即使未选费用也会列出。不会附带周期 Token 总量。"))
+            Text(l.text("The preview uses the same model IDs as sharing. Local runtimes use local, unrecognized models use unknown, and overflow goes into other. Quotas include plan, reset countdown and window costs even when costs are off. Account tags are temporary. No window token totals.",
+                        "模拟与公开上报使用相同的模型 ID。本地推理记为 local，未知型号记为 unknown，超出上限的合并为 other。额度使用临时代号，含套餐、重置倒计时和本机周期费用，即使未选费用也会列出。不会附带周期 token 总量。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if simulation.enabled || isPublic {
                 Text(l.text("Stop the current session to change preview fields.", "停止当前模拟或上报后可调整预览字段。"))

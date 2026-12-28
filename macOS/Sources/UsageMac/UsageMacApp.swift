@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var statusMenu = StatusMenuController(monitor: monitor)
     lazy var windows = UsageWindows(model: model)
     private var startup: Task<Void, Never>?
+    private var pendingDashboard = false
 
     override init() {
         model = DashboardModel()
@@ -19,12 +20,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard startup == nil else { return }
+        let login = !model.demo && LoginItem.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent)
+        let showDashboard = !login && model.opensDashboardAtLaunch
+        if #available(macOS 15, *) {
+            pendingDashboard = showDashboard
+            showDashboardIfReady()
+        } else {
+            windows.resolveInitialDashboard(show: showDashboard)
+        }
         model.updates.onRestart = {
             RunLoop.main.perform { NSApplication.shared.terminate(nil) }
         }
         model.updates.start()
-        monitor.start()
+        monitor.start(menuBarOnly: login)
         startup = Task { [model] in await model.start() }
+    }
+    // Installation of SwiftUI's scene actions can precede or follow the
+    // application delegate callback. Consume the request exactly once.
+    func showDashboardIfReady() {
+        guard pendingDashboard, let navigate = monitor.navigate else { return }
+        pendingDashboard = false
+        DispatchQueue.main.async { navigate(.dashboard) }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         windows.terminating = true
@@ -56,7 +72,7 @@ private struct MenuBarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     var body: some Scene {
         UsageDashboard(delegate: delegate)
-            .defaultLaunchBehavior(delegate.model.opensDashboardAtLaunch ? .presented : .suppressed)
+            .defaultLaunchBehavior(.suppressed)
             .restorationBehavior(.disabled)
         UsageSettings(delegate: delegate)
             .defaultLaunchBehavior(.suppressed)
@@ -110,6 +126,7 @@ private struct UsageSettings: Scene {
                 // The Dock transition can resign the menu panel's activation.
                 DispatchQueue.main.async { NSApp.activate() }
             }
+            delegate.showDashboardIfReady()
         }
     }
 }

@@ -100,8 +100,12 @@ struct PreviewDetails {
             })
         }
         if fields.contains(.models) {
-            guard raw["models"].items.count <= 16 else { throw PreviewError.invalid }
-            sections["models"] = .array(raw["models"].items.map { model in
+            let models = raw["models"].items
+            let ids = models.map { $0["id"].text }
+            guard models.count <= 16, !ids.contains(""), Set(ids).count == ids.count else {
+                throw PreviewError.invalid
+            }
+            sections["models"] = .array(models.map { model in
                 var item = model.object
                 if !fields.contains(.cost) { item.removeValue(forKey: "deltaMicroUsd") }
                 if !fields.contains(.harness) { item.removeValue(forKey: "harnessRequests") }
@@ -167,7 +171,7 @@ struct PreviewDetails {
             for v in values { try check(v, key: key, catalog: catalog) }
         case .string(let s):
             let safe: Bool = switch key {
-            case "id", "model": ["unknown","other"].contains(s) || (catalog.contains(s) &&
+            case "id", "model": ["local","unknown","other"].contains(s) || (catalog.contains(s) &&
                 s.wholeMatch(of: #/[a-z0-9][a-z0-9._:-]{0,63}/#) != nil)
             case "source","sources": clients.contains(s)
             case "mode": efforts.contains(s) || modes.contains(s)

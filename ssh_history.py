@@ -29,6 +29,7 @@ def decode_file(key, item, sources):
     require(isinstance(item["responses"], dict) and isinstance(item["replaced"], list))
     return SimpleNamespace(path=Path(key), source=source, signature=signature,
                            chatgpt_review=source == "codex" and item.get("chatgpt_review") is True,
+                           local_runtime=source == "codex" and item.get("local_runtime") is True,
                            child=item["child"], created=timestamp(item["created"]),
                            incomplete=item["incomplete"], response_key=digest,
                            replaced_legacy={digest(k) for k in item["replaced"]},

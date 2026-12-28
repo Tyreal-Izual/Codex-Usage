@@ -205,6 +205,7 @@ struct ReportSchedule: Equatable {
     var interval = 5
     var heartbeat = 50
     var maxAge: TimeInterval = 15
+    var maxModels = 16
 }
 
 /// The public path only accepts the two fixed HTTPS origins and a signed
@@ -304,6 +305,7 @@ final class RadarServiceClient {
         schedule.heartbeat = max(schedule.interval, Int(min(900, max(30, doc["limits"]["heartbeatSeconds"].number ?? 50))))
         schedule.maxAge = min(15, max(0, doc["limits"]["maxAgeSeconds"].number ?? 15))
         capabilities = ReportCapabilities(doc)
+        schedule.maxModels = capabilities.maxModels
         confirmed = true
     }
 

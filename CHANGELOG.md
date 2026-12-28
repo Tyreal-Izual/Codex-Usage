@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/Codex-Usage/releases)
 
+## v0.3.15
+
+**Apple silicon · macOS 14.4+ · Build 61** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.15)
+
+### English
+
+- **Update before the repository moves.** The GitHub repository will change from Codex-Usage to MultiAgent-Usage. This release recognizes both names. Usage.app keeps its name, settings, history and device identity.
+- **Upgrade path.** On v0.3.3–v0.3.14, choose Settings → About → Software update → Update and Restart before the rename. After the move, older versions can upgrade using the installer or ZIP.
+- **Launch at login.** Enable it in Settings → General to start in the menu bar without opening the dashboard or floating windows. Manual launches keep their own preferences.
+- **Model accounting.** The catalogue now covers 214 models from 13 providers in Codex and Claude logs. Mirrored requests count once. Pricing includes free models and DeepSeek off-peak periods.
+- **API reports and simulation.** Selecting models now includes recognized third-party IDs. Models beyond the reporting limit share one `other` row. Public sharing still requires confirmation each launch.
+
+### 简体中文
+
+- **请在仓库更名前更新。** GitHub 仓库将从 Codex-Usage 更名为 MultiAgent-Usage。此版本兼容两个仓库名。Usage.app 名称、设置、历史记录和设备身份保持不变。
+- **升级方式。** v0.3.3 至 v0.3.14 可在更名前通过「设置 → 关于 → 软件更新」点击「更新并重启」。更名后，旧版用户可使用安装命令或 ZIP 更新。
+- **登录时自动启动。** 在「设置 → 通用」开启后，登录 Mac 时仅在菜单栏运行，不弹出主窗口或悬浮窗。手动启动仍沿用原来的设置。
+- **模型统计。** 识别 Codex 和 Claude 日志中 13 家厂商的 214 个模型。同一请求的镜像只统计一次。支持免费模型和 DeepSeek 分时计价。
+- **API 上报和本机模拟。** 勾选模型后会包含已识别的第三方模型 ID。超出上限的型号合并为 `other`。公开上报仍需每次启动后手动确认。
+
 ## v0.3.14
 
 **Apple silicon · macOS 14.4+ · Build 60** · [Download and SHA-256](https://github.com/Tyreal-Izual/Codex-Usage/releases/tag/v0.3.14)

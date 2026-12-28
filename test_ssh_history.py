@@ -80,6 +80,21 @@ class SSHHistoryTests(unittest.TestCase):
         item, = self.report(force=True)["rows"]
         self.assertEqual((item["requests"], item["output"], item["unfinished"]), (1, 24, 0))
 
+    def test_new_models_merge_aliases_after_dedup_across_ssh_and_cache(self):
+        for host, key, model in [("mac", "mirror", "k3"), ("lab", "mirror", "moonshotai/kimi-k3"),
+                                 ("pc", "another", "kimi-k3")]:
+            path = self.root / host / "sessions" / "copy.jsonl"
+            path.write_text(self.row(0, "session_meta", payload=dict(id=key)) +
+                            self.row(1, "turn_context", payload=dict(model=model)) +
+                            self.row(2, "token_usage_record", payload=dict(
+                                response_id=key, usage=dict(input_tokens=60, output_tokens=20))))
+        for result in (self.report(), self.report(cached=True), self.report(force=True)):
+            row, = result["rows"]
+            self.assertEqual((row["model"], row["provider"]), ("kimi-k3", "moonshot"))
+            self.assertEqual((row["requests"], row["inputs"], row["output"]), (2, 120, 40))
+            self.assertGreater(row["cost"], 0)
+        self.assertEqual(self.report("ssh:lab")["rows"][0]["requests"], 1)
+
     def test_all_hosts_by_default_and_independent_scopes(self):
         self.codex("mac","private-duplicate",120,6)
         self.codex("lab","private-duplicate",120,6)

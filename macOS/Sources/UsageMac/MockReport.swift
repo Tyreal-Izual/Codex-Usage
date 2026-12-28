@@ -65,7 +65,7 @@ struct ReportClient: Codable, Equatable {
               let number = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               number.count <= 32,
               number.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil
-        else { return "0.3.14" }
+        else { return "0.3.15" }
         return number
     }
     static let current = Self(app: "AgentSpeed", // Required by the v1 schema. The HTTP user agent identifies Usage.
@@ -264,33 +264,17 @@ struct ReportSigner {
         if !fields.contains(.models) || raw["models"].items.count > capabilities.maxModels {
             PreviewField.select(.models, enabled: false, in: &fields)
         }
-        let basic = try json(base)
-        var bytes = basic
-        // Preserve the complete model breakdown when possible and never
-        // truncate an array in a way that would change the reported totals.
-        let reductions: [Set<PreviewField>] = [
-            [.quotas], [.harness, .acceleration, .effort], [.performance], [.models], [.sources], [.cost]
-        ]
-        let required = try JSONDecoder().decode(JSONValue.self, from: basic).object
-        for remove in [Set<PreviewField>()] + reductions {
-            if !remove.isEmpty && fields.isDisjoint(with: remove) { continue }
-            fields.subtract(remove)
-            if fields.isEmpty { bytes = basic; break }
-            let details = try PreviewDetails(raw, fields: fields, catalog: catalog, quotas: quotas)
-            var body = required
-            body.merge(details.sections) { value, _ in value }
-            bytes = try json(JSONValue.object(body))
-            if bytes.count <= capabilities.maxBytes { break }
-        }
-        guard bytes.count <= capabilities.maxBytes else { throw PreviewError.invalid }
-        return (try signBytes(bytes, route: .reports, now: now), allowed.subtracting(fields))
+        let details = try PreviewDetails(raw, fields: fields, catalog: catalog, quotas: quotas)
+        let result = try details.bytes(for: base, limit: capabilities.maxBytes)
+        let omitted = allowed.subtracting(fields).union(result.omitted.intersection(allowed))
+        return (try signBytes(result.data, route: .reports, now: now), omitted)
     }
 
     fileprivate func localPacket(_ sample: PreviewSample, sequence: Int, now: Date,
                                  preview: PreviewDetails) throws -> (ReportPacket, [String]) {
         guard authority.hasPrefix("127.0.0.1:") else { throw PreviewError.invalid }
         let result = try preview.bytes(for: document(sample, sequence: sequence, now: now))
-        return (try signBytes(result.data, route: .reports, now: now), result.omitted)
+        return (try signBytes(result.data, route: .reports, now: now), result.omitted.map(\.rawValue).sorted())
     }
 
     private func sign<T: Encodable>(_ body: T, route: ReportPacket.Route, now: Date) throws -> ReportPacket {
@@ -310,20 +294,64 @@ struct ReportSigner {
 }
 
 private extension PreviewDetails {
-    func bytes(for base: ReportDocument) throws -> (data: Data, omitted: [String]) {
+    // Fit the same projection on both paths. Never split a window into
+    // multiple reports or truncate a list of models to fit the byte limit.
+    func bytes(for base: ReportDocument, limit: Int = 16_384) throws -> (data: Data, omitted: Set<PreviewField>) {
         let basic = try json(base)
+        guard basic.count <= limit else { throw PreviewError.invalid }
         guard !sections.isEmpty else { return (basic, []) }
         var fields = try JSONDecoder().decode(JSONValue.self, from: basic).object
         fields.merge(sections) { existing, _ in existing }
         var bytes = try json(JSONValue.object(fields))
-        var omitted = [String]()
-        for key in ["models", "sources", "quotas"] where bytes.count > 16_384 {
+        var omitted = Set<PreviewField>()
+        if bytes.count > limit, fields.removeValue(forKey: "quotas") != nil {
+            omitted.insert(.quotas)
+            bytes = try json(JSONValue.object(fields))
+        }
+        if bytes.count > limit, let models = fields["models"]?.items {
+            fields["models"] = .array(models.map { model in
+                var row = model.object
+                if row.removeValue(forKey: "harnessRequests") != nil { omitted.insert(.harness) }
+                if let modes = row.removeValue(forKey: "modeUsage") {
+                    for mode in modes.items {
+                        omitted.insert(mode["kind"].text == "effort" ? .effort : .acceleration)
+                    }
+                }
+                return .object(row)
+            })
+            bytes = try json(JSONValue.object(fields))
+        }
+        for (key, field) in [("models", PreviewField.models), ("sources", .sources),
+                             ("perfScore", .performance), ("cost", .cost)] where bytes.count > limit {
             if fields.removeValue(forKey: key) != nil {
-                omitted.append(key)
+                omitted.insert(field)
                 bytes = try json(JSONValue.object(fields))
             }
         }
+        if let models = fields["models"]?.items {
+            try Self.checkTotals(models, base: base, cost: fields["cost"])
+        }
+        guard bytes.count <= limit else { throw PreviewError.invalid }
         return (bytes, omitted)
+    }
+
+    private static func checkTotals(_ models: [JSONValue], base: ReportDocument, cost: JSONValue?) throws {
+        let delta = base.delta
+        var expected = ["requests": delta.requests, "output": delta.output, "measuredMs": delta.measuredMs,
+                        "measuredOutput": delta.measuredOutput, "generating": base.live.agents.generating]
+        if let cost {
+            guard case .integer(let amount) = cost["deltaMicroUsd"] else { throw PreviewError.invalid }
+            expected["deltaMicroUsd"] = amount
+        }
+        for (field, total) in expected {
+            // At most 16 nonnegative, previously range-checked v1 integers.
+            var sum = 0
+            for model in models {
+                guard case .integer(let value) = model[field] else { throw PreviewError.invalid }
+                sum += value
+            }
+            guard sum == total else { throw PreviewError.invalid }
+        }
     }
 }
 

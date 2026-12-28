@@ -89,6 +89,10 @@ final class DashboardLifecycleTests: XCTestCase {
         XCTAssertEqual(live?["live_hosts"], .array([.string("lab")]))
         XCTAssertEqual(live?["live_local"], .bool(false))
         XCTAssertEqual(live?["sshNames"], .null)
+        XCTAssertEqual(live?["reportMaxModels"], .integer(16))
+        _ = try await model.localActivity(traffic: false, compact: true, mockRun: "sample",
+                                          schedule: ReportSchedule(maxModels: 3), previewSections: [.models])
+        XCTAssertEqual(fixture.client.requests.last?.values["reportMaxModels"], .integer(3))
         _ = try await model.localActivity(traffic: false, compact: true, board: "all", sshNames: "board")
         XCTAssertEqual(fixture.client.requests.last?.values["sshNames"], .string("board"))
         _ = try await model.localActivity(traffic: true, compact: true, trafficOnly: true, sshNames: "all")

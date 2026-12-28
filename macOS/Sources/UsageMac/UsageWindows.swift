@@ -14,7 +14,11 @@ final class UsageWindows {
 
     init(model: DashboardModel) {
         self.model = model
-        if #unavailable(macOS 15) { suppressFirstDashboard = !model.opensDashboardAtLaunch }
+        if #unavailable(macOS 15) { suppressFirstDashboard = true }
+    }
+
+    func resolveInitialDashboard(show: Bool) {
+        suppressFirstDashboard = !show
     }
 
     func appeared(_ destination: Destination) {
@@ -34,7 +38,12 @@ final class UsageWindows {
         guard suppressFirstDashboard else { return }
         window.alphaValue = 0
         DispatchQueue.main.async {
-            window.close()
+            if self.suppressFirstDashboard {
+                window.close()
+            } else {
+                self.appeared(.dashboard)
+                NSApp.setActivationPolicy(.regular)
+            }
             window.alphaValue = 1
             self.suppressFirstDashboard = false
         }

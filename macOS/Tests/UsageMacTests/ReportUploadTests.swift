@@ -20,6 +20,7 @@ private final class RecordingTransport: ReportingTransport {
     var signatures = 0
     var interval = 5
     var maxAge = 15
+    var maxModels = 16
     var retryAfter: Int?
     var discoveryError: URLError.Code?
     var reportError: URLError.Code?
@@ -49,7 +50,7 @@ private final class RecordingTransport: ReportingTransport {
                 "api":foreign ? "https://outside.invalid" : RadarServiceClient.base, "apiKey":["mode":"none"],
                 "sections":sections, "extensions":extensions,
                 "limits":["intervalSeconds":interval,"heartbeatSeconds":50,"maxBodyBytes":16_384,
-                          "maxAgeSeconds": maxAge]])
+                          "maxModels": maxModels, "maxAgeSeconds": maxAge]])
         }
         XCTAssertEqual(url.host,RadarServiceClient.authority)
         let body = try XCTUnwrap(request.httpBody)
@@ -174,6 +175,7 @@ final class ReportUploadTests: XCTestCase {
     @MainActor func testSignedSelectionIsRenegotiatedOnReconnect() async throws {
         let mock = RecordingTransport(), gate = RetryGate()
         mock.sections = ["models","cost","traffic"]
+        mock.maxModels = 3
         mock.extensions = ["executionModes":2,"perfScore":1]
         mock.expectedOptionalKeys = ["models"]
         let upload = retrying(mock, gate)
@@ -183,6 +185,7 @@ final class ReportUploadTests: XCTestCase {
         upload.startConfirmed()
         await waitFor { upload.runID != nil }
         XCTAssertEqual(upload.activeFields, [.models,.effort])
+        XCTAssertEqual(upload.schedule.maxModels, 3)
         upload.select(.cost, enabled: true)
         XCTAssertFalse(upload.fields.contains(.cost))
         let monitor = LocalMonitor(model: DashboardModel(demo:true))
@@ -202,10 +205,12 @@ final class ReportUploadTests: XCTestCase {
         await waitFor { gate.pending != nil }
         XCTAssertTrue(upload.activeFields.isEmpty)
         mock.sections = ["sources"]
+        mock.maxModels = 0
         mock.expectedOptionalKeys = ["sources"]
         gate.resume()
         await waitFor { upload.runID != nil }
         XCTAssertEqual(upload.activeFields, [.sources])
+        XCTAssertEqual(upload.schedule.maxModels, 0)
         upload.consume(.object(input), monitor:monitor)
         await waitFor { upload.count == 2 }
         let second = try JSONDecoder().decode(JSONValue.self,from:XCTUnwrap(upload.latest?.body))

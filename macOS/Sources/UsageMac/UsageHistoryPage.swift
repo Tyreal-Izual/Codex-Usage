@@ -296,6 +296,9 @@ struct UsageHistoryPage: View {
                             .lineLimit(1).truncationMode(.middle)
                         if let period = row.key.reviewPeriod {
                             Text(period.title(l)).font(.caption).foregroundStyle(DashboardTheme.muted)
+                        } else if let provider = report.modelProviders[row.key.name] {
+                            Text(row.key.source.title(l) + " · " + provider)
+                                .font(.caption).foregroundStyle(DashboardTheme.muted)
                         }
                     }
                     .help(row.key.source.title(l) + " · " + row.key.name)

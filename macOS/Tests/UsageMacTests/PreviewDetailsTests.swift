@@ -54,15 +54,30 @@ final class PreviewDetailsTests: XCTestCase {
         let example = try XCTUnwrap(allDetails.sections["models"]?.items.first)
         var ids = Set<String>()
         let items = (1...16).map { index -> JSONValue in
-            var row = example.object
+            var row = index == 2 ? allDetails.sections["models"]!.items[1].object : example.object
+            if index > 2 {
+                for key in ["requests", "generating", "output", "measuredOutput", "measuredMs"] {
+                    row[key] = .integer(0)
+                }
+            }
             let id = "example-\(index)"
             row["id"] = .string(id)
+            // Ensure the model section still exceeds the limit without modes.
+            let sources: [JSONValue] = [.string("codex"), .string("claudeCode")]
+            row["sources"] = .array(sources)
+            row["perfStats"] = .array(sources.map { source in
+                var stats = example["perfStats"].items[0].object
+                stats["source"] = source
+                stats["n"] = .integer(64)
+                stats["latencyBins"] = .array((0..<64).map { .array([.integer($0), .integer(1)]) })
+                return .object(stats)
+            })
             ids.insert(id)
             return .object(row)
         }
         var raw = allDetails.sections
         raw["models"] = .array(items)
-        let details = try PreviewDetails(.object(raw), fields: all, catalog: ids, quotas: [])
+        let details = try PreviewDetails(.object(raw), fields: [.models, .sources, .performance], catalog: ids, quotas: nil)
         try session.accept(.example, details: details)
         let packet = try XCTUnwrap(session.receiver.report)
         XCTAssertLessThanOrEqual(packet.body.count, 16_384)

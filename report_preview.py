@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import time
+from collections import OrderedDict
 
-from local_activity import agent_rate, indexed_responses, live_sessions, recent_responses
+from local_activity import agent_rate, indexed_responses, live_sessions, recent_responses, response_identity
 
 from local_prices import BUNDLED
 from report_details import Details, FIELDS
@@ -21,7 +22,7 @@ class PreviewWindow:
         self._remote_revision = None
         self._online = set()
         self._since = {}
-        self._seen = {}
+        self._seen = OrderedDict()
         self._recent = {}
         self._last_active = None
         self._clear(0)
@@ -44,7 +45,7 @@ class PreviewWindow:
         if self.details:
             self.details.add(session, row, dict(zip(FIELDS, values)))
 
-    def sample(self, activity, remote, now, tick=None, *, interval=5, heartbeat=50, prices=BUNDLED):
+    def sample(self, activity, remote, now, tick=None, *, interval=5, heartbeat=50, prices=BUNDLED, max_models=16):
         tick = time.monotonic() if tick is None else tick
         active = {host: s for host, s in remote.items() if s.status == "online"}
         online = {None, *active}
@@ -77,7 +78,11 @@ class PreviewWindow:
                 # meter must never narrow that scope.
                 records = indexed_responses(sessions)
                 self._recent = recent_responses(records.values())
-            self._seen = {key: prior for key, prior in self._seen.items() if prior[0] >= now - 120}
+            # The two-minute eligibility cutoff is not a replay deadline.
+            # A late mirror may have a newer timestamp but the same response ID.
+            # Keep recent IDs across windows and prune older ones under pressure.
+            while len(self._seen) > 65_536 and next(iter(self._seen.values()))[0] < now - 120:
+                self._seen.popitem(last=False)
             for key, (session, row) in records.items():
                 if not row.final or row.end < now - 120 or row.end > now + 1 or key in self._seen:
                     continue
@@ -88,11 +93,12 @@ class PreviewWindow:
                 if session.source == "codex":
                     replaced = False
                     for old in session.replaced_legacy:
-                        original = (True, session.response_key(old))
+                        original = response_identity(session, old)
                         prior = self._seen.get(original)
                         if (prior and abs(prior[0] - row.end) <= 1
                                 and prior[1:] == (row.inputs, row.output)):
-                            self._seen.pop(original)
+                            # Retain a tombstone if only the old archive returns.
+                            self._seen[original] = (prior[0], None, None)
                             replaced = True
                             break
                     if replaced:
@@ -138,7 +144,7 @@ class PreviewWindow:
                                              totalTokS=round(self._peak_total, 1)),
                                    delta=self._delta)
             if self.details:
-                result["previewDetails"] = self.details.report()
+                result["previewDetails"] = self.details.report(max_models)
             self._clear(tick)
             if quiet >= 600:
                 self._last_active = None

@@ -110,7 +110,7 @@ def inventory(roots, sources, floor, namespace, known):
                         rows[fingerprint(k)] = [r.start, r.end, r.inputs, r.output, r.model, r.tier,
                                                 r.final, 0, r.cached, 0, r.writes, r.hour_writes]
                 files[key] = dict(signature=signature, source=session.source, child=session.child,
-                                  chatgpt_review=session.chatgpt_review,
+                                  chatgpt_review=session.chatgpt_review, local_runtime=session.local_runtime,
                                   created=session.created, incomplete=session.incomplete,
                                   replaced=[fingerprint(k) for k in session.replaced_legacy], responses=rows)
     if not available:

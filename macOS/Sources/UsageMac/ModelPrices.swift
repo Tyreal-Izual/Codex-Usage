@@ -15,23 +15,53 @@ enum PriceMode: String, CaseIterable, Identifiable {
 struct ModelPrice: Identifiable {
     let model: String
     let provider: String
+    let aliases: [String]
+    let free: Bool
+    let offPeak: Bool
     let above: Int
     let prices: JSONValue
     let until: String
     var id: String { "\(model)-\(above)" }
 
+    func matches(_ query: String) -> Bool {
+        query.isEmpty || model.localizedCaseInsensitiveContains(query)
+            || provider.localizedCaseInsensitiveContains(query)
+            || aliases.contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    private static func usesOffPeak(_ plan: JSONValue, utc: String, weekday: Int) -> Bool {
+        guard plan["prices"]["input"].number != nil else { return false }
+        let dates = plan["offPeakDates"].items
+        if dates.contains(where: { $0.text == String(utc.prefix(10)) }) { return true }
+        let days = plan["peakWeekdays"].items
+        if !days.isEmpty && !days.contains(where: { $0.number == Double(weekday) }) { return true }
+        let minute = String(utc.dropFirst(11).prefix(5))
+        return !plan["peakUtc"].items.contains {
+            let range = $0.text.split(separator: "-").map(String.init)
+            return range.count == 2 && range[0] <= minute && minute < range[1]
+        }
+    }
+
     static func rows(_ data: JSONValue, mode: PriceMode, now: Date) -> [ModelPrice] {
         let utc = String(now.ISO8601Format().prefix(16)) + "Z"
+        var calendar = Calendar(identifier: .iso8601)
+        calendar.timeZone = .gmt
+        let weekday = (calendar.component(.weekday, from: now) + 5) % 7 + 1
         var rows: [Self] = []
         for entry in data["models"].items {
+            let free = mode == .standard && entry["free"].flag == true
             let plan = mode == .standard ? entry : entry[mode.rawValue]
             let period = plan["periods"].items.first {
                 let start = $0["from"].text, end = $0["to"].text
                 return (start.isEmpty || start <= utc) && (end.isEmpty || utc < end)
             } ?? plan
-            guard period["prices"]["input"].number != nil else { continue }
-            for row in [period["prices"]] + period["tiers"].items {
+            let offPeak = usesOffPeak(period["offPeak"], utc: utc, weekday: weekday)
+            let rates = offPeak ? period["offPeak"] : period
+            guard free || rates["prices"]["input"].number != nil else { continue }
+            let aliases = entry["aliases"].items.map(\.text)
+            for row in [rates["prices"]] + rates["tiers"].items {
                 rows.append(Self(model: entry["id"].text, provider: entry["provider"].text,
+                                 aliases: aliases, free: free, offPeak: offPeak,
                                  above: Int(row["above"].number ?? 0), prices: row, until: period["to"].text))
             }
         }
@@ -39,6 +69,7 @@ struct ModelPrice: Identifiable {
     }
 
     func rate(_ field: String) -> String {
+        if free { return "0" }
         guard let n = prices[field].number else { return "—" }
         return n.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(0...6)))
     }
@@ -49,6 +80,10 @@ final class PriceBook {
     let model: DashboardModel
     private let defaults: UserDefaults
     private(set) var catalog: JSONValue
+    // Permit canonical IDs only. Aliases and raw routing labels stay local.
+    var reportModelIDs: Set<String> {
+        Set(catalog["models"].items.map { $0["id"].text })
+    }
     private(set) var loading = false
     private(set) var unavailable = false
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -207,9 +242,7 @@ struct PriceSettings: View {
 
     private func table(now: Date) -> some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rows = ModelPrice.rows(book.catalog, mode: mode, now: now).filter {
-            query.isEmpty || $0.model.localizedCaseInsensitiveContains(query) || $0.provider.localizedCaseInsensitiveContains(query)
-        }
+        let rows = ModelPrice.rows(book.catalog, mode: mode, now: now).filter { $0.matches(query) }
         let count = Set(rows.map(\.model)).count
         return VStack(spacing: 8) {
             HStack {
@@ -227,7 +260,12 @@ struct PriceSettings: View {
         Table(rows) {
             TableColumn(l.text("Model", "模型")) { row in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.model).lineLimit(1).truncationMode(.middle).help(row.model)
+                    Text(row.model).lineLimit(1).truncationMode(.middle)
+                        .help(([row.provider, row.model] + row.aliases).joined(separator: " · "))
+                    if row.free || row.offPeak {
+                        Text(row.free ? l.text("Free", "免费") : l.text("Off-peak", "低峰价"))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                     if row.above > 0 {
                         Text("> " + row.above.formatted() + " tokens").font(.caption2).foregroundStyle(.secondary)
                     }

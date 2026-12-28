@@ -336,8 +336,7 @@ final class ReportUploader {
             let entries = quotaEntries(at: now)
             let quotas = activeFields.contains(.quotas)
                 ? quotaCadence.due(entries, now: now, leaving: sample.frame?.activity == .leaving) : nil
-            let catalog = activeFields.contains(.models)
-                ? Set(monitor?.prices.catalog["models"].items.map { $0["id"].text } ?? []) : []
+            let catalog = activeFields.contains(.models) ? monitor?.prices.reportModelIDs ?? [] : []
             let (packet, dropped) = try signer.publicReport(sample, sequence: sequence + 1, now: now,
                 selected: activeFields, capabilities: client.capabilities, raw: next.details,
                 catalog: catalog, quotas: quotas)

@@ -98,12 +98,15 @@ struct AboutSettings: View {
             }
             UpdateSection(updates: updates, language: language)
             Section(language.text("Project", "项目信息")) {
+                Text(language.text("This version supports the GitHub rename from Codex-Usage to MultiAgent-Usage. The app stays Usage for Mac.",
+                                   "此版本支持 GitHub 仓库从 Codex-Usage 更名为 MultiAgent-Usage。应用仍叫 Usage for Mac。"))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 link(language.text("Source code", "项目源码"), "chevron.left.forwardslash.chevron.right",
-                     "https://github.com/Tyreal-Izual/Codex-Usage")
+                     UpdateRelease.project)
                 link(language.text("Privacy and limitations", "隐私与使用限制"), "hand.raised",
-                     "https://github.com/Tyreal-Izual/Codex-Usage/blob/main/docs/privacy.md")
+                     UpdateRelease.project + language.text("/blob/main/docs/privacy.md", "/blob/main/docs/privacy.zh-CN.md"))
                 link(language.text("MIT license", "MIT 许可证"), "doc.text",
-                     "https://github.com/Tyreal-Izual/Codex-Usage/blob/main/LICENCE")
+                     UpdateRelease.project + "/blob/main/LICENCE")
             }
             Section(language.text("Acknowledgments", "致谢与参考")) {
                 link("Agent Speed · zoefix", "gauge.with.dots.needle.50percent",

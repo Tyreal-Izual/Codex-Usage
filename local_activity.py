@@ -10,13 +10,23 @@ from typing import NamedTuple
 
 from activity_reader import Response, Session, TranscriptReader, zstd
 from local_performance import performance
-from local_prices import BUNDLED, CostParts, api_cost_parts, price_mode
+from local_prices import BUNDLED, CostParts, price_mode, response_cost
 from ssh_live import STALE_AFTER
 
 
 # The SSH watchdog and API still see a delayed host at three seconds.
 # The meter can hold its last observed contribution for one more window.
 DISPLAY_EXPIRY = STALE_AFTER + 3
+
+
+def source_family(source):
+    # Claude Code and Desktop can mirror one message. Independent clients
+    # must not collide just because they use the same response ID.
+    return "claude" if source == "desktop" else source
+
+
+def response_identity(session, key):
+    return source_family(session.source), session.response_key(key)
 
 
 def indexed_responses(sessions):
@@ -30,13 +40,12 @@ def indexed_responses(sessions):
     seen = {}
     ordered = sorted(sessions, key=lambda s: (s.child, s.created, s.path))
     # An archive copy may end just before the replacement arrived.
-    replaced = {session.response_key(key) for session in ordered for key in session.replaced_legacy}
+    replaced = {response_identity(s, k) for s in ordered for k in s.replaced_legacy}
     for session in ordered:
         for key, response in session.responses.items():
-            key = session.response_key(key)
-            if session.source == "codex" and key in replaced:
+            identity = response_identity(session, key)
+            if identity in replaced:
                 continue
-            identity = (session.source == "codex", key)
             prior = seen.get(identity)
             if not prior or rank(session, response) > rank(*prior):
                 seen[identity] = session, response
@@ -45,6 +54,26 @@ def indexed_responses(sessions):
 
 def unique_responses(sessions):
     return indexed_responses(sessions).values()
+
+
+def model_counts():
+    return dict(requests=0, inputs=0, output=0, timedOutput=0, seconds=0., cost=0., unknown=0, unfinished=0)
+
+
+def count_response(row, response, cost):
+    if not response.final:
+        row["unfinished"] += 1
+        return
+    row["requests"] += 1
+    row["inputs"] += response.inputs
+    row["output"] += response.output
+    if response.duration:
+        row["timedOutput"] += response.output
+        row["seconds"] += response.duration
+    if cost is None:
+        row["unknown"] += 1
+    else:
+        row["cost"] += sum(cost)
 
 
 def recent_responses(rows, recent=None):
@@ -89,6 +118,7 @@ class LiveDay:
         self.positions = {}
 
     def reset(self):
+        self.models = defaultdict(model_counts)
         self.totals = defaultdict(lambda: dict(inputs=0, output=0, requests=0, unfinished=0,
             cost=0., unknown=0, modes={}, costParts=dict.fromkeys(CostParts._fields, 0.)))
         self.seconds = self.measured = 0
@@ -112,7 +142,7 @@ class LiveDay:
             if previous != current or size < count:
                 return None
             for key in reversed(list(islice(reversed(session.responses), size - count))):
-                identity = (session.source == "codex", session.response_key(key))
+                identity = response_identity(session, key)
                 if identity in self.seen or identity in additions:
                     return None  # A duplicate can change ownership or price.
                 additions[identity] = session, session.responses[key]
@@ -130,7 +160,7 @@ class LiveDay:
             self.scoped = {key: defaultdict(float) for key in subsets}
             rows = indexed_responses(sessions)
             # Never resurrect a legacy counter when its precise copy arrived first.
-            self.seen.update((True, s.response_key(k)) for s in sessions for k in s.replaced_legacy)
+            self.seen.update(response_identity(s, k) for s in sessions for k in s.replaced_legacy)
         self.positions, self.scope = positions, scope
         self.seen.update(rows)
         # A disconnected copy may win the daily comparison, but never live speed.
@@ -168,8 +198,10 @@ class LiveDay:
             if r.end < midnight:
                 continue
             total = totals[session.source]
+            model = self.models[(session.source, *prices.identity(r.model))]
             if not r.final:
                 total["unfinished"] += 1
+                count_response(model, r, None)
                 continue
             total["inputs"] += r.inputs
             total["output"] += r.output
@@ -177,12 +209,11 @@ class LiveDay:
             # Reuse prices when an unrelated host appends a record. A revised
             # response is always a new object, so streamed partials reprice too.
             if getattr(r, "_priced_version", None) != prices.version:
-                r._mode = price_mode(r.model, r.tier or "")
-                r._cost = api_cost_parts(r.model, r.inputs, r.cached or 0, r.output, r.writes,
-                                         r.hour_writes, tier=r._mode, stamp=r.end, table=prices,
-                                         chatgpt_review=session.chatgpt_review)
+                r._mode = price_mode(r.model, r.tier or "", prices)
+                r._cost = response_cost(session, r, prices)
                 r._priced_version = prices.version
             tier, cost = r._mode, r._cost
+            count_response(model, r, cost)
             mode = total["modes"].setdefault(tier, dict(requests=0, unknown=0, cost=0.))
             mode["requests"] += 1
             if cost is None:
@@ -508,7 +539,10 @@ class LocalActivity(TranscriptReader):
             span = int(now) - start
             for i in range(min(300, math.ceil(span))):
                 estimated[-i-1] += ref * min(1, span-i)
-        return dict(snapshot, agents=agents, average=daily_average, history=[a+b for a, b in zip(history, estimated)],
+        # A breakdown of the same totals, never an extra source of requests.
+        models = [dict(counts, source=source, provider=provider, model=model)
+                  for (source, provider, model), counts in sorted(self.day.models.items())]
+        return dict(snapshot, models=models, agents=agents, average=daily_average, history=[a+b for a, b in zip(history, estimated)],
                     estimatedHistory=estimated)
 
 
