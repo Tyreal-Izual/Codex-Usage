@@ -155,13 +155,13 @@ class Details:
         ms = delta["measuredMs"]
         stats = self.stats[key]
         stats.update(n=1, outputSum=row.output, durationMsSum=ms)
-        if row.first and row.start <= row.first <= row.end:
+        if row.first and row.start <= row.first <= row.finished:
             self.bins[key][bisect_right(EDGES, rounded((row.first - row.start) * 1000))] += 1
         if min(row.reasoning, row.output) > 0:
             stats.update(reasonN=1, reasonOutput=min(row.reasoning, row.output), reasonDurationMsSum=ms)
         if row.inputs and row.cached is not None:
             stats.update(cacheN=1, cacheInput=row.inputs, cacheCached=min(row.cached, row.inputs))
-        self._interval(session.identity, key, row.end, ms)
+        self._interval(session.identity, key, row.finished, ms)
 
     def _tools(self, session, rows, since):
         occurrences = Counter()
@@ -177,7 +177,7 @@ class Details:
             if self.calls >= 100_000:
                 continue
             self.calls += 1
-            previous = next((r for r in rows if r.end <= tool.start), None)
+            previous = next((r for r in rows if r.finished <= tool.start), None)
             model = previous.model if previous else session.model
             key = self._model_key(session, model)
             duration = rounded((tool.end - tool.start) * 1000)
@@ -196,9 +196,9 @@ class Details:
         if "cost" in self.fields or "performance" in self.fields:
             cutoff = max(since, self.now - 3)
             for row in rows:
-                if row.end <= cutoff:
+                if row.finished <= cutoff:
                     break
-                overlap = max(0., min(self.now, row.end) - max(cutoff, row.end - row.duration))
+                overlap = max(0., min(self.now, row.finished) - max(cutoff, row.finished - row.duration))
                 weight = overlap / (3 * row.duration)
                 thinking += min(row.reasoning, row.output) * weight
                 if "cost" in self.fields:

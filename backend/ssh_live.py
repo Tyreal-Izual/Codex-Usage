@@ -76,13 +76,19 @@ def response(row):
     require(type(row) is list and (len(row) == 12 or len(row) >= 14))
     start, end, inputs, output, model, tier, final, first, cached, reasoning, writes, hour = row[:12]
     effort, recorded = row[12:14] or ("", False)
+    timing_end = None
+    if isinstance(row[-1], dict):
+        require(len(row) >= 15 and row[-1].keys() == {"timingEnd"})
+        timing_end = timestamp(row[-1]["timingEnd"])
+        require(not timing_end or timing_end >= timestamp(end))
+        row = row[:-1]
     aliases = tuple(digest(value) for value in row[14:])
     require(type(recorded) is bool)
     require(type(final) is bool)
     return Response(timestamp(start), timestamp(end), counter(inputs), counter(output),
                     text(model), text(tier), final, timestamp(first),
                     None if cached is None else counter(cached), counter(reasoning),
-                    counter(writes), counter(hour), text(effort), recorded, aliases)
+                    counter(writes), counter(hour), text(effort), recorded, aliases, timing_end)
 
 
 class ClockSamples:
@@ -117,7 +123,7 @@ def shifted(value, offset):
 
 def shift_response(row, offset):
     return replace(row, start=shifted(row.start, offset), end=shifted(row.end, offset),
-                   first=shifted(row.first, offset))
+                   first=shifted(row.first, offset), timing_end=shifted(row.timing_end, offset))
 
 
 def realign(session, change):

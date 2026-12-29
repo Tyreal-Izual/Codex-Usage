@@ -62,11 +62,18 @@ class Response:
     effort: str = ""
     recorded_tier: bool = False
     aliases: tuple[str, ...] = ()
+    # end is immutable for billing, day assignment and report eligibility.
+    # A zero timing endpoint means we have only a nonterminal content block.
+    timing_end: float | None = None
+
+    @property
+    def finished(self):
+        return self.end if self.timing_end is None else self.timing_end
 
     @property
     def duration(self):
-        if self.final and self.start and 0 <= self.end - self.start <= 900:
-            return max(0.5, self.end - self.start)
+        if self.final and self.start and self.finished and 0 <= self.finished - self.start <= 900:
+            return max(0.5, self.finished - self.start)
         return 0
 
 
@@ -90,10 +97,31 @@ def completion_timing(best, other):
     """Choose completion time independently of which copy has better usage."""
     timing = min((best, other), key=lambda r: (not r.final, r.end))
     aliases = tuple(dict.fromkeys(best.aliases + other.aliases))
+    # Copies of the same completion can have different numbers of blocks.
+    # Never take a later replay's timestamp as a continuation.
+    remainder = other if timing is best else best
+    if (remainder.final and remainder.timing_end and timing.start and remainder.start
+            and abs(remainder.end - timing.end) <= 1 and abs(remainder.start - timing.start) <= 1
+            and remainder.duration > timing.duration):
+        # Allow a small SSH clock calibration difference. Transfer only the
+        # duration, keeping the earlier accounting timestamp on its own clock.
+        timing = replace(timing, timing_end=timing.start + (remainder.finished - remainder.start))
     if best is timing and aliases == best.aliases:
         return best
     return replace(best, start=timing.start, end=timing.end, first=timing.first,
-                   final=timing.final, aliases=aliases)
+                   final=timing.final, aliases=aliases, timing_end=timing.timing_end)
+
+
+def wire_response(r, *, history=False):
+    """Anonymous local-to-Mac payload. Keep the original accounting timestamp."""
+    fields = [r.start, r.end, r.inputs, r.output, r.model, r.tier, r.final,
+              0 if history else r.first, r.cached, 0 if history else r.reasoning,
+              r.writes, r.hour_writes]
+    if not history or r.aliases or r.timing_end is not None:
+        fields.extend(["" if history else r.effort, False if history else r.recorded_tier, *r.aliases])
+    if r.timing_end is not None:
+        fields.append({"timingEnd": r.timing_end})
+    return fields
 
 
 class Session:
@@ -115,6 +143,10 @@ class Session:
         self.created = self.boundary = self.last = self.start = 0
         self.child = self.modern = self.streaming = self.entrypoint = False
         self.precise_start = False
+        self.has_api_starts = False
+        self.block_key = None
+        self.block_signatures = set()
+        self.delegated = set()
         self.turn_end = 0
         self.previous = None
         self.pending_legacy = None
@@ -389,7 +421,33 @@ class Session:
             if self.pending is not None:
                 self.pending.add(key)
 
+    def new_blocks(self, blocks):
+        # Only keep ephemeral signatures for the current reply. Repeated
+        # blocks with new log timestamps must not extend the timing span.
+        new = []
+        for block in map(obj, blocks):
+            kind = block.get("type")
+            if kind not in ("text", "tool_use", "server_tool_use"):
+                continue
+            signature = hash((kind, identifier(block.get("id")) or
+                              str(block.get("text") or block.get("input") or "")))
+            if signature not in self.block_signatures:
+                self.block_signatures.add(signature)
+                new.append(block)
+                if kind == "tool_use" and block.get("name") in ("Agent", "Task") and identifier(block.get("id")):
+                    self.delegated.add(block["id"])
+        return new
+
+    @staticmethod
+    def timing_block(blocks, stop):
+        # A tool_use stop reason can be copied to the preceding thinking and
+        # text rows. Wait for a real tool block before measuring that reply.
+        return any(b.get("type") in ("tool_use", "server_tool_use") or
+                   (stop != "tool_use" and b.get("type") == "text") for b in blocks)
+
     def end_claude_turn(self, stamp):
+        self.block_key = None
+        self.delegated.clear()
         self.phase, self.start, self.precise_start = "idle", 0, False
         self.turn_end = max(self.turn_end, stamp)
 
@@ -430,6 +488,8 @@ class Session:
                     self.earlier_completions.add(key)
                 pending = self.responses.pop(provisional, None)
                 if pending:
+                    if self.block_key == provisional:
+                        self.block_key = key
                     pending = replace(pending, aliases=aliases)
                     current = self.responses.get(key)
                     if current:
@@ -453,12 +513,21 @@ class Session:
                 self.earlier_completions.add(key)
             old = self.responses.get(key)
             if old and old.final:
-                # Freeze the first completion. Corrections may grow counters,
-                # but a replay cannot move a response to another date or end
-                # a later turn. Do not replay its tool blocks either.
-                usage = obj(msg.get("usage"))
-                updated = replace(old, **claude_counters(usage, old),
-                                  aliases=old.aliases or aliases,
+                # Grow counters once per message. Only distinct blocks from
+                # the still-current reply can refine the timing endpoint.
+                timing_end = old.timing_end
+                stop = msg.get("stop_reason")
+                if (key == self.block_key and stop is not None and old.end <= stamp
+                        and (not aliases or not old.aliases or aliases == old.aliases)
+                        and stamp - (old.start or old.end) <= 900):
+                    fresh = self.new_blocks(blocks)
+                    if self.timing_block(fresh, stop):
+                        timing_end = max(old.finished, stamp)
+                        self.last = max(self.last, stamp)
+                        for block in fresh:
+                            self.tools.consume(block, stamp)
+                updated = replace(old, **claude_counters(obj(msg.get("usage")), old),
+                                  timing_end=timing_end, aliases=old.aliases or aliases,
                                   model=old.model or label(msg.get("model")))
                 self.revise(key, old, updated)
                 return
@@ -477,16 +546,27 @@ class Session:
                 self.tools.consume(block, stamp)
 
         if kind == "api-request":
+            self.block_key = None
+            self.delegated.clear()
             self.begin(stamp)
-            self.precise_start = True
+            self.has_api_starts = self.precise_start = True
         elif kind == "user":
             interrupted = "[Request interrupted by user"
             if (row.get("toolEndsTurn") or label(content).startswith(interrupted)
                     or any(label(obj(b).get("text")).startswith(interrupted) for b in blocks)):
                 self.end_claude_turn(stamp)
             elif not self.precise_start:
+                results = [obj(b) for b in blocks if obj(b).get("type") == "tool_result"]
+                for result in results:
+                    self.delegated.discard(identifier(result.get("tool_use_id")))
+                if self.phase == "tools" and (self.has_api_starts or self.delegated):
+                    # A tool result is not a new model request. Explicit API
+                    # starts allow parallel parent generation to resume.
+                    return
+                self.block_key = None
+                self.delegated.clear()
                 self.begin(stamp)
-        elif kind == "system" and row.get("subtype") in ("api_error", "turn_duration"):
+        elif kind == "system" and row.get("subtype") in ("api_error", "turn_duration", "stop_hook_summary"):
             self.end_claude_turn(stamp)
         elif kind == "assistant":
             usage = obj(msg.get("usage"))
@@ -498,6 +578,13 @@ class Session:
             if "perTurnEffort" in row or "effort" in row or old is None:
                 self.effort = label(row.get("perTurnEffort") or row.get("effort"))
             stop = msg.get("stop_reason")
+            if key != self.block_key:
+                self.block_key = key
+                self.block_signatures.clear()
+            self.new_blocks(blocks)
+            timing_end = None
+            if stop is not None and blocks and not self.timing_block(map(obj, blocks), stop):
+                timing_end = 0.
             start = old.start if old else self.start
             if (usage or old) and stamp >= self.midnight - 1800:
                 tier = old.tier if old and "speed" not in usage else self.tier
@@ -510,7 +597,7 @@ class Session:
                     start, end, model=label(msg.get("model")) or (old.model if old else self.model), tier=tier,
                     effort=old.effort if old and "perTurnEffort" not in row and "effort" not in row else self.effort,
                     recorded_tier=bool(tier), aliases=aliases or (old.aliases if old else ()),
-                    final=stop is not None, first=min(old.first, stamp) if old else stamp,
+                    final=stop is not None, timing_end=timing_end, first=min(old.first, stamp) if old else stamp,
                     **claude_counters(usage, old))
                 self.changed = True
             self.precise_start = False
@@ -520,6 +607,7 @@ class Session:
                 self.phase, self.start = "generating", start or stamp
             else:
                 self.end_claude_turn(stamp)
+                self.block_key = key  # Later content blocks can share this stop marker.
 
 
 class TranscriptReader:

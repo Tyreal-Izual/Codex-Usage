@@ -15,7 +15,7 @@ import subprocess
 import sys
 import zlib
 
-from activity_reader import Session, fingerprint, zstd, READ_ERRORS
+from activity_reader import Session, fingerprint, wire_response, zstd, READ_ERRORS
 
 
 _ENVELOPE = re.compile(rb'^\{"timestamp":"([0-9TtZz: +.-]+)","type":"(\w+)","payload":\{"type":"(\w+)"')
@@ -107,10 +107,7 @@ def inventory(roots, sources, floor, namespace, known):
                 rows = {}
                 for k, r in session.responses.items():
                     if r.end >= floor:
-                        rows[fingerprint(k)] = [r.start, r.end, r.inputs, r.output, r.model, r.tier,
-                                                r.final, 0, r.cached, 0, r.writes, r.hour_writes]
-                        if r.aliases:
-                            rows[fingerprint(k)].extend(["", False, *r.aliases])
+                        rows[fingerprint(k)] = wire_response(r, history=True)
                 files[key] = dict(signature=signature, source=session.source, child=session.child,
                                   chatgpt_review=session.chatgpt_review, local_runtime=session.local_runtime,
                                   created=session.created, incomplete=session.incomplete,

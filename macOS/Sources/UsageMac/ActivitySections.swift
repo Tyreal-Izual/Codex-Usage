@@ -14,12 +14,12 @@ struct ActivityHero: View {
         let color = MeterPalette.spectrum(MeterPalette.heat(speed, scale: scale))
         let tier = SpeedScale.tier(speed, scale: scale)
         let animated = !reduceMotion && monitor.options.effects != .off
-        let value = monitor.onlineDeviceCount == 0 ? "—" : MeterPalette.speed(speed)
+        let value = monitor.onlineDeviceCount == 0 ? "—" : MeterPalette.liveSpeed(speed, estimated: reading.estimated)
         let tools = data["tools"].number ?? 0
         HStack(spacing: 20) {
             SpeedOrb(speed: speed, scale: scale, style: monitor.options.menuStyle,
                      light: monitor.lightDial, hero: true, effects: monitor.options.effects,
-                     language: lang, dots: reading.lights, completion: monitor.lastCompletion)
+                     language: lang, dots: reading.lights, completion: monitor.lastCompletion, estimated: reading.estimated)
                 .frame(width: 106, height: 106)
                 .contentShape(Circle())
                 .onHover { hovering = $0 }

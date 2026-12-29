@@ -270,6 +270,12 @@ A shared response identity prevents copied logs from doubling totals. For a lega
 
 [LiveDay](../backend/local_activity.py) accumulates confirmed requests, tier subtotals, measured rates and affected three-second peak windows on append. A replaced response, changed session identity or file inventory, ownership conflict, new day, online scope change or changed pricing triggers a full recomputation. Matching meter and reporting scopes reuse the active index and the last 120 seconds of potentially eligible responses. Report increments and consent remain private to each run. Unfinished Claude messages remain separate from confirmed request totals.
 
+### Claude timing
+
+The first completed usage record fixes the billing timestamp, daily bucket and response identity. For multi-block Claude responses, the meter tracks the last distinct text or tool block separately. Thinking-only records and text preceding an expected tool call do not provide a throughput sample. Only ephemeral block signatures for the current reply are compared locally. SSH sends the optional timing endpoint alongside the existing anonymous counters.
+
+A log with explicit API starts waits for the next start after tool use. Older logs track pending agent calls and can use a user event as a fallback. A speed marked `≈` includes an in-flight estimate. Charges and token deltas exclude estimates. In the reporting pipeline, a pre-terminal block can wait up to the two-minute eligibility cutoff for its tail. If no tail arrives, the next window counts its usage without measured time. Closed windows cannot be retracted.
+
 ### Neon cockpit
 
 [NeonController](../macOS/Sources/UsageMac/NeonController.swift) manages a nonactivating square panel with per-display positions. The dedicated `neonCockpit.v1` preference leaves meter and upload settings independent. [NeonBoard](../macOS/Sources/UsageMac/NeonBoard.swift) and the settings preview share one view. [NeonRanking](../macOS/Sources/UsageMac/NeonData.swift) keeps near ties stable, while [NeonArtwork](../macOS/Sources/UsageMac/NeonArtwork.swift) pauses its effects clock at idle or under Reduce Motion.

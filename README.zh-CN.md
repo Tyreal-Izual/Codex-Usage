@@ -34,7 +34,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.17
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.18
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
@@ -45,7 +45,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](docs/images/macos/orb-styles.png)
 
-> **[v0.3.17 · 构建 63](CHANGELOG.md#v0317)** 修复跨日修正和上报窗口中的重复计数，精简 SSH 传输。旧版每日历史缓存保留原文件，无需手动重建。
+> **[v0.3.18 · 构建 64](CHANGELOG.md#v0318)** 修正 Claude 分块回复和父任务等待期间的测速。含估算的速度用 `≈` 标记。
 
 ## 手动安装
 
@@ -101,6 +101,8 @@ open -b com.tyreal.codex-usage.mac --args --demo
 | Agent | 生成和执行工具时，彩色实心点轻闪。空闲时主任务显示灰色空心环，子任务显示灰色实心点，两者都不闪烁。悬停查看性能卡，点击固定，再点收起。可切换性能分数、相对速度和平均速度。 |
 | 今天 | 查看输出、含缓存的输入、请求数、平均速度和峰值。点「历史」按客户端查看最近最多 14 条本机日报。 |
 | 网络与系统 | 有流量时显示上下行网速。CPU 和内存仅在面板打开并启用对应项目时采样。 |
+
+**如何看测速**　例如 `≈275` 表示读数含生成中的估速。没有 `≈` 时，速度按日志中的输出与时间计算，包含等待首个输出的时间。坐舱任务名后的 `+1` 表示该行还包含一个子任务，展开后无需再将子任务加到组内合计。Claude 的 xhigh 表示推理强度，不是速度倍率。
 
 **速度**按最近 3 秒的输出计算，包含首字等待，并行请求相加。生成中会参考近期响应估速，收到用量记录后校正。实时统计覆盖「连接」中选定的设备，按此 Mac 的时区和请求结束时间归入今天。曲线跨午夜连续显示。无法解析完整日志行时，面板会提示统计可能不完整。主窗口的会话日期、归档范围和 SSH 去重规则不同，详见[统计口径](docs/development.md#data-boundaries)。
 

@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 
-from activity_reader import Session, TranscriptReader, fingerprint, obj
+from activity_reader import Session, TranscriptReader, fingerprint, obj, wire_response
 
 
 def display_name(value):
@@ -110,9 +110,7 @@ def metrics(session, reset):
     for key in keys:
         r = session.responses.get(key)
         if r is not None:
-            rows[fingerprint(key)] = [r.start, r.end, r.inputs, r.output, r.model, r.tier,
-                                      r.final, r.first, r.cached, r.reasoning,
-                                      r.writes, r.hour_writes, r.effort, r.recorded_tier, *r.aliases]
+            rows[fingerprint(key)] = wire_response(r)
     session.pending.clear()
     removed = [] if reset else [fingerprint(k) for k in session.removed]
     session.removed.clear()

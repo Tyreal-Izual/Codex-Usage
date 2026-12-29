@@ -101,9 +101,9 @@ def recent_responses(rows, recent=None):
                 touched.add(group)
     for group in touched:
         values = recent[group]
-        values.sort(key=lambda r: -r.end)
+        values.sort(key=lambda r: -r.finished)
         # Keep concurrent bursts even when more than twenty requests finish together.
-        del values[max(20, sum(r.end >= values[0].end - 3 for r in values)):]
+        del values[max(20, sum(r.finished >= values[0].finished - 3 for r in values)):]
     return recent
 
 
@@ -208,9 +208,9 @@ class LiveDay:
             duration = r.duration
             if duration:
                 # Chart time is a rolling window, independent of today's totals.
-                start = r.end - duration
-                for second in range(max(int(midnight) - 300, int(start)), math.ceil(r.end)):
-                    overlap = min(r.end, second + 1) - max(start, second)
+                start = r.finished - duration
+                for second in range(max(int(midnight) - 300, int(start)), math.ceil(r.finished)):
+                    overlap = min(r.finished, second + 1) - max(start, second)
                     contribution = r.output * overlap / duration
                     buckets[second] += contribution
                     if touched is not None:
@@ -269,7 +269,7 @@ def reference(recent, session, now, total=False):
                               ((session.host, "source", session.source), 1800, 10)]:
         if group == (session.host, "model", ""):
             continue
-        sample = [r for r in recent.get(group, [])[:limit] if r.end >= now - age]
+        sample = [r for r in recent.get(group, [])[:limit] if r.finished >= now - age]
         if sample:
             return sum(r.output + (r.inputs if total else 0) for r in sample) / sum(r.duration for r in sample)
     return None
@@ -279,12 +279,12 @@ def agent_rate(recent, session, phase, now, total=False, *, since=0.):
     rows = recent.get(session.identity, [])
     cutoff = max(now - 3, since)
     rate = sum((r.output + (r.inputs if total else 0))
-               * max(0, min(now, r.end) - max(cutoff, r.end - r.duration))
-               / r.duration for r in rows if r.end > cutoff) / 3
+               * max(0, min(now, r.finished) - max(cutoff, r.finished - r.duration))
+               / r.duration for r in rows if r.finished > cutoff) / 3
     ref = reference(recent, session, now, total)
     start, estimated = None, 0.
     if phase == "generating" and 0 < session.start < now and ref:
-        start = max(since, session.start, rows[0].end if rows else 0)
+        start = max(since, session.start, rows[0].finished if rows else 0)
         estimated = ref * min(3, max(0, now - start)) / 3
     return rate + estimated, estimated, start, ref
 
@@ -315,9 +315,9 @@ def live_rates(rows, now, estimating):
     partial = estimating
     priced = False
     for r in rows:
-        if r.end <= now - 3:
+        if r.finished <= now - 3:
             break
-        overlap = max(0, min(now, r.end) - max(now - 3, r.end - r.duration))
+        overlap = max(0, min(now, r.finished) - max(now - 3, r.finished - r.duration))
         if not overlap:
             continue
         weight = overlap / (3 * r.duration)
@@ -334,7 +334,7 @@ def cockpit_row(session, rows, phase, rate, now, metrics, estimating=False, deta
     rates = rates if rates is not None else live_rates(rows, now, estimating)
     row = dict(id=session.identity, parent=session.parent_identity, source=session.source,
                 host=session.host, project=session.project, model=session.model, effort=session.effort,
-                tier=session.request_tier or session.tier, phase=phase, speed=rate, last=session.last,
+                tier=session.request_tier or session.tier, phase=phase, speed=rate, estimated=estimating, last=session.last,
                 thinking=rates.thinking, spend=None if rates.partial else rates.spend,
                 score=metrics.get("score"))
     if session.identity == detail:
@@ -475,7 +475,7 @@ class LocalActivity(TranscriptReader):
             # The hover summary must also work in compact mode, without
             # returning project names or limiting the count to 12 visible rows.
             sources[s.source]["recentAgents"] = sources[s.source].get("recentAgents", 0) + 1
-            if start is not None:
+            if guess > 0:
                 if s.host not in held:
                     estimates.append((start, ref))
                 sources[s.source]["estimated"] = True
@@ -495,7 +495,8 @@ class LocalActivity(TranscriptReader):
                     if not compact:
                         scores[s.key] = metrics
                 if show_board:
-                    board_rows.append(cockpit_row(s, rows, phase, rate, observed, metrics, detail=detail, rates=rates))
+                    board_rows.append(cockpit_row(s, rows, phase, rate, observed, metrics,
+                                                  estimating=guess > 0, detail=detail, rates=rates))
                 if s.source in costs:
                     if rates.partial:
                         source["unpricedRate"] = True
@@ -511,15 +512,15 @@ class LocalActivity(TranscriptReader):
                         source[key] = max(source.get(key, 0), metrics["score"])
             if compact:
                 continue
-            average = ref if rows and rows[0].end >= now - 600 else None
+            average = ref if rows and rows[0].finished >= now - 600 else None
             daily = baseline.get((s.source, s.model))
-            same_model = [r for r in rows if r.model == s.model and r.end >= now - 600][:3]
+            same_model = [r for r in rows if r.model == s.model and r.finished >= now - 600][:3]
             relative = None
             if daily and daily[2] >= 3 and daily[0] and same_model and s.model:
                 speed = sum(r.output for r in same_model) / sum(r.duration for r in same_model)
                 relative = speed * daily[1] / daily[0]
             agents.append(dict(id=s.key, source=s.source, host=s.host, project=s.project, model=s.model, effort=s.effort,
-                               child=s.child, phase=phase, last=s.last, speed=rate,
+                               child=s.child, phase=phase, last=s.last, speed=rate, estimated=guess > 0,
                                tier=s.request_tier or s.tier, average=average, relative=relative))
         snapshot = dict(sources=sources, generating=generating, tools=tools,
                         priceVersion=prices.version, priceDate=prices.updated,

@@ -205,7 +205,15 @@ class PreviewWindow:
         if quiet >= 600 or elapsed >= (interval if quiet < 15 else max(interval, heartbeat)):
             # Fold once, after all aliases known at the cutoff. Sources,
             # model tiers, cost and performance see the exact same winners.
+            # Claude can attach the full usage to a thinking block before
+            # its text/tool blocks arrive. Keep one pending contribution until
+            # the tail arrives or the eligibility window expires. On expiry
+            # account once as untimed, never invent measured milliseconds.
+            awaiting = {}
             for key, (owner, row) in self._pending.items():
+                if row.timing_end == 0 and now - row.end < 120:
+                    awaiting[key] = owner, row
+                    continue
                 self._seen[key] = self._add(owner, row, self._seen.get(key))
             result["frame"] = dict(windowMs=round(elapsed*1000),
                                    activity="leaving" if quiet >= 600 else "idle" if quiet >= 15 else "active",
@@ -215,6 +223,7 @@ class PreviewWindow:
             if self.details:
                 result["previewDetails"] = self.details.report(max_models)
             self._clear(tick)
+            self._pending = awaiting
             if quiet >= 600:
                 self._last_active = None
         return result

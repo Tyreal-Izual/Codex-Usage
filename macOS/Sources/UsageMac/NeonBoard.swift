@@ -147,7 +147,7 @@ struct NeonBoard: View {
     }
 
     private var hero: some View {
-        let number = value.available ? NeonRankFormat.speed(value.speed, idle: "0") : "—"
+        let number = value.available ? NeonRankFormat.speed(value.speed, idle: "0", estimated: value.estimated) : "—"
         let speedDetail = value.available ? NeonRankFormat.fullSpeed(value.speed, l) + " · " : ""
         let font = NSFont.monospacedDigitSystemFont(ofSize: size.digits, weight: .bold)
         let measured = ceil((number as NSString).size(withAttributes: [.font: font]).width) + 2
@@ -278,7 +278,7 @@ struct NeonBoard: View {
             }
             Spacer()
             if options.performance { Text(l.text("PERF", "性能")).frame(width: NeonRankFormat.width, alignment: .trailing) }
-            Text("tok/s").frame(width: NeonRankFormat.width, alignment: .trailing)
+            Text("tok/s").frame(width: NeonRankFormat.speedWidth, alignment: .trailing)
         }.padding(.horizontal,5).font(.system(size:9,weight:.semibold,design:.monospaced)).foregroundStyle(ink.dim)
     }
 

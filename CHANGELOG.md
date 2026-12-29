@@ -2,6 +2,24 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases)
 
+## v0.3.18
+
+**Apple silicon · macOS 14.4+ · Build 64**
+
+### English
+
+- Claude speed now uses the last distinct output block of a reply. Repeated token totals on thinking, text and tool blocks count once. The original accounting day and pricing timestamp stay fixed.
+- A parent waiting for delegated work no longer adds a speculative speed when tools return. A new API request can still run alongside a child.
+- The menu bar, floating meters and cockpit mark readings that include an estimate with `≈`. A cockpit group includes its child speeds.
+- Live SSH, history, performance, local simulation and optional reporting share the corrected timing. No history rebuild is required.
+
+### 简体中文
+
+- Claude 测速采用同一回复最后一个有效输出块的时间。思考、正文和工具块携带的重复用量只计一次，原记账日期和计价时间保持不变。
+- 父任务等待子任务时停止叠加估速。父任务发起新的 API 请求后，仍可与子任务并行计速。
+- 菜单栏、悬浮球和坐舱用 `≈` 标记包含估算的速度。坐舱任务组显示父子任务合计。
+- SSH、历史速度、性能评分、本机模拟和可选上报使用相同计时规则，升级无需重建历史。
+
 ## v0.3.17
 
 **Apple silicon · macOS 14.4+ · Build 63**

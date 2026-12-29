@@ -19,6 +19,10 @@ enum MeterPalette {
     }
 
     static func speed(_ rate: Double) -> String { SpeedScale.format(rate) }
+
+    static func liveSpeed(_ rate: Double, estimated: Bool) -> String {
+        (estimated && rate > 0 ? "≈" : "") + speed(rate)
+    }
 }
 
 struct OrbSummary: Equatable {
@@ -109,7 +113,7 @@ struct SpeedOrb: View {
     private var showInfo: Bool { available && (traffic.active || auxiliary == .performance) }
     private var valueLabel: String {
         guard available else { return "—" }
-        return costUnit ? information.rateLabel : MeterPalette.speed(speed)
+        return costUnit ? information.rateLabel : MeterPalette.liveSpeed(speed, estimated: estimated)
     }
     private var unit: String { costUnit ? "$/s" : "tok/s" }
     private var idleSweep: Bool { animated && available && floating && style == "led" && heat == 0 && !coasting }

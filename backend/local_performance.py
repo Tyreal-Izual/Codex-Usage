@@ -96,12 +96,12 @@ def active_time(intervals):
 
 def performance(rows, tools, now):
     """Input is deduplicated, newest first, and already filtered to timed responses."""
-    sample = [r for r in rows if now - 1800 <= r.end <= now][:20]
+    sample = [r for r in rows if now - 1800 <= r.finished <= now][:20]
     n = len(sample)
     result = {"samples": n, "metrics": {}}
     if not n:
         return result
-    intervals = [(r.end - r.duration, r.end) for r in sample]
+    intervals = [(r.finished - r.duration, r.finished) for r in sample]
     start = min(s for s, _ in intervals)
     completed = [t for t in tools.calls.values() if t.end is not None and t.start >= start
                  and t.end <= now and 0 <= t.end - t.start <= 900]
@@ -136,7 +136,7 @@ def performance(rows, tools, now):
 
     rate = sum(r.output for r in sample) / sum(r.duration for r in sample)
     add("output", rate, rate / 50, .30)
-    latency = [(r.first - r.start) * 1000 for r in sample if r.first and r.start <= r.first <= r.end]
+    latency = [(r.first - r.start) * 1000 for r in sample if r.first and r.start <= r.first <= r.finished]
     if len(latency) >= 3:
         delay = median(latency)
         add("latency", delay, 5000 / max(250, delay), .20)

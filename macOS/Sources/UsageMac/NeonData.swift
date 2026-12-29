@@ -96,6 +96,7 @@ struct NeonAgent: Identifiable, Equatable {
     var phase: String
     var speed: Double
     var score: Double?
+    var estimated = false
     var last: Double = 0
     var subtitleHost = ""
     var contributor: String?
@@ -149,7 +150,8 @@ struct NeonReading: Equatable {
             return NeonAgent(id: row["id"].text, parent: row["parent"].text,
                              source: source, name: label.title, model: row["model"].text,
                              effort: row["effort"].text, tier: row["tier"].text, phase: row["phase"].text,
-                             speed: row["speed"].number ?? 0, score: row["score"].number, last: row["last"].number ?? 0,
+                             speed: row["speed"].number ?? 0, score: row["score"].number,
+                             estimated: row["estimated"].flag == true, last: row["last"].number ?? 0,
                              subtitleHost: label.subtitleHost)
         }
         return Self(speed: b["speed"].number ?? 0, peak: b["peak"].number ?? 0,
@@ -175,6 +177,7 @@ struct NeonReading: Equatable {
             if item.id != root.id {
                 group.children.append(item)
                 group.speed += item.speed
+                group.estimated = group.estimated || item.estimated
                 if item.phase == "generating" || (item.phase == "tools" && group.phase == "idle") {
                     group.phase = item.phase
                 }

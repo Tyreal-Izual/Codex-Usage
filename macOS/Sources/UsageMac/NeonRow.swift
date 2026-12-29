@@ -8,6 +8,7 @@ struct NeonPass {
 /// Four monospaced digits, shared by the cockpit readout and its ranking.
 enum NeonRankFormat {
     static let width: CGFloat = 30
+    static let speedWidth: CGFloat = 38  // Reserve the estimate sign without shifting the columns.
 
     static func number(_ value: Double?) -> String {
         guard let value, value.isFinite, value >= 0 else { return "—" }
@@ -22,10 +23,10 @@ enum NeonRankFormat {
         return "1P+"
     }
 
-    static func speed(_ rate: Double, idle: String = "—") -> String {
+    static func speed(_ rate: Double, idle: String = "—", estimated: Bool = false) -> String {
         guard rate.isFinite, rate >= 0 else { return "—" }
         if rate == 0 { return idle }
-        return rate < 9.95 ? MeterPalette.speed(rate) : number(rate)
+        return (estimated ? "≈" : "") + (rate < 9.95 ? MeterPalette.speed(rate) : number(rate))
     }
 
     static func fullSpeed(_ rate: Double, _ language: Language) -> String {
@@ -70,11 +71,11 @@ struct NeonRow: View {
                     .foregroundStyle(row.working ? ink.score : ink.dim)
                     .minimumScaleFactor(0.7).frame(width: NeonRankFormat.width, alignment: .trailing)
             }
-            Text(NeonRankFormat.speed(row.speed))
+            Text(NeonRankFormat.speed(row.speed, estimated: row.estimated))
                 .font(.system(size:12,weight:.bold,design:.monospaced))
                 .contentTransition(.numericText(value:row.speed))
                 .foregroundStyle(row.speed > 0 ? (passed ? ink.gold : ink.primary) : ink.dim)
-                .minimumScaleFactor(0.78).frame(width: NeonRankFormat.width, alignment: .trailing)
+                .minimumScaleFactor(0.78).frame(width: NeonRankFormat.speedWidth, alignment: .trailing)
         }
         .frame(height:height)
         .padding(.horizontal,5)
@@ -111,6 +112,9 @@ struct NeonRow: View {
         .help([row.name, row.subtitleHost, MeterPalette.name(row.source), row.model, row.effort, row.tier,
                showPerformance ? row.score.map { "PERF " + String(format: "%.0f", $0.rounded()) } ?? "" : "",
                NeonRankFormat.fullSpeed(row.speed, language),
+               row.estimated ? language.text("Includes an in-flight estimate", "含正在生成的估速")
+                             : language.text("Measured over three seconds", "近三秒实测"),
+               row.children.isEmpty ? "" : language.text("Group total including subagents", "组内合计，含子任务"),
                row.children.isEmpty ? "" : expanded ? language.text("Collapse subagents", "收起子任务") : language.text("Click to show subagents","点击展开子任务")].filter { !$0.isEmpty }.joined(separator:" · "))
     }
 
