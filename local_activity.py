@@ -230,7 +230,8 @@ class LiveDay:
             cost = r._cost if r.final else None
             count_response(total, r, cost)
             if include_models:
-                count_response(self.models[session.source, *prices.identity(r.model)], r, cost)
+                model_key = (session.source, *prices.identity(r.model))
+                count_response(self.models[model_key], r, cost)
             if not r.final:
                 continue
             tier = r._mode
