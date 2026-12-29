@@ -44,10 +44,17 @@ jobs:
         run: |
           source scripts/xcode_env.sh
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-      - name: Native app and pipe integration tests
-        run: swift test --package-path macOS --scratch-path .build/swift
+      - name: Native app, pipe and cross-language report tests
         env:
           USAGE_PYTHON: ${{ env.pythonLocation }}/bin/python3
+          USAGE_TEST_MODEL_WINDOWS: ${{ runner.temp }}/model-windows.json
+          USAGE_TEST_PUBLIC_FIXTURES: ${{ runner.temp }}/report-fixtures
+        run: |
+          mkdir -p "$USAGE_TEST_PUBLIC_FIXTURES"
+          python3 -B -m unittest test_report_models.ModelWindowTests.test_real_windows_cover_entire_catalogue_without_replaying_mirrors
+          swift test --package-path macOS --scratch-path .build/swift
+          python3 -m pip install jsonschema==4.26.0
+          python3 -B scripts/check_report_schema.py "$USAGE_TEST_PUBLIC_FIXTURES"
       - name: Build self-contained app
         if: matrix.python == '3.14'
         run: ./scripts/build_macos.sh

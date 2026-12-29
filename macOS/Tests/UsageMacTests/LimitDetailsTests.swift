@@ -46,29 +46,13 @@ final class LimitDetailsTests: XCTestCase {
         XCTAssertEqual(LimitFormatting.resetWeekday(date, language: .en, timeZone: shanghai), "Sat")
     }
 
-    func testMenuShowsWeeklyOnlyAccountsForEitherPayloadShape() {
+    func testWeeklyOnlyAccountsForEitherPayloadShape() {
         let weekly: JSONValue = .object(["used_percent": .number(32)])
         for key in ["primary_window", "secondary_window"] {
             let windows = LimitWindows(.object([key: weekly]))
-            XCTAssertEqual(LimitFormatting.menuSummary(provider: "Codex",
-                primaryUsed: windows.primary["used_percent"].number,
-                weeklyUsed: windows.weekly["used_percent"].number, language: .en), "Codex · Weekly · 68% left")
+            XCTAssertNil(windows.primary["used_percent"].number)
+            XCTAssertEqual(windows.weekly["used_percent"].number, 32)
         }
-    }
-
-    func testMenuKeepsZeroUsageAndPrefersShortWindow() {
-        XCTAssertEqual(LimitFormatting.menuSummary(provider: "Codex", primaryUsed: 0, weeklyUsed: 40, language: .en),
-                       "Codex · 5-hour · 100% left")
-        XCTAssertEqual(LimitFormatting.menuSummary(provider: "Claude", primaryUsed: 100, weeklyUsed: 40, language: .zh),
-                       "Claude · 5 小时 · 0% 剩余")
-    }
-
-    func testMenuSkipsInvalidWindowsAndClampsPercentage() {
-        XCTAssertNil(LimitFormatting.menuSummary(provider: "Codex", primaryUsed: nil, weeklyUsed: .nan, language: .en))
-        XCTAssertEqual(LimitFormatting.menuSummary(provider: "Claude", primaryUsed: .infinity, weeklyUsed: 120, language: .en),
-                       "Claude · Weekly · 0% left")
-        XCTAssertEqual(LimitFormatting.menuSummary(provider: "Codex", primaryUsed: -10, weeklyUsed: nil, language: .en),
-                       "Codex · 5-hour · 100% left")
     }
 
     func testMissingFlagsAreNotDisplayedAsFalseAndStringBalancesAreFormatted() {

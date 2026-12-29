@@ -79,11 +79,14 @@ final class LocalMonitorTests: XCTestCase {
         XCTAssertTrue(rows.filter(\.free).allSatisfy { $0.rate("output") == "0" })
         XCTAssertEqual(Set(rows.filter { $0.matches("Gemini 3.1 Pro (High)") }.map(\.model)), ["gemini-3.1-pro-preview"])
         XCTAssertEqual(rows.first { $0.model == "deepseek-v4-pro" }?.rate("output"), "3.96")
-        for delta: TimeInterval in [-1, 10800, 432000] {
-            let off = ModelPrice.rows(data, mode: .standard, now: monday.addingTimeInterval(delta))
-            let pro = try XCTUnwrap(off.first { $0.model == "deepseek-v4-pro" })
-            XCTAssertTrue(pro.offPeak)
-            XCTAssertEqual(pro.rate("output"), "1.98")
+        let fixture = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/price-windows.json"))
+        for row in try JSONDecoder().decode([JSONValue].self, from: fixture) {
+            let utc = row["utc"].text
+            let date = try XCTUnwrap(ISO8601DateFormatter().date(from: String(utc.dropLast()) + ":00Z"))
+            let prices = ModelPrice.rows(data, mode: .standard, now: date)
+            let pro = try XCTUnwrap(prices.first { $0.model == "deepseek-v4-pro" })
+            XCTAssertEqual(pro.prices["output"].number, row["output"].number, utc)
+            XCTAssertEqual(pro.offPeak, row["output"].number == 1.98, utc)
         }
     }
 

@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from claude_session_usage import (TOKEN_FIELDS, TOTAL_FIELD, UsageCounts, UsageRecord, finite_number,
-                                 file_scoped_key, merge_record, parse_timestamp, scan_file)
+                                 collapse_requests, file_scoped_key, merge_record, parse_timestamp, scan_file)
 from usage_common import local_now_text, resolve_claude_home, resolve_snapshot_path, find_claude_binary
 
 
@@ -131,6 +131,7 @@ def local_usage_records(claude_home: Path) -> tuple[dict[str, UsageRecord], dict
                 key = file_scoped_key(record.key, record.session_file)
                 duplicate_rows += merge_record(unique, key, record)
 
+    duplicate_rows += collapse_requests(unique)
     return unique, {
         "available": projects_dir.is_dir(), "projects_dir": str(projects_dir), "session_files": len(files),
         "jsonl_lines_scanned": lines_seen, "parse_or_read_errors": parse_errors,

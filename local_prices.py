@@ -353,7 +353,8 @@ class PriceStore:
             # and version. Discard that cache and allow an immediate full sync.
             data = saved.get("table")
             if (isinstance(data, dict) and isinstance(data.get("models"), list)
-                    and data["models"] and all(isinstance(m, dict) and m.get("provider") in LEGACY_CACHE_PROVIDERS
+                    and data["models"] and all(isinstance(m, dict) and isinstance(m.get("provider"), str)
+                                               and m["provider"] in LEGACY_CACHE_PROVIDERS
                                                for m in data["models"])):
                 return
             candidate = PriceTable(data)

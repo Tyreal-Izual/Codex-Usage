@@ -160,7 +160,7 @@ Choose **Settings → Effects → Vehicle** and press **Preview effects**. The l
 
 ## Historical screenshots
 
-The links below preserve the previous [web](../WEB_DASHBOARD.md) and [CLI](../README_OLD.md) layouts. See [Radar rules](radar.md) for currently supported scores.
+The links below preserve the previous [web](web-dashboard.md) and [CLI](cli.md) layouts. See [Radar rules](radar.md) for currently supported scores.
 
 | Web view | Historical image |
 | --- | --- |

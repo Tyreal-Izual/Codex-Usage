@@ -1,8 +1,8 @@
 # Legacy Codex CLI reference
 
-[Mac app](README.md) · [中文指南](README.zh-CN.md) · [Legacy web interface](WEB_DASHBOARD.md)
+[Mac app](../README.md) · [中文指南](../README.zh-CN.md) · [Legacy web interface](web-dashboard.md)
 
-Run these commands at the checkout root with Python 3.10 or later. The CLI produces snapshots. Use the [Mac app](README.md#live-activity-and-floating-meter) for live speed, independent meters and performance cards. Splitting a meter leaves CLI totals, SSH targets and export settings unchanged.
+Run these commands at the checkout root with Python 3.10 or later. The CLI produces snapshots. Use the [Mac app](../README.md#live-activity-and-floating-meter) for live speed, independent meters and performance cards. Splitting a meter leaves CLI totals, SSH targets and export settings unchanged.
 
 ## Reports
 
@@ -15,7 +15,7 @@ Run these commands at the checkout root with Python 3.10 or later. The CLI produ
 | `python3 codex_usage.py online-usage` | Signed-in account limits and profile |
 | `python3 codex_usage.py resets --warn-days 14` | Reset credits and expiry warnings |
 | `python3 codex_usage.py api-usage --group-by model` | Organization API usage with `OPENAI_ADMIN_KEY` |
-| `python3 claude_usage.py --json --days 30` | Claude history and available local [limit snapshot](docs/claude-setup.md) |
+| `python3 claude_usage.py --json --days 30` | Claude history and available local [limit snapshot](claude-setup.md) |
 
 With no command, `codex_usage.py` opens the menu if both input and output are terminals. Redirecting either selects `all`, which includes online queries. Choose `local-usage` explicitly for an offline Codex check.
 
@@ -45,4 +45,4 @@ HELPER="$APP/Contents/Resources/helper/usage-helper"
 "$HELPER" --codex export --report local-usage --format json --output-dir ./exports
 ```
 
-[Configuration](docs/development.md#configuration) · [Data scope](docs/development.md#data-boundaries) · [Privacy](docs/privacy.md) · [Historical screenshots](docs/screenshots.md#historical-screenshots) · [License](LICENCE)
+[Configuration](development.md#configuration) · [Data scope](development.md#data-boundaries) · [Privacy](privacy.md) · [Historical screenshots](screenshots.md#historical-screenshots) · [License](../LICENCE)

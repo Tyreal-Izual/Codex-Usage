@@ -539,6 +539,11 @@ final class LocalMonitor {
                                                       orbs: query, previewSections: uploader.enabled ? uploader.activeFields :
                                                         (simulation.enabled ? simulation.fields : []))
             }
+            // The helper can start with a newer validated disk catalogue.
+            // Read it without a network refresh before checking report IDs.
+            if let version = value["priceVersion"].number, version != prices.catalog["version"].number {
+                await prices.load()
+            }
             guard !Task.isCancelled, previewID == reportingRun, selection == model.sources,
                   configuredHosts == model.sshHosts else { return }
             // A change of presentation cannot discard the all-device report.

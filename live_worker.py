@@ -112,8 +112,9 @@ def metrics(session, reset):
         if r is not None:
             rows[fingerprint(key)] = [r.start, r.end, r.inputs, r.output, r.model, r.tier,
                                       r.final, r.first, r.cached, r.reasoning,
-                                      r.writes, r.hour_writes, r.effort, r.recorded_tier]
+                                      r.writes, r.hour_writes, r.effort, r.recorded_tier, *r.aliases]
     session.pending.clear()
+    session.rekeyed = False
     # Only equality within this bounded sample matters. Never forward tool
     # names, argument hashes, call IDs, command text, file or project names.
     groups = {}
@@ -151,7 +152,7 @@ class Stream:
             prior, signature = self.previous.get(session.key, (None, None))
             current[session.key] = (session, session.signature)
             if prior is not session or signature != session.signature or session.pending or (session.child and self.board != board):
-                files[session.key] = metrics(session, prior is not session)
+                files[session.key] = metrics(session, prior is not session or session.rekeyed)
                 if board and session.parent_identity:
                     files[session.key]["parent"] = session.parent_identity
         self.board = board

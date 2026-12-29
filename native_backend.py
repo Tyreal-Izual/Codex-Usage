@@ -154,7 +154,7 @@ class NativeBackend:
                 local=request.get("live_local") is not False, scan_for_mock=preview is not None, board=board,
                 detail=request.get("boardDetail") if board else None,
                 orbs=request["orbScopes"][:8] if isinstance(request.get("orbScopes"), list) else (),
-                orb_metrics=request.get("orbMetrics"))
+                orb_metrics=request.get("orbMetrics"), include_models=request.get("includeModels") is not False)
             if preview is not None:
                 snapshot["mock"] = preview.sample(self.activity, remote, snapshot["timestamp"],
                     prices=self.prices.table,

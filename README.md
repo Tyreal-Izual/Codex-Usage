@@ -34,18 +34,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.15
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.16
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
 
 </details>
 
-[Download for Apple silicon](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.15) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
+[Download for Apple silicon](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
 ![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
 
-> **[v0.3.15 · Build 61](CHANGELOG.md#v0315)** supports both repository names, adds optional menu bar startup at login and recognizes 214 models across 13 providers in local estimates, simulations and opt-in reports.
+> **[v0.3.16 · Build 62](CHANGELOG.md#v0316)** fixes double counting on midnight replays and late IDs, aligns simulated and public report deltas, and reduces menu traffic.
 
 ## Download
 
@@ -114,6 +114,9 @@ Choose **Rebuild** beside the saved-day notice to replace the saved totals for t
 
 **Live** shows the last **2 minutes** by default. Right-click the cockpit and choose **Live chart range** or use **Settings → Floating windows → Neon cockpit → Readouts**. Choose 30 seconds, 1 minute, 2 minutes or 5 minutes. The floating and docked views share the saved range.
 
+<details>
+<summary>Layout, full-screen docking and controls</summary>
+
 The dashed line marks the time-weighted **Avg** over the observed part of the chart. **Max** is the highest rate on the visible line. The footer’s **Peak** tracks today's measured high. Hover to see an earlier rate and its age. A new trace fills as readings arrive. Changing the source or contributing devices, losing data or a gap over four seconds starts a fresh trace.
 
 **Manual placement** · With the cockpit enabled, click **Float cockpit** next to Refresh in the full-screen Overview toolbar. Click **Dock cockpit** in the same spot to restore automatic docking. You can also toggle **Auto-dock in full screen** in the cockpit’s context menu or under **Settings → Floating windows → Neon cockpit**. Usage remembers your choice on this Mac.
@@ -136,9 +139,14 @@ The vehicle beside the speed follows the same scale as the floating meter. When 
 
 A badge like `▲2` shows places gained. Large subagent groups open in a scrollable list. Hover over a live scored row or the top score to inspect the contributing agent. Hover over the speed to check whether it includes estimates. When cost cannot yet be measured, the rate shows a dash.
 
+</details>
+
 ## Live activity and floating meter
 
 Open [**Settings → Floating windows → Floating meter**](img/macos/meters-en.png) with `⌘,`. Turn on **Enable meters**. Start with one combined meter or use **+** to create another. The picker beside the switch chooses which meter you are editing. Your existing meter keeps its settings when you upgrade.
+
+<details>
+<summary>Meter actions, appearance and effects</summary>
 
 | Action | Result |
 | --- | --- |
@@ -173,9 +181,14 @@ Idle time, sleep and time away count on the next reading. **Fixed** pauses the c
 - Click-through disables hover, clicks and dragging. Turn it off for the selected meter in Settings. **Reset position** moves it to the focused screen. Changing keyboard focus alone leaves the meter in place.
 - All Mac traffic can wake a meter for unrelated downloads. Claude Code and Desktop share one process counter. Transfer rows disappear when traffic stops.
 
+</details>
+
 ## Costs and network traffic
 
 **Click a price for its breakdown.** A source row shows that source's estimate for today. **Today → API equivalent** combines enabled sources on the selected live devices. Usage multiplies each category's token count by its USD price per million and divides by one million. Uncached input, cache reads, cache writes and output are priced separately. Rounding happens after aggregation.
+
+<details>
+<summary>Prices, estimates and network details</summary>
 
 Use **Settings → Prices** to search by model ID, alias or provider. Scroll inside the [table](img/macos/prices-compact-en.png) to browse models. Scroll outside it to reach the other controls in a short window. Switch between Standard, Fast and Ultrafast to see prices, long-context thresholds and temporary rates. Usage checks whether an update is due about one minute after launch and every 24 hours thereafter. You can disable automatic checks or select **Check now**. If an update fails, Usage keeps the last valid cache or [bundled price table](model-prices.json). The next live read after an update reprices today's requests.
 
@@ -198,11 +211,16 @@ Pricing recognizes known provider prefixes, version aliases and context suffixes
 
 **Settings → Network traffic** separates Mac interface rates from agent process samples. Mac rates already include agent traffic and other apps. Both Claude clients share one process counter. Totals cover observed samples and can reset after a source change or a gap. Turn off process sampling to keep only Mac rates and disable network wake-up. Re-enabling it establishes a fresh baseline and excludes traffic while paused.
 
+</details>
+
 ## Settings and shortcuts
 
 Usage saves the initial settings on this Mac at first launch and saves changes as you make them. App updates keep saved choices. If an older installation has no saved source list, Usage detects local clients again with Isambard off by default. Public sharing, local simulation and local preview fields start off each time. Demo mode never saves preferences.
 
 Press `⌘,` to open Settings. Use the native toolbar at the top to switch between ten panes. The window fits each pane and scrolls when space runs out. Settings follows the macOS light or dark appearance. Switching panes preserves scroll positions and any unsubmitted SSH host entry.
+
+<details>
+<summary>All settings pages and shortcuts</summary>
 
 | Settings page | Controls and information |
 | --- | --- |
@@ -227,13 +245,20 @@ Click the offline count next to **Usage history** to see which devices are missi
 - **Export** saves current reports, update times and errors as JSON. The panel copy button copies only the time, input, output and request count.
 - Closing the main window leaves Usage running. Press `⌘Q` to quit. To pause live log reads, close the panel and turn off the menu bar rate, floating meter, neon cockpit and API reporting or simulation. See [privacy and limitations](docs/privacy.md).
 
+</details>
+
 ## API reporting and previews
 
 **Public sharing starts off on every launch.** Use **Settings → API** to edit the public nickname and copy the stable `deviceId`. Neither editing nor copying triggers registration. Edit the name while sharing is off. The next confirmed start applies it to the same identity.
 
 Use **Test with sample data** or **Simulate locally** for in-memory verification. Neither mode contacts the leaderboard. Demo mode blocks public sharing.
 
+If output rises from 100 to 150 on a completed request, the next report adds 50 tokens and zero requests. Corrections apply to requests already counted in this run and still within the two-minute sampling window. Starting or reconnecting never backfills earlier activity.
+
 **Model reporting.** Local simulation and confirmed public reports recognize all 214 bundled model IDs, including third-party models recorded in Codex and Claude logs. Enable models to include canonical IDs and enable costs to include API equivalents. Raw aliases and private route names stay local. A report lists up to 16 models. If more are active, the top 15 by output are listed separately and the rest are grouped as `other`. A lower service limit takes precedence. The model and client breakdowns describe the same requests as the overall total.
+
+<details>
+<summary>Field selection, registration and connection status</summary>
 
 Under **Settings → API → Local preview fields**, select fields and choose **Test with sample data**. For real measurements, start **Simulate locally** and choose **Review local data** after a reporting window. All eight options start off. They cover sources, models and generating counts, requests per client, acceleration, reasoning effort, performance, API-equivalent costs and subscription windows. See [privacy and scope](docs/privacy.md#local-preview-fields). Changing the preview never changes what you share.
 
@@ -250,6 +275,8 @@ A network interruption, DNS error, timeout, temporary server failure or local co
 At most one unsent window waits in memory during a normal acknowledgement. An interruption discards that window and any request with an uncertain outcome. Reconnecting starts a fresh reporting run from a new baseline. There is no backfill. Turning off sharing or quitting cancels retries. Sharing is off again on relaunch.
 
 The menu panel shows **API** in orange when connected and gray when off, connecting or waiting to reconnect. While sharing is enabled, click **API** to stop it, even during a retry. Starting public sharing still requires confirmation in Settings. Closing the window keeps Usage running. Quit with `⌘Q`. Stopping prevents new requests and does not retract previously delivered data. Read the [privacy guide](docs/privacy.md).
+
+</details>
 
 ## SSH hardware
 
@@ -292,6 +319,6 @@ All hosts shows local usage, additional deduplicated SSH usage and the full tota
 
 ## Reference
 
-[Development and checks](docs/development.md) · [Radar rules](docs/radar.md) · [CLI and SSH commands](README_OLD.md) · [Legacy web API](WEB_DASHBOARD.md)
+[Development and checks](docs/development.md) · [Radar rules](docs/radar.md) · [CLI and SSH commands](docs/cli.md) · [Legacy web API](docs/web-dashboard.md)
 
 The Codex collector derives from [MacSteini/Codex-Usage](https://github.com/MacSteini/Codex-Usage). Frederick Zou independently maintains the native app and additional integrations. The [MIT license](LICENCE) retains both copyright notices. The [vehicle artwork and motion data](macOS/Resources/vehicles.json) come from [Agent Speed](macOS/ThirdParty/AgentSpeed.txt) under MIT. Its design, performance metrics and price data also inform this project. This project is independent of OpenAI and Anthropic.

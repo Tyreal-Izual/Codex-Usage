@@ -2,6 +2,24 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases)
 
+## v0.3.16
+
+**Apple silicon · macOS 14.4+ · Build 62**
+
+### English
+
+- Claude replays keep the first completion day. Late request and message IDs reconcile across local and SSH logs. Codex matches an ID-less archive copy by thread and event ordinal while keeping separate responses at the same timestamp.
+- Public reports and local simulations add only positive corrections to recently reported usage. A correction adds no request. Overlapping tool and response times count once.
+- The menu skips unused daily model details. A malformed price cache falls back to bundled rates, and report IDs follow the loaded catalogue.
+- After upgrading, reconnect each SSH host once to refresh offline Claude details. Existing daily history and preferences stay in place.
+
+### 简体中文
+
+- Claude 完成记录重放时保留首次完成日期。补全请求或消息 ID 后，本机和 SSH 镜像合并计数。Codex 按会话和事件序号识别缺少响应 ID 的归档副本，同一时刻的独立请求分别计数。
+- 公开上报和本机模拟只补记近期已上报用量的正向差额，不新增请求。工具和响应重叠的时间只计一次。
+- 菜单跳过未使用的每日模型明细。异常价格缓存会回退到内置价格，上报可用的模型 ID 随价格表同步。
+- 升级后，各 SSH 主机需成功连接一次才能刷新 Claude 离线详情。原有每日用量历史和个人设置会保留。
+
 ## v0.3.15
 
 **Apple silicon · macOS 14.4+ · Build 61** · [Download and SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.15)

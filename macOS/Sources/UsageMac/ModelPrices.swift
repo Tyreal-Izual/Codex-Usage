@@ -79,9 +79,12 @@ struct ModelPrice: Identifiable {
 final class PriceBook {
     let model: DashboardModel
     private let defaults: UserDefaults
-    private(set) var catalog: JSONValue
+    private(set) var catalog: JSONValue {
+        didSet { reportModelIDs = Self.canonicalIDs(catalog) }
+    }
     // Permit canonical IDs only. Aliases and raw routing labels stay local.
-    var reportModelIDs: Set<String> {
+    private(set) var reportModelIDs: Set<String> = []
+    private static func canonicalIDs(_ catalog: JSONValue) -> Set<String> {
         Set(catalog["models"].items.map { $0["id"].text })
     }
     private(set) var loading = false
@@ -111,6 +114,7 @@ final class PriceBook {
         } else {
             catalog = .null
         }
+        reportModelIDs = Self.canonicalIDs(catalog)
     }
 
     func start() {

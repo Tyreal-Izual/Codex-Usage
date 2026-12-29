@@ -7,6 +7,10 @@ import XCTest
 /// programmatically can succeed even when a nested table ignores the wheel.
 @MainActor
 final class ScrollingTests: XCTestCase {
+    func testPlainSwiftUIScrollViewReceivesWheelEvents() async throws {
+        try await check(ScrollView { Color.blue.frame(height: 1200) }, width: 400, height: 300, table: false)
+    }
+
     func testPricesScrollIndependentlyOfShortSettingsPage() async throws {
         let book = PriceBook(model: DashboardModel(demo: true), defaults: .standard)
         try await check(PriceSettings(book: book), width: 704, height: 480, table: true)
@@ -70,24 +74,38 @@ final class ScrollingTests: XCTestCase {
         let scroll = try XCTUnwrap(findScroll(in: host))
         let document = try XCTUnwrap(scroll.documentView)
         XCTAssertGreaterThan(document.bounds.size[keyPath: extent], scroll.contentSize[keyPath: extent])
-        func offset() -> CGFloat {
-            let bounds = scroll.contentView.bounds
-            return vertical ? bounds.minY : bounds.minX
-        }
-        let start = offset()
-        // Give each axis an independent input source and send a short gesture.
-        let source = try XCTUnwrap(CGEventSource(stateID: .privateState))
-        for _ in 0..<3 {
-            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: source, units: .pixel,
-                                             wheelCount: vertical ? 1 : 2, wheel1: vertical ? -50 : 0,
-                                             wheel2: vertical ? 0 : -50, wheel3: 0))
-            document.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
-            try await Task.sleep(for: .milliseconds(40))
-        }
-        let end = ContinuousClock.now.advanced(by: .seconds(1))
-        while offset() <= start && ContinuousClock.now < end {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        XCTAssertGreaterThan(offset(), start, "No \(axis) scroll in \(scroll.contentSize) for \(document.bounds.size)")
+        try await checkWheel(scroll, axis: axis)
     }
+}
+
+// Never post global input or rely on the physical mouse position.
+@MainActor
+func checkWheel(_ scroll: NSScrollView, axis: Axis) async throws {
+    let vertical = axis == .vertical
+    let window = try XCTUnwrap(scroll.window)
+    let screenHeight = try XCTUnwrap(NSScreen.screens.first?.frame.maxY)
+    let document = try XCTUnwrap(scroll.documentView)
+    func offset() -> CGFloat {
+        let bounds = scroll.contentView.bounds
+        return vertical ? bounds.minY : bounds.minX
+    }
+    let start = offset()
+    // Give each axis an independent input source and send a short gesture.
+    let source = try XCTUnwrap(CGEventSource(stateID: .privateState))
+    for _ in 0..<3 {
+        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: source, units: .pixel,
+                                         wheelCount: vertical ? 1 : 2, wheel1: vertical ? -50 : 0,
+                                         wheel2: vertical ? 0 : -50, wheel3: 0))
+        let visible = document.visibleRect
+        let point = document.convert(NSPoint(x: visible.midX, y: visible.midY), to: nil)
+        let screen = window.convertPoint(toScreen: point)
+        wheel.location = CGPoint(x: screen.x, y: screenHeight - screen.y)
+        document.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        try await Task.sleep(for: .milliseconds(40))
+    }
+    let end = ContinuousClock.now.advanced(by: .seconds(1))
+    while offset() <= start && ContinuousClock.now < end {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    XCTAssertGreaterThan(offset(), start, "No \(axis) scroll in \(scroll.contentSize) for \(document.bounds.size)")
 }

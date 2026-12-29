@@ -34,18 +34,18 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.15
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.16
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
 
 </details>
 
-[下载 Apple 芯片版](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/tag/v0.3.15) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
+[下载 Apple 芯片版](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [版本说明](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest) · [界面截图](docs/screenshots.md) · [从源码构建](docs/development.md#build-and-checks)
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](img/macos/orb-styles.png)
 
-> **[v0.3.15 · 构建 61](CHANGELOG.md#v0315)** 兼容新旧仓库名，新增登录时自动在菜单栏运行的选项。本机估价、模拟和可选的公开上报均可识别 13 家厂商的 214 个模型。
+> **[v0.3.16 · 构建 62](CHANGELOG.md#v0316)** 修复跨日重放和补全 ID 时的重复计数，统一模拟与公开上报的增量计算，减少菜单刷新时的数据传输。
 
 ## 手动安装
 
@@ -112,6 +112,9 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 **实时曲线** 默认显示近 **2 分钟**。右键点击坐舱，选择「实时曲线范围」，或打开「设置 → 悬浮窗 → 霓虹坐舱 → 数据显示」。可选 30 秒、1 分钟、2 分钟或 5 分钟。悬浮和嵌入总览时共用同一设置，重启后仍然有效。
 
+<details>
+<summary>布局、全屏停靠与交互</summary>
+
 虚线对应已采样时段的时间加权均速。「最高」显示当前曲线上的最高速度，底部「峰值」显示今日实测峰值。悬停曲线可查看多少秒前的速度。启动后曲线随采样逐渐填满。切换来源、参与统计的设备变化、数据不可用或采样间隔超过 4 秒时，曲线会重新开始。
 
 **手动悬浮**　启用霓虹坐舱后，在全屏总览右上角的刷新按钮旁点击「悬浮坐舱」。再点同一位置的「嵌回总览」即可恢复自动嵌入。也可以在坐舱右键菜单或「设置 → 悬浮窗 → 霓虹坐舱」切换「全屏总览自动嵌入」。选择保存在本机，重启后仍然有效。
@@ -134,9 +137,14 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 上升标记如 `▲2` 表示本次超过两组。空间不足时子任务进入滚动列表。悬停有分数的行或顶部性能分，会按需显示对应任务的性能卡。悬停主读数可区分估算和实测。仅有估速而无可用费用时，每秒费用显示「—」。
 
+</details>
+
 ## 悬浮球与特效
 
 按 `⌘,` 打开[**设置 → 悬浮窗 → 悬浮球**](img/macos/meters-zh.png)，打开「启用悬浮球」。默认一个球显示合计速度。点击 **+** 添加，使用开关旁的菜单选择要编辑的球。升级会保留原有悬浮球设置。
+
+<details>
+<summary>快捷操作、外观和特效</summary>
 
 | 操作 | 效果 |
 | --- | --- |
@@ -171,9 +179,14 @@ open -b com.tyreal.codex-usage.mac --args --demo
 - 「鼠标穿透」会停用悬停、点击和拖动。在设置中选中对应的球即可关闭穿透。「重置位置」将该球移至键盘焦点所在屏幕。仅切换焦点不会移动悬浮球。
 - 选择整机流量时，其他应用的下载也能唤醒此球。Claude Code 和 Desktop 共享本机进程流量。流量停止后，两行网速会自动收起。
 
+</details>
+
 ## 费用与网络流量
 
 **点击金额查看明细。** 来源行显示单个来源的今日估算，「今天 → API 等值费用」显示合计。普通输入、缓存读取、缓存写入和输出分别乘以模型对应的每百万 token 美元单价，再除以一百万。合计前不取整。
+
+<details>
+<summary>价格表、费用计算与流量明细</summary>
 
 在 **设置 → 模型价格** 按模型名、别名或厂商搜索，切换标准、Fast、Ultrafast 查看单价、长上下文门槛和限时价格。把指针移到[价格表](img/macos/prices-scroll-zh.png)内滚动可查看其余模型。窗口较矮时，在表格外滚动可查看页面其他选项。
 
@@ -198,11 +211,16 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 **设置 → 网络流量** 分开展示整机网速与 Agent 进程采样。整机已包含其他应用和 Agent 流量，两组数字无需相加。Claude Code 与 Desktop 共用一个进程计数。累计字节只覆盖采样时段，切换来源或采样中断后可能重置。关闭进程采样可保留整机曲线，同时停用流量唤醒。重新开启时从新基线开始，停用期间的流量不计入累计。
 
+</details>
+
 ## 设置与快捷键
 
 首次正常启动时，Usage 会把默认设置保存在这台 Mac 上。之后修改设置会自动保存，更新应用时沿用已保存的值。升级旧版时，如果没有保存过数据来源列表，Usage 会重新检测本机客户端并默认关闭 Isambard。公开上报、本机模拟和本地预览字段每次启动都关闭，演示模式不保存设置。
 
 按 `⌘,` 打开设置，在窗口顶部的原生工具栏切换十个标签页。窗口高度随内容自动调整，超出屏幕的部分可以滚动。设置窗口跟随 macOS 浅色或深色外观。切换标签页时会保留滚动位置和未提交的 SSH 主机输入。
+
+<details>
+<summary>全部设置页和快捷键</summary>
 
 | 设置页 | 可以调整或查看 |
 | --- | --- |
@@ -227,13 +245,20 @@ open -b com.tyreal.codex-usage.mac --args --demo
 - 「导出」保存当前报表、更新时间和错误信息。菜单面板的复制按钮只复制时间、输入、输出和请求数。
 - 关闭主窗口后应用留在菜单栏，`⌘Q` 完全退出。若只想暂停实时日志读取，收起面板并关闭菜单栏实时数字、悬浮球、霓虹坐舱、API 上报及本机模拟。更多说明见[隐私与数据范围](docs/privacy.zh-CN.md)。
 
+</details>
+
 ## API 上报与预览
 
 **每次启动都关闭**。在 **设置 → API** 修改公开昵称，点击 `deviceId` 旁的复制按钮只会复制随机设备标识。编辑昵称和复制 ID 不会发起注册。关闭上报后可改名，下次手动开启时同步，保留原来的设备身份。
 
 选择「用样例自测」可查看虚拟数据。打开「本机模拟上报」可用实际读数在应用内验签。两种测试都不联系公开天梯。
 
+同一请求的输出从 100 修正为 150 时，后续窗口只增加 50 个 token，新增请求为 0。只处理本次运行已计入且仍在两分钟采集范围内的请求。启动或重连前的历史不会补报。
+
 **模型上报**　本机模拟和确认后的公开上报均支持全部 214 个内置模型，包括 Codex 和 Claude 日志中的第三方模型。勾选模型后才会发送标准模型 ID，勾选费用后才会包含对应的 API 等值费用。别名和自定义路由名留在本机。单份报文最多列出 16 个模型，超出时按输出量保留前 15 个，其余合并为 `other`。服务端上限更低时按其限制合并。模型明细、客户端明细和总计来自同一批去重请求，不能相加。
+
+<details>
+<summary>字段选择、设备注册与连接状态</summary>
 
 在「设置 → API → 本地预览字段」勾选需要的项目，点击「用样例自测」。要看实时数据，打开「本机模拟上报」，等待一个上报周期后点击「审核本机模拟内容」。来源、型号与生成数量、客户端请求数、加速模式、推理强度、性能、API 等值费用和订阅额度各有开关，每次启动默认关闭。详见[模拟数据范围](docs/privacy.zh-CN.md#本地预览字段)。这些选项不改变公开上报内容。
 
@@ -250,6 +275,8 @@ open -b com.tyreal.codex-usage.mac --args --demo
 正常等待确认时，内存里最多保留一批尚未发送的汇总。发生中断后，清空等待数据，丢弃发送结果不明的批次。重连后从新会话的首次采样开始统计，断线期间的历史用量不会补传。手动关闭或退出会取消重试，再次启动默认关闭。
 
 菜单栏面板的 **API** 在已连接时显示橙色，关闭、连接中或等待重连时显示灰色。上报开启后，随时可以点击 **API** 停止上报，包括等待重连期间。开启上报仍需在设置中确认。关闭窗口仍会在后台运行，完全退出请按 `⌘Q`。停止后不再发起请求，不撤销已送达的数据。详见[隐私说明](docs/privacy.zh-CN.md)。
+
+</details>
 
 ## SSH 硬件监控
 
@@ -292,6 +319,6 @@ Linux 需要 Python 3.7+，Windows 硬件监控需要 PowerShell 作为 OpenSSH 
 
 ## 更多资料
 
-[开发与检查](docs/development.md) · [Radar 规则](docs/radar.zh-CN.md) · [CLI 与 SSH 命令](README_OLD.md) · [旧版 Web API](WEB_DASHBOARD.md)
+[开发与检查](docs/development.md) · [Radar 规则](docs/radar.zh-CN.md) · [CLI 与 SSH 命令](docs/cli.md) · [旧版 Web API](docs/web-dashboard.md)
 
 Codex 采集核心源自 [MacSteini/Codex-Usage](https://github.com/MacSteini/Codex-Usage)，原生应用与新增集成由 Frederick Zou 独立维护。[MIT 许可](LICENCE)保留双方版权声明。[载具图形与运动参数](macOS/Resources/vehicles.json)直接采用 [Agent Speed](macOS/ThirdParty/AgentSpeed.txt) 的 MIT 授权资源。仪表设计、性能指标与价格数据也参考了该项目。本项目独立于 OpenAI 和 Anthropic。

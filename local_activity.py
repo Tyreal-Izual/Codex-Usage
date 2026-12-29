@@ -8,7 +8,7 @@ import math
 import time
 from typing import NamedTuple
 
-from activity_reader import Response, Session, TranscriptReader, zstd
+from activity_reader import Response, Session, TranscriptReader, completion_timing, zstd
 from local_performance import performance
 from local_prices import BUNDLED, CostParts, price_mode, response_cost
 from ssh_live import STALE_AFTER
@@ -38,6 +38,18 @@ def indexed_responses(sessions):
                 bool(response.model), response.inputs, response.cached is not None, bool(response.tier))
 
     seen = {}
+    links = {}
+
+    def merge(identity, session, response):
+        prior = seen.get(identity)
+        if prior is None:
+            seen[identity] = session, response
+            return
+        owner, best = (session, response) if rank(session, response) > rank(*prior) else prior
+        if identity[0] == "claude" or response.aliases or prior[1].aliases:
+            best = completion_timing(best, prior[1] if best is response else response)
+        seen[identity] = owner, best
+
     ordered = sorted(sessions, key=lambda s: (s.child, s.created, s.path))
     # An archive copy may end just before the replacement arrived.
     replaced = {response_identity(s, k) for s in ordered for k in s.replaced_legacy}
@@ -46,9 +58,12 @@ def indexed_responses(sessions):
             identity = response_identity(session, key)
             if identity in replaced:
                 continue
-            prior = seen.get(identity)
-            if not prior or rank(session, response) > rank(*prior):
-                seen[identity] = session, response
+            for alias in response.aliases:
+                links.setdefault((identity[0], alias), identity)
+            merge(identity, session, response)
+    for provisional, primary in links.items():
+        if provisional in seen and primary != provisional:
+            merge(primary, *seen.pop(provisional))
     return seen
 
 
@@ -67,12 +82,12 @@ def count_response(row, response, cost):
     row["requests"] += 1
     row["inputs"] += response.inputs
     row["output"] += response.output
-    if response.duration:
+    if response.duration and "timedOutput" in row:
         row["timedOutput"] += response.output
         row["seconds"] += response.duration
     if cost is None:
         row["unknown"] += 1
-    else:
+    elif "costParts" not in row:
         row["cost"] += sum(cost)
 
 
@@ -136,6 +151,7 @@ class LiveDay:
         if self.positions.keys() != positions.keys():
             return None
         additions = {}
+        aliases = set()
         for session in sessions:
             previous, count = self.positions[session.key]
             current, size = positions[session.key]
@@ -143,14 +159,20 @@ class LiveDay:
                 return None
             for key in reversed(list(islice(reversed(session.responses), size - count))):
                 identity = response_identity(session, key)
-                if identity in self.seen or identity in additions:
+                response = session.responses[key]
+                if identity in self.seen or identity in additions or identity in aliases:
                     return None  # A duplicate can change ownership or price.
-                additions[identity] = session, session.responses[key]
+                for digest in response.aliases:
+                    alias = (identity[0], digest)
+                    if alias in self.seen or alias in additions:
+                        return None
+                    aliases.add(alias)
+                additions[identity] = session, response
         return additions
 
-    def update(self, sessions, midnight, prices, offline, board, now, orbs=()):
+    def update(self, sessions, midnight, prices, offline, board, now, orbs=(), include_models=True):
         subsets = (set(orbs) | {board}) - {None, "all"}
-        scope = (midnight, prices.version, offline, subsets)
+        scope = (midnight, prices.version, offline, subsets, include_models)
         positions = {s.key: ((s.epoch, s.identity, s.source, s.child, s.created, s.chatgpt_review,
                               len(s.replaced_legacy)), len(s.responses)) for s in sessions}
         rows = self.additions(sessions, positions) if scope == self.scope else None
@@ -163,6 +185,7 @@ class LiveDay:
             self.seen.update(response_identity(s, k) for s in sessions for k in s.replaced_legacy)
         self.positions, self.scope = positions, scope
         self.seen.update(rows)
+        self.seen.update((k[0], alias) for k, (_, r) in rows.items() for alias in r.aliases)
         # A disconnected copy may win the daily comparison, but never live speed.
         if not offline:
             live = rows
@@ -175,9 +198,9 @@ class LiveDay:
         # snapshots by referring to the session key instead of a mutable session.
         self.window = {k: v for k, v in self.window.items() if v[1].end >= now - 120}
         self.window.update((k, (s.key, r)) for k, (s, r) in live.items() if r.end >= now - 120)
-        return self.accumulate(rows.values(), midnight, prices, board, incremental)
+        return self.accumulate(rows.values(), midnight, prices, board, incremental, include_models)
 
-    def accumulate(self, measured_rows, midnight, prices, board, incremental):
+    def accumulate(self, measured_rows, midnight, prices, board, incremental, include_models):
         touched = set() if incremental else None
         totals, baseline, buckets = self.totals, self.baseline, self.buckets
         seconds, measured = self.seconds, self.measured
@@ -198,26 +221,22 @@ class LiveDay:
             if r.end < midnight:
                 continue
             total = totals[session.source]
-            model = self.models[(session.source, *prices.identity(r.model))]
-            if not r.final:
-                total["unfinished"] += 1
-                count_response(model, r, None)
-                continue
-            total["inputs"] += r.inputs
-            total["output"] += r.output
-            total["requests"] += 1
             # Reuse prices when an unrelated host appends a record. A revised
             # response is always a new object, so streamed partials reprice too.
-            if getattr(r, "_priced_version", None) != prices.version:
+            if r.final and getattr(r, "_priced_version", None) != prices.version:
                 r._mode = price_mode(r.model, r.tier or "", prices)
                 r._cost = response_cost(session, r, prices)
                 r._priced_version = prices.version
-            tier, cost = r._mode, r._cost
-            count_response(model, r, cost)
+            cost = r._cost if r.final else None
+            count_response(total, r, cost)
+            if include_models:
+                count_response(self.models[session.source, *prices.identity(r.model)], r, cost)
+            if not r.final:
+                continue
+            tier = r._mode
             mode = total["modes"].setdefault(tier, dict(requests=0, unknown=0, cost=0.))
             mode["requests"] += 1
             if cost is None:
-                total["unknown"] += 1
                 mode["unknown"] += 1
             else:
                 mode["cost"] += sum(cost)
@@ -401,7 +420,7 @@ class LocalActivity(TranscriptReader):
                     yield (*agent, frame.observed)
 
     def snapshot(self, enabled, now=None, compact=False, prices=BUNDLED, remote=None, local=True, scan_for_mock=False,
-                 board=None, detail=None, orbs=(), orb_metrics=False):
+                 board=None, detail=None, orbs=(), orb_metrics=False, include_models=True):
         orbs = frozenset(k for k in orbs if isinstance(k, str) and k in ORB_SOURCES)
         costs = meter_sources(orbs, orb_metrics, "cost")
         scores_needed = meter_sources(orbs, orb_metrics, "performance")
@@ -431,9 +450,9 @@ class LocalActivity(TranscriptReader):
         # Keep the same deduplication winners through a transient delay. The
         # reporter only reuses this index when its strictly fresh scope matches.
         offline = frozenset(h for h in remote if remote[h].status != "online" and h not in held)
-        revision = (prices.version, tuple(revisions), offline, local, board, orbs)
+        revision = (prices.version, tuple(revisions), offline, local, board, orbs, include_models)
         if self.summary is None or self.remote_revision != revision:
-            self.summary = self.day.update(sessions, midnight, prices, offline, board, now, orbs)
+            self.summary = self.day.update(sessions, midnight, prices, offline, board, now, orbs, include_models)
             self.remote_revision = revision
         totals, daily_average, recent, buckets, peak, at, baseline, board_peak = self.summary
         sources = {name: dict(totals[name], speed=0.) for name in ("codex", "claude", "desktop")
@@ -540,9 +559,10 @@ class LocalActivity(TranscriptReader):
             for i in range(min(300, math.ceil(span))):
                 estimated[-i-1] += ref * min(1, span-i)
         # A breakdown of the same totals, never an extra source of requests.
-        models = [dict(counts, source=source, provider=provider, model=model)
-                  for (source, provider, model), counts in sorted(self.day.models.items())]
-        return dict(snapshot, models=models, agents=agents, average=daily_average, history=[a+b for a, b in zip(history, estimated)],
+        if include_models:
+            snapshot["models"] = [dict(counts, source=source, provider=provider, model=model)
+                                  for (source, provider, model), counts in sorted(self.day.models.items())]
+        return dict(snapshot, agents=agents, average=daily_average, history=[a+b for a, b in zip(history, estimated)],
                     estimatedHistory=estimated)
 
 

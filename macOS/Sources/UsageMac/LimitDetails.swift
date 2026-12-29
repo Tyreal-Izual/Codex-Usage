@@ -97,15 +97,6 @@ enum LimitFormatting {
         guard let reached = value.flag else { return .normal }
         return reached ? .bad : .good
     }
-
-    static func menuSummary(provider: String, primaryUsed: Double?, weeklyUsed: Double?, language: Language) -> String? {
-        let windows = [(primaryUsed, language.text("5-hour", "5 小时")),
-                       (weeklyUsed, language.text("Weekly", "每周"))]
-        guard let (used, window) = windows.first(where: { $0.0?.isFinite == true }), let used else { return nil }
-        let remaining = min(100, max(0, 100 - used))
-        return provider + " · " + window + " · " + String(format: "%.0f%%", remaining)
-            + language.text(" left", " 剩余")
-    }
 }
 
 /// The overview and detail pages share the same window mapping and reset clock.

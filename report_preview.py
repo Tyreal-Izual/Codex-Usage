@@ -3,11 +3,19 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
+from typing import NamedTuple
 
-from local_activity import agent_rate, indexed_responses, live_sessions, recent_responses, response_identity
+from local_activity import agent_rate, indexed_responses, live_sessions, recent_responses
 
 from local_prices import BUNDLED
-from report_details import Details, FIELDS
+from report_details import Details, FIELDS, cost
+
+
+class Reported(NamedTuple):
+    end: float
+    values: tuple | None = None  # No deltas for pre-run or reconnect baselines.
+    amount: int = 0
+    retired: bool = False  # An alias can be claimed by just one primary ID.
 
 
 class PreviewWindow:
@@ -34,16 +42,54 @@ class PreviewWindow:
         self._peak_output = self._peak_total = 0.
         self._delta = dict.fromkeys(FIELDS, 0)
 
-    def _add(self, session, row):
-        # Final-only accounting keeps measuredOutput <= output for streaming updates.
+    def _add(self, session, row, prior=None):
+        # Track high-water marks per response. A corrected completion can add
+        # tokens and cost, never another request or performance sample.
         cached = min(row.inputs, row.cached or 0)
         writes = min(row.writes, row.inputs - cached)
         values = (1, row.output, row.inputs, cached, writes, row.reasoning,
                   row.output if row.duration else 0, round(row.duration * 1000))
-        for key, value in zip(FIELDS, values):
+        if prior:
+            if not prior.values or prior.values == values:
+                return prior
+            change = [max(0, new - old) for new, old in zip(values, prior.values)]
+            if not any(change):
+                return prior
+            values = tuple(a + b for a, b in zip(prior.values, change))
+            # A mirror may add cache or timing metadata to already counted tokens.
+            delta = dict(zip(FIELDS, change))
+            delta["cachedInput"] = min(delta["cachedInput"], delta["input"])
+            delta["cacheWriteInput"] = min(delta["cacheWriteInput"], delta["input"] - delta["cachedInput"])
+            delta["measuredOutput"] = min(delta["measuredOutput"], delta["output"])
+        else:
+            delta = dict(zip(FIELDS, values))
+        amount = cost(row, session, self.details.table) if self.details and "cost" in self.details.fields else None
+        previous = prior.amount if prior else 0
+        for key, value in delta.items():
             self._delta[key] += value
         if self.details:
-            self.details.add(session, row, dict(zip(FIELDS, values)))
+            self.details.add(session, row, delta,
+                             None if amount is None else max(0, amount - previous))
+        return Reported(row.end, values, max(previous, amount or 0))
+
+    def _record(self, key, session, row, joined):
+        prior = self._seen.get(key)
+        # Only the parser can associate a provisional Claude request, Codex
+        # ordinal or legacy counter with an exact response. Retire each alias once
+        # so a returning mirror cannot claim another request.
+        for digest in row.aliases:
+            alias = (key[0], digest)
+            provisional = self._seen.get(alias)
+            if alias != key and not (provisional and provisional.retired):
+                prior = prior or provisional
+                self._seen[alias] = Reported(row.end, retired=True)
+        if prior and prior.values is None:
+            self._seen[key] = prior
+            return
+        if session.host in joined or row.end <= self._since[session.host]:
+            self._seen[key] = Reported(row.end)
+            return
+        self._seen[key] = self._add(session, row, prior)
 
     def sample(self, activity, remote, now, tick=None, *, interval=5, heartbeat=50, prices=BUNDLED, max_models=16):
         tick = time.monotonic() if tick is None else tick
@@ -81,29 +127,11 @@ class PreviewWindow:
             # The two-minute eligibility cutoff is not a replay deadline.
             # A late mirror may have a newer timestamp but the same response ID.
             # Keep recent IDs across windows and prune older ones under pressure.
-            while len(self._seen) > 65_536 and next(iter(self._seen.values()))[0] < now - 120:
+            while len(self._seen) > 65_536 and next(iter(self._seen.values())).end < now - 120:
                 self._seen.popitem(last=False)
             for key, (session, row) in records.items():
-                if not row.final or row.end < now - 120 or row.end > now + 1 or key in self._seen:
-                    continue
-                self._seen[key] = (row.end, row.inputs, row.output)
-                if session.host in joined or row.end <= self._since[session.host]:
-                    continue
-                # A precise Codex ID can replace a legacy counter across two polls.
-                if session.source == "codex":
-                    replaced = False
-                    for old in session.replaced_legacy:
-                        original = response_identity(session, old)
-                        prior = self._seen.get(original)
-                        if (prior and abs(prior[0] - row.end) <= 1
-                                and prior[1:] == (row.inputs, row.output)):
-                            # Retain a tombstone if only the old archive returns.
-                            self._seen[original] = (prior[0], None, None)
-                            replaced = True
-                            break
-                    if replaced:
-                        continue
-                self._add(session, row)
+                if row.final and now - 120 <= row.end <= now + 1:
+                    self._record(key, session, row, joined)
         rates = dict(generating=0, tools=0, active=0)
         output = total = estimated = 0.
         for s in live_sessions(sessions, now):
@@ -130,7 +158,7 @@ class PreviewWindow:
                     estimatedShare=round(min(1., estimated/output), 3) if output else 0., agents=rates)
         # connected is local UI metadata. It is never part of a report.
         result = dict(connected=len(online), live=live)
-        if rates["generating"] or rates["tools"] or output or self._delta["requests"] or (self.details and self.details.calls):
+        if rates["generating"] or rates["tools"] or output or any(self._delta.values()) or (self.details and self.details.calls):
             self._last_active = tick
         if self._last_active is None:
             self._clear(tick)

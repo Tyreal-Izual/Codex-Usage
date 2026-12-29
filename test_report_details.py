@@ -12,6 +12,22 @@ from test_report_preview import synthetic_sample
 
 
 class ReportDetailTests(unittest.TestCase):
+    def test_active_intervals_cover_each_millisecond_once_across_windows(self):
+        details = Details(SECTIONS)
+        key = ("kimi-k3", "codex")
+        details.tick(106, BUNDLED)
+        for end, duration in [(105, 2000), (102, 2000), (101, 500), (105, 2000)]:
+            details._interval("one", key, end, duration)
+        self.assertEqual(details.stats[key]["activeMs"], 4000)
+        details.clear()
+        details.tick(110, BUNDLED)
+        details._interval("one", key, 104, 3000)  # Only [102, 103] is new.
+        details._interval("one", key, 106, 2000)
+        details._interval("two", key, 106, 2000)
+        self.assertEqual(details.stats[key]["activeMs"], 4000)
+        details.tick(1200, BUNDLED)
+        self.assertFalse(details.covered)
+
     def test_three_machines_no_duplicates_no_custom_strings(self):
         value = synthetic_sample(SECTIONS)
         extra = value["previewDetails"]

@@ -2,7 +2,7 @@
 
 [中文指南](../README.zh-CN.md) · [English](privacy.md) · [统计口径](development.md#data-boundaries)
 
-原生应用通过进程间管道连接 SwiftUI 界面和 Python 采集器，不启动 HTTP 服务。[旧版网页](../WEB_DASHBOARD.md)需要单独运行。
+原生应用通过进程间管道连接 SwiftUI 界面和 Python 采集器，不启动 HTTP 服务。[旧版网页](web-dashboard.md)需要单独运行。
 
 ## 安装时的网络访问
 
@@ -56,7 +56,7 @@
 | SSH 实时 | 需要实时读数时，所选主机通过 SSH 临时运行 Python 采集器。传回标识哈希、请求计时、token 和缓存计数、模型、推理强度、加速档位、活动状态，以及工具计时、成功标记和会话内的重复分组编号。工具名称、参数、输出、项目名与原始请求 ID 留在远端。Mac 统一估价，实时快照只保存在内存中。关闭「连接 → 实时速度汇总」中对应的开关可单独停用。 |
 | SSH | 复用 OpenSSH 配置。远端只读 Python 任务返回会话 ID 或请求标识哈希、模型、时间、计数和文件变更标识。凭据、项目路径和对话正文留在远端。远端无需安装 Usage。 |
 
-默认缓存目录为 `~/Library/Caches/codex-usage`。公开服务快照和私有主机缓存 `ssh-usage`、`claude-ssh-usage` 共用此目录。离线时可查看上次成功的主机快照。另见[路径配置](development.md#configuration)与 [Claude 额度采集](claude-setup.zh-CN.md)。
+默认缓存目录为 `~/Library/Caches/codex-usage`。公开服务快照和私有主机缓存 `ssh-usage`、`claude-ssh-usage-v2` 共用此目录。v0.3.16 更新了 Claude 的去重标识，升级后需成功连接各主机一次才能离线查看对应的 Claude 详情。旧缓存仍保留，不与新版合并。离线时可查看上次成功的主机快照。另见[路径配置](development.md#configuration)与 [Claude 额度采集](claude-setup.zh-CN.md)。
 
 即使原始日志已被清理，已结束日期的汇总也可能继续保留。应用按设备范围、启用来源和 Mac 时区比较每日请求数。主机离线时也会标记沿用保存值的日期。旧版 v1 文件没有时区信息，保留在原位置，独立于新统计。确认重建会按当前已加载的范围替换已保存汇总。清理缓存会删除这些保存值。重建不会删除日志。
 

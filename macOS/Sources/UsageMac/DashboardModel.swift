@@ -288,6 +288,7 @@ final class DashboardModel {
             "live_hosts": .array(trafficOnly ? [] : liveDevices.compactMap(\.remoteHost).map(JSONValue.string)),
             "live_local": .bool(liveDevices.contains(.local)),
             "claude": .bool(claudeEnabled), "traffic": .bool(traffic), "compact": .bool(compact),
+            "includeModels": .bool(false),
             "trafficOnly": .bool(trafficOnly), "mock_run": mockRun.map(JSONValue.string) ?? .null,
             "previewSections": .array(previewSections.map(\.rawValue).sorted().map(JSONValue.string)),
             "reportInterval": .integer(schedule?.interval ?? 5),

@@ -4,7 +4,7 @@ Keep this module independent of Mac pricing, networking and app configuration.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import math
@@ -12,6 +12,7 @@ import stat as filemode
 from pathlib import Path
 
 from codex_session_usage import event_time
+from claude_session_usage import claude_keys
 from local_performance import ToolTimeline
 
 try:
@@ -60,12 +61,39 @@ class Response:
     hour_writes: int = 0
     effort: str = ""
     recorded_tier: bool = False
+    aliases: tuple[str, ...] = ()
 
     @property
     def duration(self):
         if self.final and self.start and 0 <= self.end - self.start <= 900:
             return max(0.5, self.end - self.start)
         return 0
+
+
+def claude_counters(usage, old):
+    # Partial/final snapshots may omit fields. Merge components, never sum
+    # snapshots or shrink a counter already attributed to this response.
+    cached = max(count(usage.get("cache_read_input_tokens")), (old.cached or 0) if old else 0)
+    writes = max(count(usage.get("cache_creation_input_tokens")), old.writes if old else 0)
+    uncached = max(count(usage.get("input_tokens")),
+                   old.inputs - (old.cached or 0) - old.writes if old else 0)
+    return dict(inputs=uncached + cached + writes, writes=writes,
+                cached=cached if "cache_read_input_tokens" in usage or (old and old.cached is not None) else None,
+                output=max(count(usage.get("output_tokens")), old.output if old else 0),
+                reasoning=max(count(obj(usage.get("output_tokens_details")).get("thinking_tokens")),
+                              old.reasoning if old else 0),
+                hour_writes=max(count(obj(usage.get("cache_creation")).get("ephemeral_1h_input_tokens")),
+                                old.hour_writes if old else 0))
+
+
+def completion_timing(best, other):
+    """Choose completion time independently of which copy has better usage."""
+    timing = min((best, other), key=lambda r: (not r.final, r.end))
+    aliases = tuple(dict.fromkeys(best.aliases + other.aliases))
+    if best is timing and aliases == best.aliases:
+        return best
+    return replace(best, start=timing.start, end=timing.end, first=timing.first,
+                   final=timing.final, aliases=aliases)
 
 
 class Session:
@@ -97,6 +125,9 @@ class Session:
         self.session_tier = self.session_effort = self.request_tier = ""
         self.tools = ToolTimeline()
         self.responses = {}
+        self.request_messages = {}
+        self.earlier_completions = set()
+        self.rekeyed = False
         # A replacement invalidates append-only consumers even when length is unchanged.
         self.epoch = object()
         self.changed = False
@@ -246,9 +277,17 @@ class Session:
             if not usage:
                 return
             self.modern = True
-            key = identifier(p.get("response_id")) or f"{self.thread or self.key}:{stamp}"
-            self.record(key, usage, stamp, label(p.get("service_tier") or usage.get("service_tier")),
-                        label(p.get("model") or usage.get("model")))
+            key = identifier(p.get("response_id"))
+            thread = identifier(p.get("thread_id")) or self.thread or self.key
+            # The archive may omit the ID retained by the live log. Namespace
+            # the ordinal so it can only match an ID-less copy of this event.
+            event_key = (f"\0ordinal:{thread}:{ordinal}" if type(ordinal) is int and ordinal >= 0 else "")
+            aliases = (fingerprint(event_key),) if key and event_key else ()
+            if key.startswith("\0"):
+                key = "\0" + key
+            self.record(key or event_key or f"{thread}:{stamp}", usage, stamp,
+                        label(p.get("service_tier") or usage.get("service_tier")),
+                        label(p.get("model") or usage.get("model")), aliases)
         elif kind == "event_msg" and event == "token_count":
             if self.modern:
                 # A stream can end without a modern usage record. The legacy
@@ -273,13 +312,14 @@ class Session:
             self.record(key, usage, stamp, label(p.get("service_tier") or usage.get("service_tier")))
             self.pending_legacy = key
 
-    def record(self, key, usage, stamp, request_tier="", request_model=""):
+    def record(self, key, usage, stamp, request_tier="", request_model="", aliases=()):
         if not usage or key in self.responses:
             return
         self.request_tier = request_tier
         inputs, output = count(usage.get("input_tokens")), count(usage.get("output_tokens"))
         start, first = self.start, self.first
         already_ended = False
+        end = stamp
         # Some writers flush the cumulative counter just before the ID-bearing
         # record. Match only within this request, even across incremental reads.
         if self.modern and self.pending_legacy is not None:
@@ -287,7 +327,8 @@ class Session:
             prior = self.responses.get(pending)
             if (prior and abs(stamp - prior.end) <= 1 and
                     (inputs, output) == (prior.inputs, prior.output)):
-                start, first = prior.start, prior.first
+                start, first, end = prior.start, prior.first, prior.end
+                aliases += (fingerprint(pending),)
                 already_ended = self.phase == "idle"
                 self.replaced_legacy.add(pending)
                 del self.responses[pending]
@@ -296,8 +337,8 @@ class Session:
         if stamp >= self.midnight - 1800:
             if self.pending is not None:
                 self.pending.add(key)
-            self.responses[key] = Response(start, stamp, inputs, output, request_model or self.model, request_tier or self.tier,
-                                           effort=self.effort, recorded_tier=bool(request_tier),
+            self.responses[key] = Response(start, end, inputs, output, request_model or self.model, request_tier or self.tier,
+                                           effort=self.effort, recorded_tier=bool(request_tier), aliases=aliases,
                                            first=first, reasoning=count(usage.get("reasoning_output_tokens")),
                                            cached=count(usage["cached_input_tokens"]) if "cached_input_tokens" in usage else None,
                                            writes=count(usage.get("cache_write_input_tokens")))
@@ -331,15 +372,61 @@ class Session:
             first = obj(blocks[0]).get("text") if blocks else content
             if isinstance(first, str) and first.lstrip().startswith(CLAUDE_LOCAL_PREFIXES):
                 return
+        old = None
+        aliases = ()
+        if kind == "assistant":
+            if row.get("isApiErrorMessage") or msg.get("model") == "<synthetic>":
+                if row.get("isApiErrorMessage"):
+                    self.last = max(self.last, stamp)
+                    self.end_claude_turn(stamp)
+                return
+            key, provisional = claude_keys(row, msg)
+            if provisional and self.request_messages.setdefault(provisional, key) == key:
+                aliases = (fingerprint(provisional),)
+                if provisional in self.earlier_completions:
+                    self.earlier_completions.add(key)
+                pending = self.responses.pop(provisional, None)
+                if pending:
+                    pending = replace(pending, aliases=aliases)
+                    current = self.responses.get(key)
+                    if current:
+                        if (current.final, current.output, current.inputs) > (pending.final, pending.output, pending.inputs):
+                            current, pending = pending, current
+                        pending = completion_timing(pending, current)
+                    self.responses[key] = pending
+                    self.epoch = object()
+                    self.rekeyed = self.changed = True
+            elif not provisional:
+                key = self.request_messages.get(key, key) or identifier(row.get("uuid")) or f"{self.key}:{stamp}"
+            if key in self.earlier_completions:
+                return
+            if stamp < self.midnight - 1800 and msg.get("stop_reason") is not None:
+                # A cold scan still needs identities of completions outside the
+                # graph lookback in case today's log replays an older turn.
+                self.earlier_completions.add(key)
+            old = self.responses.get(key)
+            if old and old.final:
+                # Freeze the first completion. Corrections may grow counters,
+                # but a replay cannot move a response to another date or end
+                # a later turn. Do not replay its tool blocks either.
+                usage = obj(msg.get("usage"))
+                updated = replace(old, **claude_counters(usage, old),
+                                  aliases=old.aliases or aliases,
+                                  model=old.model or label(msg.get("model")))
+                if updated != old:
+                    self.responses[key] = updated
+                    self.epoch = object()
+                    self.changed = True
+                    if self.pending is not None:
+                        self.pending.add(key)
+                return
         self.last = max(self.last, stamp)
-        key = identifier(msg.get("id") or row.get("requestId") or row.get("uuid")) or f"{self.key}:{stamp}"
-        old = self.responses.get(key) if kind == "assistant" else None
         # A replay may arrive after the next turn started. It must not relight
         # an interrupted turn, or end the pending request of the new turn.
-        if old and stamp <= old.end and (old.final or old.end <= self.turn_end):
+        if old and stamp <= old.end and old.end <= self.turn_end:
             # Multiple messages can finish in the same timestamp tick. A
             # partial becoming final is new evidence, unlike a replay.
-            if (old.final or stamp != old.end or stamp < self.turn_end or self.start > stamp
+            if (stamp != old.end or stamp < self.turn_end or self.start > stamp
                     or msg.get("stop_reason") is None):
                 return
         self.project = Path(label(row.get("cwd"))).name or self.project
@@ -360,11 +447,6 @@ class Session:
         elif kind == "system" and row.get("subtype") in ("api_error", "turn_duration"):
             self.end_claude_turn(stamp)
         elif kind == "assistant":
-            if row.get("isApiErrorMessage"):
-                self.end_claude_turn(stamp)
-                return
-            if msg.get("model") == "<synthetic>":
-                return
             usage = obj(msg.get("usage"))
             self.model = label(msg.get("model")) or self.model
             # A Claude speed belongs to this message. Preserve it across
@@ -376,31 +458,18 @@ class Session:
             stop = msg.get("stop_reason")
             start = old.start if old else self.start
             if (usage or old) and stamp >= self.midnight - 1800:
-                # These are successive snapshots of a single model response.
-                # Some final updates contain only output and omit cache fields.
-                cached = max(count(usage.get("cache_read_input_tokens")), (old.cached or 0) if old else 0)
-                writes = max(count(usage.get("cache_creation_input_tokens")), old.writes if old else 0)
-                hour = max(count(obj(usage.get("cache_creation")).get("ephemeral_1h_input_tokens")),
-                           old.hour_writes if old else 0)
-                uncached = max(count(usage.get("input_tokens")),
-                               old.inputs - (old.cached or 0) - old.writes if old else 0)
-                inputs = uncached + cached + writes
-                output = max(count(usage.get("output_tokens")), old.output if old else 0)
-                reasoning = max(count(obj(usage.get("output_tokens_details")).get("thinking_tokens")),
-                                old.reasoning if old else 0)
                 tier = old.tier if old and "speed" not in usage else self.tier
                 end = max(stamp, old.end) if old else stamp
                 if self.pending is not None:
                     self.pending.add(key)
-                has_cache = "cache_read_input_tokens" in usage or (old and old.cached is not None)
                 if old:
                     self.epoch = object()
                 self.responses[key] = Response(
-                    start, end, inputs, output, label(msg.get("model")) or (old.model if old else self.model), tier,
+                    start, end, model=label(msg.get("model")) or (old.model if old else self.model), tier=tier,
                     effort=old.effort if old and "perTurnEffort" not in row and "effort" not in row else self.effort,
-                    recorded_tier=bool(tier),
-                    final=stop is not None or bool(old and old.final), first=min(old.first, stamp) if old else stamp,
-                    cached=cached if has_cache else None, reasoning=reasoning, writes=writes, hour_writes=hour)
+                    recorded_tier=bool(tier), aliases=aliases or (old.aliases if old else ()),
+                    final=stop is not None, first=min(old.first, stamp) if old else stamp,
+                    **claude_counters(usage, old))
                 self.changed = True
             self.precise_start = False
             if stop == "tool_use" or (stop is None and any(obj(b).get("type") == "tool_use" for b in blocks)):

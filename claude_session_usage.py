@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -71,17 +71,25 @@ def token_usage(usage: dict[str, Any]) -> dict[str, int]:
     return out
 
 
-def usage_key(
+def claude_keys(obj, message):
+    """A message ID is authoritative. A request ID can identify an earlier
+    snapshot, but must never join two distinct known message IDs."""
+    mid = message.get("id")
+    rid = obj.get("requestId")
+    mid = mid.strip() if isinstance(mid, str) else ""
+    rid = rid.strip() if isinstance(rid, str) else ""
+    if mid.startswith("\0"):
+        mid = "\0" + mid
+    provisional = "\0request:" + rid if rid else ""
+    return mid or provisional, provisional if mid else ""
+
+
+def fallback_key(
     obj: dict[str, Any],
     message: dict[str, Any],
     usage: dict[str, int],
     file_path: Path,
 ) -> str:
-    message_id = str(message.get("id") or "").strip()
-    request_id = str(obj.get("requestId") or "").strip()
-    if message_id or request_id:
-        return fingerprint(f"message={message_id}|request={request_id}")
-
     # Older or provider-specific records can omit both identifiers. This
     # fallback still collapses repeated streaming records in the same file.
     signature = [
@@ -112,6 +120,8 @@ class UsageRecord:
     session_id: str
     session_file: str
     usage: UsageCounts
+    request_alias: str = ""
+    final: bool = False
 
 
 def prefer_usage_record(candidate: UsageRecord, previous: UsageRecord) -> bool:
@@ -131,9 +141,27 @@ def file_scoped_key(key: str, file: str, host: str = "") -> str:
 def merge_record(records, key, record) -> bool:
     """Retain the preferred whole snapshot and report whether the key was already seen."""
     previous = records.get(key)
-    if previous is None or prefer_usage_record(record, previous):
+    if previous is None:
         records[key] = record
-    return previous is not None
+        return False
+    winner = record if prefer_usage_record(record, previous) else previous
+    finished = [r for r in (previous, record) if r.final and parse_timestamp(r.timestamp)]
+    time = min(finished, key=lambda r: parse_timestamp(r.timestamp)) if finished else winner
+    records[key] = replace(winner, key=key, date=time.date, timestamp=time.timestamp,
+                           request_alias=previous.request_alias or record.request_alias,
+                           final=previous.final or record.final)
+    return True
+
+
+def collapse_requests(records):
+    """Fold request-only copies after merging the files/hosts in this scope."""
+    matches = [(k, r.request_alias) for k, r in records.items() if r.request_alias in records]
+    count = 0
+    for key, alias in matches:
+        if alias != key and alias in records:
+            merge_record(records, key, records.pop(alias))
+            count += 1
+    return count
 
 
 def scan_file(file_path: Path, claude_home: Path) -> dict[str, Any]:
@@ -171,7 +199,8 @@ def scan_file(file_path: Path, claude_home: Path) -> dict[str, Any]:
                 usage_rows_seen += 1
                 if usage[TOTAL_FIELD] <= 0:
                     continue
-                key = usage_key(obj, message, usage, file_path)
+                primary, alias = claude_keys(obj, message)
+                key = fingerprint(primary) if primary else fallback_key(obj, message, usage, file_path)
                 timestamp = obj.get("timestamp")
                 cwd = obj.get("cwd") if isinstance(obj.get("cwd"), str) else None
                 model = message.get("model")
@@ -180,12 +209,14 @@ def scan_file(file_path: Path, claude_home: Path) -> dict[str, Any]:
                     model=shared(model if isinstance(model, str) and model else "unknown"), project=shared(cwd or "-"),
                     session_id=shared(str(obj.get("sessionId") or file_path.stem)), session_file=session_file,
                     usage=UsageCounts(*(usage[field] for field in (*TOKEN_FIELDS, TOTAL_FIELD))),
+                    request_alias=fingerprint(alias) if alias else "", final=message.get("stop_reason") is not None,
                 )
                 duplicate_rows += merge_record(records, key, record)
     except OSError:
         parse_errors += 1
         read_failed = True
 
+    duplicate_rows += collapse_requests(records)
     return {
         "records": list(records.values()),
         "lines_seen": lines_seen,
@@ -225,7 +256,8 @@ def inventory(home, known):
             for record in scan["records"]:
                 stamp = parse_timestamp(record.timestamp)
                 messages[record.key] = {"model": record.model[:256], "time": stamp.timestamp() if stamp else None,
-                                        "usage": record.usage[:len(TOKEN_FIELDS)]}
+                                        "usage": record.usage[:len(TOKEN_FIELDS)],
+                                        "alias": record.request_alias, "final": record.final}
             files[key] = {"signature": signature, "errors": scan["parse_errors"], "messages": messages}
     return files
 

@@ -41,6 +41,8 @@ final class LoginItem {
         let current = service.status
         if current != status { failed = false }
         status = current
+        // Remember the registered choice including pending approval. Only
+        // status == .enabled means automatic launch is currently effective.
         if defaults.object(forKey: "launchAtLogin") as? Bool != registered {
             defaults.set(registered, forKey: "launchAtLogin")
         }

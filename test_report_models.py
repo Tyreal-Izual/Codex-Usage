@@ -98,6 +98,32 @@ class ModelWindowTests(unittest.TestCase):
         if path := os.environ.get("USAGE_TEST_MODEL_WINDOWS"):
             Path(path).write_text(json.dumps(windows))
 
+    def test_corrections_across_entire_catalogue_add_tokens_but_no_requests(self):
+        ids = sorted(BUNDLED.ids)
+        self.poll(0)
+        self.append(ids, 2)
+        self.assert_totals(self.poll(5), len(ids))
+        for tick in (10, 15):
+            with self.claude.open("a") as log:
+                for model in ids:
+                    log.write(event(self.start + tick - 1, "assistant", message=dict(
+                        id="private-" + model, model=model, stop_reason="end_turn",
+                        usage=dict(input_tokens=30, output_tokens=9))))
+            sample = self.poll(tick)
+            delta = sample["frame"]["delta"]
+            expected = 5 * len(ids) if tick == 10 else 0
+            self.assertEqual((delta["requests"], delta["input"], delta["output"]), (0, 0, expected))
+            details = sample["previewDetails"]
+            models = details["models"]
+            self.assertEqual(sum(m["requests"] for m in models), 0)
+            self.assertEqual(sum(m["output"] for m in models), expected)
+            self.assertEqual(sum(m["deltaMicroUsd"] for m in models), details["cost"]["deltaMicroUsd"])
+            self.assertEqual(sum(s["delta"]["output"] for s in details["sources"]), expected)
+            if tick == 10:
+                self.assertEqual(models[-1]["id"], "other")
+            else:
+                self.assertEqual(details["cost"]["deltaMicroUsd"], 0)
+
     def test_overflow_and_smaller_service_limits_conserve_counts_and_cost(self):
         ids = sorted(BUNDLED.ids)
         self.poll(0)
@@ -115,7 +141,7 @@ class ModelWindowTests(unittest.TestCase):
         for limit in (0, 1, 3):
             tick = 20 + 10 * limit
             request = dict(action="report", report="mac-live", codex=True, claude=True, mock_run=str(limit),
-                           previewSections=list(SECTIONS), reportMaxModels=limit)
+                           previewSections=list(SECTIONS), reportMaxModels=limit, includeModels=False)
             with patch("time.time", return_value=self.start+tick), patch("time.monotonic", return_value=tick):
                 backend.handle(request)
             with self.codex.open("a") as f:
@@ -123,13 +149,55 @@ class ModelWindowTests(unittest.TestCase):
                     f.write(event(self.start+tick+2, "token_usage_record", payload=dict(
                         model=model, response_id=f"new-{limit}-{i}", usage=dict(output_tokens=i+1))))
             with patch("time.time", return_value=self.start+tick+5), patch("time.monotonic", return_value=tick+5):
-                result = backend.handle(request)["mock"]
+                panel = backend.handle(request)
+                self.assertNotIn("models", panel)
+                result = panel["mock"]
             self.assertEqual(result["frame"]["delta"]["requests"], 4)
             rows = result["previewDetails"].get("models", [])
             self.assertEqual(len(rows), limit)
             if limit:
                 self.assertEqual([r["id"] for r in rows], list(reversed(ids[:4]))[:limit-1]+["other"])
                 self.assertEqual(sum(r["output"] for r in rows), 10)
+
+    def test_menu_omits_daily_models_without_changing_other_totals(self):
+        self.append(sorted(BUNDLED.ids), 2)
+        def snapshot(**kwargs):
+            return self.activity.snapshot(self.sources, now=self.start+5, **kwargs)
+        full = snapshot()
+        self.assertEqual(len(full["models"]), 428)
+        self.assertEqual(sum(m["requests"] for m in full["models"]), 428)
+        lean = snapshot(include_models=False)
+        self.assertFalse(self.activity.day.models)
+        self.assertEqual(lean, {k: v for k, v in full.items() if k != "models"})
+        self.assertLess(len(json.dumps(lean)), len(json.dumps(full)) / 5)
+        self.assertEqual(snapshot(), full)
+
+    def test_codex_ordinal_reconciles_missing_ids_on_either_mirror(self):
+        header = event(self.start, "session_meta", payload=dict(id="shared-thread"))
+        for path in (self.codex, self.archive):
+            path.write_text(header)
+        self.poll(0)
+
+        def append(path, ordinal, key, output=100):
+            with path.open("a") as stream:
+                stream.write(event(self.start + 1, "token_usage_record", ordinal=ordinal,
+                                   payload=dict(response_id=key, model="kimi-k3",
+                                                usage=dict(input_tokens=20, output_tokens=output))))
+
+        append(self.archive, 7, None)
+        append(self.codex, 8, "id-b")
+        self.assertEqual(self.poll(5)["frame"]["delta"]["requests"], 2)
+        append(self.codex, 7, "id-a", 150)
+        append(self.archive, 8, None)
+        change = self.poll(10)["frame"]["delta"]
+        self.assertEqual((change["requests"], change["input"], change["output"]), (0, 0, 50))
+        self.assertEqual(self.activity.day.totals["codex"]["requests"], 2)
+        self.assertEqual(self.activity.day.totals["codex"]["output"], 250)
+        # A conflicting explicit ID is independent, even with equal token counts.
+        append(self.codex, 8, "id-c")
+        self.assertEqual(self.poll(15)["frame"]["delta"]["requests"], 1)
+        self.assertEqual(self.activity.day.totals["codex"]["requests"], 3)
+        self.assertEqual(self.poll(20)["frame"]["delta"]["requests"], 0)
 
     def test_late_replay_does_not_revive_an_already_reported_request(self):
         self.poll(0)
@@ -138,7 +206,14 @@ class ModelWindowTests(unittest.TestCase):
         for t in range(10, 131, 5):
             self.poll(t)
         self.append(["kimi-k3"], 133)
-        self.assert_totals(self.poll(135), 0)
+        # Replays no longer wake an idle meter. Check the next heartbeat.
+        for t in range(135, 191, 5):
+            sample = self.poll(t)
+            if "frame" in sample:
+                self.assert_totals(sample, 0)
+                break
+        else:
+            self.fail("missing heartbeat")
 
     def test_free_local_unknown_and_sub_micro_costs(self):
         details = Details(SECTIONS)

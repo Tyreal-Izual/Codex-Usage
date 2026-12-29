@@ -207,5 +207,5 @@ class PreviewTests(unittest.TestCase):
                     f.write(event(start+t,"assistant",sessionId="s",
                            message=dict(id="m",stop_reason=stop,usage=dict(output_tokens=t*10))))
                 delta=poll(t)["frame"]["delta"]
-                self.assertEqual(delta["output"],100 if t==10 else 0)
+                self.assertEqual(delta["output"],{5:0, 10:100, 15:50}[t])
                 self.assertEqual(delta["requests"],int(t==10))

@@ -1,0 +1,2077 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/zoefix/agent-speed/blob/main/spec/report-schema.json",
+  "title": "Agent Speed Live Report API, protocol version 1",
+  "description": "Documents of spec/REPORTING.md. The root validates a report body (REPORTING 6); the other documents are under $defs. Objects are open: receivers MUST ignore properties they do not know (REPORTING 10). spec/tools/report_reference.py validates with this file and additionally checks the rules a schema cannot express.",
+  "$ref": "#/$defs/report",
+  "$defs": {
+    "timestamp": {
+      "description": "UTC instant with exactly three fractional digits.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "uuid": {
+      "description": "Random (version 4) UUID, lowercase.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "httpsUrl": {
+      "description": "An https link (terms, privacy, homepage, leaderboard, apiKey.url, profileUrl). Links are always https, also in a document of a loopback test server (REPORTING 2.2, 2.3). A client drops an optional link that is not one and rejects the document only for terms and privacy (REPORTING 3.2).",
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https://[^\\s/?#@]+(/[^\\s]*)?$"
+    },
+    "apiUrl": {
+      "description": "The api base URL: https without query, fragment or user information, or http to a loopback host (127.0.0.1, localhost, [::1]). The http form is valid only in a discovery document that was itself fetched over http from a loopback host (REPORTING 2.2); a schema cannot see how the document was fetched, so clients check that condition.",
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^(https://[^\\s/?#@]+|http://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?)(/[^\\s?#]*)?$"
+    },
+    "tokS": {
+      "description": "Tokens per second, rounded to 0.1.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000000000
+    },
+    "share": {
+      "description": "Fraction 0–1, rounded to 0.001.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "integer": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "bytesPerSecond": {
+      "description": "Bytes per second, rounded to an integer; null while unknown (fewer than two samples).",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1000000000000
+    },
+    "source": {
+      "description": "An Agent Speed source id. Known ids: codex, claudeCode, claudeDesktop, deepseek, opencode, gemini, omp, antigravity, workbuddy, workbuddyAi, zcode, kimi, grokBuild, pi, openclaw, hermes, droid, devin, qoder, qoderCli, codebuddyCode, openbitfun, commandCode, qianwenGo, minimaxCode. New ids are added over time; receivers accept ids they do not know.",
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]{0,31}$"
+    },
+    "modelId": {
+      "description": "A model id of the Agent Speed price table, or one of the reserved ids local, unknown, other.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._:-]{0,63}$"
+    },
+    "username": {
+      "description": "NFKC-normalized, 1–32 code points; the full rules are REPORTING 4.3.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "client": {
+      "type": "object",
+      "required": [
+        "app",
+        "version",
+        "platform",
+        "osMajor"
+      ],
+      "properties": {
+        "app": {
+          "const": "AgentSpeed"
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+        },
+        "platform": {
+          "enum": [
+            "macOS",
+            "Windows",
+            "Linux"
+          ]
+        },
+        "osMajor": {
+          "description": "macOS: the major version (e.g. 27); Windows: 10 or 11; Linux: the kernel's major version (e.g. 6).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99
+        }
+      }
+    },
+    "jwk": {
+      "description": "P-256 public key as a JSON Web Key (RFC 7517/7518): x and y are the 32-byte big-endian coordinates, base64url without padding.",
+      "type": "object",
+      "required": [
+        "kty",
+        "crv",
+        "x",
+        "y"
+      ],
+      "properties": {
+        "kty": {
+          "const": "EC"
+        },
+        "crv": {
+          "const": "P-256"
+        },
+        "x": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "y": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      }
+    },
+    "agents": {
+      "type": "object",
+      "required": [
+        "generating",
+        "tools",
+        "active"
+      ],
+      "properties": {
+        "generating": {
+          "$ref": "#/$defs/count"
+        },
+        "tools": {
+          "$ref": "#/$defs/count"
+        },
+        "active": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "liveTokens": {
+      "type": "object",
+      "required": [
+        "outputTokS",
+        "totalTokS",
+        "estimatedShare"
+      ],
+      "properties": {
+        "outputTokS": {
+          "$ref": "#/$defs/tokS"
+        },
+        "totalTokS": {
+          "$ref": "#/$defs/tokS"
+        },
+        "estimatedShare": {
+          "$ref": "#/$defs/share"
+        }
+      }
+    },
+    "tokenDelta": {
+      "type": "object",
+      "required": [
+        "requests",
+        "output",
+        "input",
+        "cachedInput",
+        "cacheWriteInput",
+        "reasoning",
+        "measuredOutput",
+        "measuredMs"
+      ],
+      "properties": {
+        "requests": {
+          "$ref": "#/$defs/integer"
+        },
+        "output": {
+          "$ref": "#/$defs/integer"
+        },
+        "input": {
+          "$ref": "#/$defs/integer"
+        },
+        "cachedInput": {
+          "$ref": "#/$defs/integer"
+        },
+        "cacheWriteInput": {
+          "$ref": "#/$defs/integer"
+        },
+        "reasoning": {
+          "$ref": "#/$defs/integer"
+        },
+        "measuredOutput": {
+          "$ref": "#/$defs/integer"
+        },
+        "measuredMs": {
+          "$ref": "#/$defs/integer"
+        }
+      }
+    },
+    "traffic": {
+      "description": "Agent-attributed traffic (REPORTING 6.6). With status ok every value field is present; otherwise only status.",
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "off",
+            "unavailable"
+          ]
+        },
+        "includesTools": {
+          "type": "boolean"
+        },
+        "rxBytesPerSecond": {
+          "$ref": "#/$defs/bytesPerSecond"
+        },
+        "txBytesPerSecond": {
+          "$ref": "#/$defs/bytesPerSecond"
+        },
+        "peakRxBytesPerSecond": {
+          "$ref": "#/$defs/bytesPerSecond"
+        },
+        "peakTxBytesPerSecond": {
+          "$ref": "#/$defs/bytesPerSecond"
+        },
+        "rxBytes": {
+          "$ref": "#/$defs/integer"
+        },
+        "txBytes": {
+          "$ref": "#/$defs/integer"
+        }
+      }
+    },
+    "cost": {
+      "type": "object",
+      "required": [
+        "liveMicroUsdPerSecond",
+        "peakMicroUsdPerSecond",
+        "knownShare",
+        "deltaMicroUsd",
+        "unpricedRequests",
+        "priceVersion"
+      ],
+      "properties": {
+        "liveMicroUsdPerSecond": {
+          "$ref": "#/$defs/integer"
+        },
+        "peakMicroUsdPerSecond": {
+          "$ref": "#/$defs/integer"
+        },
+        "knownShare": {
+          "$ref": "#/$defs/share"
+        },
+        "deltaMicroUsd": {
+          "$ref": "#/$defs/integer"
+        },
+        "unpricedRequests": {
+          "$ref": "#/$defs/integer"
+        },
+        "priceVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "sourceEntry": {
+      "type": "object",
+      "required": [
+        "source",
+        "live",
+        "agents",
+        "delta"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "live": {
+          "$ref": "#/$defs/liveTokens"
+        },
+        "agents": {
+          "$ref": "#/$defs/agents"
+        },
+        "delta": {
+          "$ref": "#/$defs/tokenDelta"
+        },
+        "cost": {
+          "type": "object",
+          "required": [
+            "liveMicroUsdPerSecond",
+            "knownShare",
+            "deltaMicroUsd",
+            "unpricedRequests"
+          ],
+          "properties": {
+            "liveMicroUsdPerSecond": {
+              "$ref": "#/$defs/integer"
+            },
+            "knownShare": {
+              "$ref": "#/$defs/share"
+            },
+            "deltaMicroUsd": {
+              "$ref": "#/$defs/integer"
+            },
+            "unpricedRequests": {
+              "$ref": "#/$defs/integer"
+            }
+          }
+        },
+        "traffic": {
+          "type": "object",
+          "required": [
+            "rxBytesPerSecond",
+            "txBytesPerSecond",
+            "rxBytes",
+            "txBytes"
+          ],
+          "properties": {
+            "rxBytesPerSecond": {
+              "$ref": "#/$defs/bytesPerSecond"
+            },
+            "txBytesPerSecond": {
+              "$ref": "#/$defs/bytesPerSecond"
+            },
+            "rxBytes": {
+              "$ref": "#/$defs/integer"
+            },
+            "txBytes": {
+              "$ref": "#/$defs/integer"
+            }
+          }
+        }
+      }
+    },
+    "modelEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "sources",
+        "requests",
+        "output",
+        "measuredOutput",
+        "measuredMs",
+        "generating"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/modelId"
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        },
+        "requests": {
+          "$ref": "#/$defs/integer"
+        },
+        "output": {
+          "$ref": "#/$defs/integer"
+        },
+        "measuredOutput": {
+          "$ref": "#/$defs/integer"
+        },
+        "measuredMs": {
+          "$ref": "#/$defs/integer"
+        },
+        "generating": {
+          "$ref": "#/$defs/count"
+        },
+        "deltaMicroUsd": {
+          "$ref": "#/$defs/integer"
+        },
+        "harnessRequests": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/harnessRequest"
+          }
+        },
+        "modeUsage": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/modeUsage"
+          }
+        },
+        "taskScore": {
+          "$ref": "#/$defs/taskScoreLive"
+        },
+        "taskStats": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/taskStat"
+          }
+        },
+        "perfScore": {
+          "$ref": "#/$defs/perfScoreLive"
+        },
+        "perfStats": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/perfStat"
+          }
+        }
+      }
+    },
+    "report": {
+      "description": "Body of POST {api}/v1/reports (REPORTING 6).",
+      "type": "object",
+      "required": [
+        "schema",
+        "client",
+        "deviceId",
+        "username",
+        "run",
+        "sentAt",
+        "windowMs",
+        "activity",
+        "live",
+        "peak",
+        "delta",
+        "title"
+      ],
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "client": {
+          "$ref": "#/$defs/client"
+        },
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "username": {
+          "$ref": "#/$defs/username"
+        },
+        "run": {
+          "type": "object",
+          "required": [
+            "id",
+            "seq"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "sentAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "windowMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900000
+        },
+        "activity": {
+          "enum": [
+            "active",
+            "idle",
+            "leaving"
+          ]
+        },
+        "live": {
+          "type": "object",
+          "required": [
+            "outputTokS",
+            "totalTokS",
+            "estimatedShare",
+            "agents"
+          ],
+          "properties": {
+            "outputTokS": {
+              "$ref": "#/$defs/tokS"
+            },
+            "totalTokS": {
+              "$ref": "#/$defs/tokS"
+            },
+            "estimatedShare": {
+              "$ref": "#/$defs/share"
+            },
+            "agents": {
+              "$ref": "#/$defs/agents"
+            }
+          }
+        },
+        "peak": {
+          "type": "object",
+          "required": [
+            "outputTokS",
+            "totalTokS"
+          ],
+          "properties": {
+            "outputTokS": {
+              "$ref": "#/$defs/tokS"
+            },
+            "totalTokS": {
+              "$ref": "#/$defs/tokS"
+            }
+          }
+        },
+        "delta": {
+          "$ref": "#/$defs/tokenDelta"
+        },
+        "title": {
+          "type": "object",
+          "required": [
+            "level",
+            "metric",
+            "redline",
+            "heat"
+          ],
+          "properties": {
+            "level": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 13
+            },
+            "metric": {
+              "enum": [
+                "output",
+                "total"
+              ]
+            },
+            "redline": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000000
+            },
+            "heat": {
+              "$ref": "#/$defs/share"
+            }
+          }
+        },
+        "cost": {
+          "$ref": "#/$defs/cost"
+        },
+        "traffic": {
+          "$ref": "#/$defs/traffic"
+        },
+        "sources": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/sourceEntry"
+          }
+        },
+        "models": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/modelEntry"
+          }
+        },
+        "taskScore": {
+          "$ref": "#/$defs/taskScoreLive"
+        },
+        "perfScore": {
+          "$ref": "#/$defs/perfScoreLive"
+        },
+        "quotas": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/quotaEntry"
+          }
+        },
+        "realtime": {
+          "$ref": "#/$defs/realtime"
+        }
+      }
+    },
+    "discovery": {
+      "description": "GET {service}/.well-known/agent-speed-report (REPORTING 3): what a service MUST publish. Clients accept more (REPORTING 3.2): numbers outside their ranges are clamped and optional links that are not https are dropped.",
+      "type": "object",
+      "required": [
+        "protocol",
+        "versions",
+        "service",
+        "api"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "agent-speed-report"
+        },
+        "versions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "service": {
+          "type": "object",
+          "required": [
+            "name",
+            "terms",
+            "privacy"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "description": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "homepage": {
+              "$ref": "#/$defs/httpsUrl"
+            },
+            "terms": {
+              "$ref": "#/$defs/httpsUrl"
+            },
+            "privacy": {
+              "$ref": "#/$defs/httpsUrl"
+            },
+            "leaderboard": {
+              "$ref": "#/$defs/httpsUrl"
+            },
+            "contact": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "retentionDays": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3650
+            }
+          }
+        },
+        "api": {
+          "$ref": "#/$defs/apiUrl"
+        },
+        "apiKey": {
+          "description": "mode is optional and defaults to none (REPORTING 3.2, 5.6).",
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "none",
+                "optional",
+                "required"
+              ]
+            },
+            "url": {
+              "$ref": "#/$defs/httpsUrl"
+            }
+          }
+        },
+        "username": {
+          "type": "object",
+          "properties": {
+            "minLength": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "maxLength": {
+              "type": "integer",
+              "minimum": 12,
+              "maximum": 32
+            },
+            "charset": {
+              "enum": [
+                "ascii",
+                "unicode"
+              ]
+            },
+            "spaces": {
+              "type": "boolean"
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "intervalSeconds": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 300
+            },
+            "heartbeatSeconds": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 900
+            },
+            "maxAgeSeconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 120
+            },
+            "maxBodyBytes": {
+              "type": "integer",
+              "minimum": 4096,
+              "maximum": 65536
+            },
+            "maxModels": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16
+            }
+          }
+        },
+        "sections": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 32
+          }
+        },
+        "extensions": {
+          "$ref": "#/$defs/reportExtensions"
+        },
+        "websocket": {
+          "$ref": "#/$defs/websocketSettings"
+        }
+      }
+    },
+    "registration": {
+      "description": "Body of POST {api}/v1/devices (REPORTING 4.1).",
+      "type": "object",
+      "required": [
+        "schema",
+        "deviceId",
+        "username",
+        "publicKey",
+        "client"
+      ],
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "username": {
+          "$ref": "#/$defs/username"
+        },
+        "publicKey": {
+          "$ref": "#/$defs/jwk"
+        },
+        "client": {
+          "$ref": "#/$defs/client"
+        },
+        "transfer": {
+          "description": "true only when the user asked to move a name held by another device of the same account (REPORTING 4.7).",
+          "type": "boolean"
+        }
+      }
+    },
+    "rename": {
+      "description": "Body of PATCH {api}/v1/devices/{deviceId} (REPORTING 4.4).",
+      "type": "object",
+      "required": [
+        "username"
+      ],
+      "properties": {
+        "username": {
+          "$ref": "#/$defs/username"
+        }
+      }
+    },
+    "keyRotation": {
+      "description": "Body of PUT {api}/v1/devices/{deviceId}/key (REPORTING 4.5).",
+      "type": "object",
+      "required": [
+        "publicKey"
+      ],
+      "properties": {
+        "publicKey": {
+          "$ref": "#/$defs/jwk"
+        }
+      }
+    },
+    "success": {
+      "description": "2xx response body of every endpoint (REPORTING 8.1).",
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "created",
+            "exists",
+            "updated",
+            "unchanged",
+            "rotated",
+            "deleted",
+            "accepted",
+            "duplicate"
+          ]
+        },
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "username": {
+          "$ref": "#/$defs/username"
+        },
+        "profileUrl": {
+          "$ref": "#/$defs/httpsUrl"
+        },
+        "transferred": {
+          "type": "boolean"
+        },
+        "intervalSeconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 300
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        }
+      }
+    },
+    "error": {
+      "description": "Non-2xx response body (REPORTING 8.2).",
+      "type": "object",
+      "required": [
+        "error"
+      ],
+      "properties": {
+        "error": {
+          "type": "object",
+          "required": [
+            "code"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,47}$"
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "retryAfterSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "serverTime": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "username": {
+              "$ref": "#/$defs/username"
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "supported": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "field": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        }
+      }
+    },
+    "reportExtensions": {
+      "type": "object",
+      "properties": {
+        "modelHarnessRequests": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "executionModes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "profileAvatar": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sharedIdentity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "reportWebSocket": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "taskScore": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "perfScore": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "quotaEstimate": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "quotaTokenUsage": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "harnessRequest": {
+      "type": "object",
+      "required": [
+        "source",
+        "requests"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "requests": {
+          "$ref": "#/$defs/integer"
+        }
+      }
+    },
+    "modeUsage": {
+      "type": "object",
+      "required": [
+        "source",
+        "kind",
+        "mode",
+        "evidence",
+        "requests",
+        "output",
+        "measuredOutput",
+        "measuredMs"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+        },
+        "kind": {
+          "enum": [
+            "serviceTier",
+            "accelerator",
+            "modelVariant",
+            "routing",
+            "workflow",
+            "effort"
+          ],
+          "description": "effort only with executionModes version 2 (EXECUTION-MODES, Report extension); effort rows have no provider"
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+        },
+        "evidence": {
+          "enum": [
+            "selected",
+            "recorded",
+            "served",
+            "unknown"
+          ]
+        },
+        "requests": {
+          "$ref": "#/$defs/integer"
+        },
+        "output": {
+          "$ref": "#/$defs/integer"
+        },
+        "measuredOutput": {
+          "$ref": "#/$defs/integer"
+        },
+        "measuredMs": {
+          "$ref": "#/$defs/integer"
+        }
+      }
+    },
+    "taskScoreLive": {
+      "description": "Retired (METRICS 11.10, REPORTING-EXTENSIONS 10): the former task score extension taskScore. A current client sends it only to a service that advertises taskScore and not perfScore, with score null, form none and the live thinking speed; older clients sent the highest task score (智力), 0–100.",
+      "type": "object",
+      "required": [
+        "score",
+        "form",
+        "thinkingTokS"
+      ],
+      "properties": {
+        "score": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "form": {
+          "enum": [
+            "live",
+            "resting",
+            "none"
+          ]
+        },
+        "thinkingTokS": {
+          "$ref": "#/$defs/tokS"
+        }
+      }
+    },
+    "taskStat": {
+      "description": "Retired (REPORTING-EXTENSIONS 10): the task statistics of the former taskScore extension. Current clients send an empty taskStats array; the definition stays so that services that still advertise taskScore keep validating older clients.",
+      "type": "object",
+      "required": [
+        "source",
+        "completed",
+        "scored",
+        "scoreSum",
+        "scoreBins",
+        "successes",
+        "stalls",
+        "fixAttempts",
+        "fixFailures",
+        "recovered",
+        "recoverAttempts"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "completed": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "scored": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "scoreSum": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "scoreBins": {
+          "type": "array",
+          "minItems": 10,
+          "maxItems": 10,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          }
+        },
+        "successes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "stalls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "fixAttempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "fixFailures": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "recovered": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "recoverAttempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      }
+    },
+    "perfScoreLive": {
+      "description": "METRICS 11.10, REPORTING-EXTENSIONS 9 (extension perfScore): the highest performance score (性能) of a set of agents, live before resting, rounded half away from zero (1000 is the reference level; no upper limit, a client sends at most 10 000 000), with its form, and the live thinking speed. score is null exactly when form is none. Present at the top level and on every models[] entry exactly when the extension is active for the report.",
+      "type": "object",
+      "required": [
+        "score",
+        "form",
+        "thinkingTokS"
+      ],
+      "properties": {
+        "score": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 10000000
+        },
+        "form": {
+          "enum": [
+            "live",
+            "resting",
+            "none"
+          ]
+        },
+        "thinkingTokS": {
+          "$ref": "#/$defs/tokS"
+        }
+      }
+    },
+    "perfStat": {
+      "description": "METRICS 11.10, REPORTING-EXTENSIONS 9: the sufficient statistics of the performance score (METRICS 6.11 Records) of one source with this model, for the measured responses and the tool calls that completed since the previous report (increments, sent once). A service adds rows per model and computes the pooled score with the METRICS 6.9 formula. Invariants checked by services that advertise perfScore: n + toolN >= 1; latencyBins holds [bucket 0-63, count >= 1] pairs in ascending bucket order whose counts add up to at most n; 500 n <= durationMsSum <= 900000 n; outputSum <= 10^12 n; reasonN <= n and reasonN <= reasonOutput <= outputSum and 500 reasonN <= reasonDurationMsSum <= min(durationMsSum, 900000 reasonN); cacheN <= n and cacheN <= cacheInput <= 10^12 cacheN and cacheCached <= cacheInput; toolN ln 50 <= toolLnSum <= toolN ln 900000 (within 1e-6); toolFailed <= toolN; activeMs <= durationMsSum + 900000 toolN; at most 100 000 responses and 100 000 tool calls per report.",
+      "type": "object",
+      "required": [
+        "source",
+        "n",
+        "outputSum",
+        "durationMsSum",
+        "latencyBins",
+        "reasonN",
+        "reasonOutput",
+        "reasonDurationMsSum",
+        "cacheN",
+        "cacheInput",
+        "cacheCached",
+        "toolN",
+        "toolLnSum",
+        "toolFailed",
+        "activeMs"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "outputSum": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "durationMsSum": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 90000000000
+        },
+        "latencyBins": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        },
+        "reasonN": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "reasonOutput": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reasonDurationMsSum": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 90000000000
+        },
+        "cacheN": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "cacheInput": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cacheCached": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "toolN": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "toolLnSum": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1400000
+        },
+        "toolFailed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "activeMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 180000000000
+        }
+      }
+    },
+    "quotaEntry": {
+      "description": "QUOTAS 11, REPORTING-EXTENSIONS 11 (extension quotaEstimate): one subscription account-window of the device. account is the account's tag for this service: a keyed hash of the account's key and the service's origin, the same for one account on all of the user's devices and different for every service; no account id, e-mail or key is ever sent. usedPercent is the vendor's value; livePercent extrapolates it with the measured spend; usedMicroUsd is the spend this device measured in the window; estimate is the cap in API-equivalent micro-USD inferred on the device. Times are offsets from sentAt. A window whose reset has passed has usedPercent, percentAgeMs and observedUsedMicroUsd null. tokenUsage (REPORTING-EXTENSIONS 12) is present only when the service advertises quotaTokenUsage.",
+      "type": "object",
+      "required": [
+        "account",
+        "source",
+        "sources",
+        "plan",
+        "tier",
+        "window",
+        "usedPercent",
+        "percentAgeMs",
+        "resetsInMs",
+        "livePercent",
+        "liveEstimated",
+        "usedMicroUsd",
+        "observedUsedMicroUsd",
+        "unpricedRequests",
+        "estimate",
+        "mix",
+        "priceVersion"
+      ],
+      "properties": {
+        "account": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "REPORTING-EXTENSIONS 11.2: the account's tag for this service (16 lowercase hex digits). Unique with window in one report."
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        },
+        "plan": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9_.-]{1,64}$"
+        },
+        "tier": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9_.-]{1,64}$"
+        },
+        "window": {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "minutes"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "fiveHour",
+                "sevenDay",
+                "modelWeek",
+                "other",
+                "month",
+                "credits"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "minutes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 527040
+            }
+          }
+        },
+        "usedPercent": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "percentAgeMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 691200000
+        },
+        "resetsInMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 31622400000
+        },
+        "livePercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "liveEstimated": {
+          "type": "boolean"
+        },
+        "usedMicroUsd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "observedUsedMicroUsd": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unpricedRequests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000000
+        },
+        "estimate": {
+          "type": "object",
+          "required": [
+            "capMicroUsd",
+            "lowMicroUsd",
+            "highMicroUsd",
+            "confidence",
+            "coverage",
+            "accountUsedMicroUsd",
+            "windows"
+          ],
+          "properties": {
+            "capMicroUsd": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "lowMicroUsd": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "highMicroUsd": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "confidence": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low",
+                "none"
+              ]
+            },
+            "coverage": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1
+            },
+            "accountUsedMicroUsd": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "windows": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            }
+          }
+        },
+        "mix": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": [
+              "model",
+              "share"
+            ],
+            "properties": {
+              "model": {
+                "$ref": "#/$defs/modelId"
+              },
+              "share": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        },
+        "priceVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tokenUsage": {
+          "$ref": "#/$defs/quotaTokenUsage"
+        }
+      }
+    },
+    "quotaTokenUsage": {
+      "description": "QUOTAS 10.3, REPORTING-EXTENSIONS 12 (extension quotaTokenUsage): the input and output tokens of the same responses usedMicroUsd sums (same account, window, span and model filter), a cumulative snapshot of the current window that a later report replaces. inputTokens holds cache reads and writes once, outputTokens reasoning once; the three details are null where the logs do not report them. models is the complete partition by price-table model, the models outside the table in the one row with model null; its inputTokens and outputTokens add up to the totals exactly. The block is null when the counts are not completely known (a response recorded before they were kept), never 0. Present only when the service advertises quotaTokenUsage.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "inputTokens",
+        "outputTokens",
+        "cachedInputTokens",
+        "cacheWriteInputTokens",
+        "reasoningTokens",
+        "models"
+      ],
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cachedInputTokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cacheWriteInputTokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reasoningTokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "models": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": [
+              "model",
+              "inputTokens",
+              "outputTokens"
+            ],
+            "properties": {
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z0-9][a-z0-9._:-]{0,63}$"
+              },
+              "inputTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outputTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        }
+      }
+    },
+    "profileAvatar": {
+      "type": "object",
+      "required": [
+        "url",
+        "sha256",
+        "contentType",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "url": {
+          "$ref": "#/$defs/httpsUrl"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "contentType": {
+          "const": "image/png"
+        },
+        "width": {
+          "const": 256
+        },
+        "height": {
+          "const": 256
+        }
+      }
+    },
+    "profileDevice": {
+      "type": "object",
+      "required": [
+        "deviceId",
+        "platform",
+        "isCurrent",
+        "online"
+      ],
+      "properties": {
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "platform": {
+          "enum": [
+            "macOS",
+            "Windows",
+            "Linux"
+          ]
+        },
+        "isCurrent": {
+          "type": "boolean"
+        },
+        "online": {
+          "type": "boolean"
+        }
+      }
+    },
+    "profileSnapshot": {
+      "type": "object",
+      "required": [
+        "sharedUserId",
+        "displayName",
+        "avatar",
+        "devices"
+      ],
+      "properties": {
+        "sharedUserId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "displayName": {
+          "$ref": "#/$defs/username"
+        },
+        "avatar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/profileAvatar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "devices": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/profileDevice"
+          }
+        }
+      }
+    },
+    "profileRename": {
+      "type": "object",
+      "required": [
+        "displayName"
+      ],
+      "properties": {
+        "displayName": {
+          "$ref": "#/$defs/username"
+        }
+      }
+    },
+    "pairingClaimant": {
+      "type": "object",
+      "required": [
+        "deviceId",
+        "platform"
+      ],
+      "properties": {
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "platform": {
+          "enum": [
+            "macOS",
+            "Windows",
+            "Linux"
+          ]
+        }
+      }
+    },
+    "pairingSnapshot": {
+      "type": "object",
+      "required": [
+        "id",
+        "state",
+        "expiresAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "state": {
+          "enum": [
+            "waiting",
+            "pending",
+            "approved",
+            "cancelled",
+            "expired"
+          ]
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$"
+        },
+        "claimant": {
+          "$ref": "#/$defs/pairingClaimant"
+        }
+      }
+    },
+    "realtime": {
+      "description": "METRICS 11.9, REPORTING-WEBSOCKET 5.3: only in bodies carried by the WebSocket transport. observedAt and observationAgeMs are both null or both set.",
+      "type": "object",
+      "required": [
+        "sourceMode",
+        "observedAt",
+        "observationAgeMs",
+        "sourceResolutionMs"
+      ],
+      "properties": {
+        "sourceMode": {
+          "enum": [
+            "event",
+            "log",
+            "poll",
+            "mixed",
+            "unknown"
+          ]
+        },
+        "observedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "observationAgeMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 900000
+        },
+        "sourceResolutionMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 900000
+        }
+      }
+    },
+    "websocketSettings": {
+      "description": "REPORTING-WEBSOCKET 3: valid only together with extensions.reportWebSocket == 1. A field outside its range makes the whole object invalid (never clamped); pongTimeoutSeconds must be below pingIntervalSeconds.",
+      "type": "object",
+      "required": [
+        "path",
+        "subprotocol"
+      ],
+      "properties": {
+        "path": {
+          "const": "/v1/reports/ws"
+        },
+        "subprotocol": {
+          "const": "agent-speed-report.v1"
+        },
+        "minIntervalMs": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000
+        },
+        "maxInFlight": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "ackTimeoutMs": {
+          "type": "integer",
+          "minimum": 500,
+          "maximum": 10000
+        },
+        "maxMessageBytes": {
+          "type": "integer",
+          "minimum": 32768,
+          "maximum": 65536
+        },
+        "pingIntervalSeconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 60
+        },
+        "pongTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 30
+        }
+      }
+    },
+    "wsReady": {
+      "description": "REPORTING-WEBSOCKET 5.1: the service accepts reports on this connection. The six limits must equal the discovery document's.",
+      "type": "object",
+      "required": [
+        "type",
+        "protocol",
+        "version",
+        "transportVersion",
+        "serverTime",
+        "minIntervalMs",
+        "maxInFlight",
+        "ackTimeoutMs",
+        "maxMessageBytes",
+        "pingIntervalSeconds",
+        "pongTimeoutSeconds"
+      ],
+      "properties": {
+        "type": {
+          "const": "ready"
+        },
+        "protocol": {
+          "const": "agent-speed-report"
+        },
+        "version": {
+          "const": 1
+        },
+        "transportVersion": {
+          "const": 1
+        },
+        "serverTime": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "minIntervalMs": {
+          "type": "integer"
+        },
+        "maxInFlight": {
+          "type": "integer"
+        },
+        "ackTimeoutMs": {
+          "type": "integer"
+        },
+        "maxMessageBytes": {
+          "type": "integer"
+        },
+        "pingIntervalSeconds": {
+          "type": "integer"
+        },
+        "pongTimeoutSeconds": {
+          "type": "integer"
+        }
+      }
+    },
+    "wsReport": {
+      "description": "REPORTING-WEBSOCKET 5.2: one signed v1 report; body is the exact compact JSON text, signed over POST {api}/v1/reports.",
+      "type": "object",
+      "required": [
+        "type",
+        "headers",
+        "body"
+      ],
+      "properties": {
+        "type": {
+          "const": "report"
+        },
+        "headers": {
+          "type": "object",
+          "required": [
+            "X-AgentSpeed-Device",
+            "X-AgentSpeed-Timestamp",
+            "X-AgentSpeed-Nonce",
+            "X-AgentSpeed-Signature"
+          ],
+          "properties": {
+            "X-AgentSpeed-Device": {
+              "$ref": "#/$defs/uuid"
+            },
+            "X-AgentSpeed-Timestamp": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{9}$"
+            },
+            "X-AgentSpeed-Nonce": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22}$"
+            },
+            "X-AgentSpeed-Signature": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{86}$"
+            }
+          }
+        },
+        "body": {
+          "type": "string",
+          "minLength": 2
+        }
+      }
+    },
+    "wsAck": {
+      "description": "REPORTING-WEBSOCKET 5.4: matched by run.id, run.seq and bodySha256.",
+      "type": "object",
+      "required": [
+        "type",
+        "run",
+        "status",
+        "bodySha256",
+        "receivedAt",
+        "acceptedAt",
+        "processingMs"
+      ],
+      "properties": {
+        "type": {
+          "const": "ack"
+        },
+        "run": {
+          "type": "object",
+          "required": [
+            "id",
+            "seq"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "status": {
+          "enum": [
+            "accepted",
+            "duplicate"
+          ]
+        },
+        "bodySha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "acceptedAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "processingMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900000
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        }
+      }
+    },
+    "wsError": {
+      "description": "REPORTING-WEBSOCKET 5.5: httpStatus is the v1 equivalent; run is null when no report can be named.",
+      "type": "object",
+      "required": [
+        "type",
+        "run",
+        "httpStatus",
+        "error",
+        "fatal"
+      ],
+      "properties": {
+        "type": {
+          "const": "error"
+        },
+        "run": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "id",
+            "seq"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "httpStatus": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 599
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,47}$"
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "retryAfterSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "serverTime": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "username": {
+              "$ref": "#/$defs/username"
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "supported": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "field": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        "fatal": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 [English guide](../README.md) · [简体中文](privacy.zh-CN.md) · [Data boundaries](development.md#data-boundaries)
 
-Usage connects the SwiftUI app to its Python helper with private pipes. The native app opens no HTTP listener. The [legacy web server](../WEB_DASHBOARD.md) runs separately.
+Usage connects the SwiftUI app to its Python helper with private pipes. The native app opens no HTTP listener. The [legacy web server](web-dashboard.md) runs separately.
 
 ## Installation
 
@@ -57,7 +57,7 @@ Overview requests 30 days of usage and the previous 30 days for comparison from 
 | SSH | Existing OpenSSH settings provide authentication. A read-only Python worker returns usage metadata such as session IDs or hashed request identities, models, timestamps, counters and file signatures. Credentials, project paths and conversation text stay on the remote host. No remote installation is required. |
 | Live SSH | Selected hosts use temporary Python workers while a meter needs data. Each worker sends hashed identifiers, request timing, token and cache counters, model, effort, tier, activity state, tool timing, outcomes and session-local repeat group numbers. Tool names, arguments and output, project names and raw request IDs stay remote. The Mac computes prices. Workers send separate yes/no flags for review pricing and known local runtimes. Account IDs and custom provider names stay remote. Live snapshots stay in memory. |
 
-The default Mac cache is `~/Library/Caches/codex-usage`. Public service snapshots and the private `ssh-usage` and `claude-ssh-usage` subdirectories share this root. The last successful host snapshot supports offline viewing. See [path overrides](development.md#configuration) and [Claude snapshot settings](claude-setup.md).
+The default Mac cache is `~/Library/Caches/codex-usage`. Public service snapshots and the private `ssh-usage` and `claude-ssh-usage-v2` subdirectories share this root. Version 0.3.16 uses new Claude request fingerprints. Connect to each host once after upgrading to restore offline Claude details. Older snapshots remain on disk and are kept separate. The last successful host snapshot supports offline viewing. See [path overrides](development.md#configuration) and [Claude snapshot settings](claude-setup.md).
 
 Saved days can outlive their source logs. Usage compares daily request counts within the same device selection, enabled providers and Mac time zone. It marks retained days even if a host is offline. Legacy v1 files lack time zone information and remain on disk, separate from current totals. A confirmed rebuild replaces saved totals for this scope with the loaded range. Removing the cache deletes saved aggregates. A rebuild never deletes logs.
 

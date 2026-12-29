@@ -5,7 +5,7 @@ The only strings emitted are fixed categories and canonical catalogue IDs.
 """
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from math import ceil, floor, log
 
@@ -101,26 +101,44 @@ class Details:
         self.generating = Counter()
         self.scores = defaultdict(list)
         self.tools = {k: t for k, t in self.tools.items() if t >= now - 120}
-        self.covered = {k: t for k, t in self.covered.items() if t >= (now - 1020) * 1000}
+        # Tools can run for 900s and arrive 120s late. Keep overlap across
+        # report windows, including gaps a later, out-of-order event can fill.
+        cutoff = (now - 1020) * 1000
+        for key, spans in list(self.covered.items()):
+            if spans[-1][1] < cutoff:
+                del self.covered[key]
+            elif spans[0][1] < cutoff:
+                self.covered[key] = [span for span in spans if span[1] >= cutoff]
 
     def _interval(self, agent, key, end, duration):
+        if duration <= 0:
+            return
         stop = rounded(end * 1000)
         start = stop - duration
-        previous = self.covered.get((agent, key), 0)
-        self.stats[key]["activeMs"] += max(0, stop - max(start, previous))
-        self.covered[agent, key] = max(previous, stop)
+        spans = self.covered.setdefault((agent, key), [])
+        first = bisect_left(spans, (start,))
+        if first and spans[first - 1][1] >= start:
+            first -= 1
+        last = first
+        covered = 0
+        while last < len(spans) and spans[last][0] <= stop:
+            left, right = spans[last]
+            start, stop = min(left, start), max(right, stop)
+            covered += right - left
+            last += 1
+        spans[first:last] = [(start, stop)]
+        self.stats[key]["activeMs"] += stop - start - covered
 
     def _model_key(self, session, model):
         name = self.table.public_id(model, local_runtime=getattr(session, "local_runtime", False))
         return name, SOURCES[session.source]
 
-    def add(self, session, row, delta):
+    def add(self, session, row, delta, amount):
         source = SOURCES[session.source]
         by_source = self.delta[source]
         by_source.update(delta)
         if "cost" in self.fields:
-            amount = cost(row, session, self.table)
-            by_source["unknown"] += int(amount is None)
+            by_source["unknown"] += int(amount is None) * delta["requests"]
             by_source["microUsd"] += amount or 0
         if "models" not in self.fields:
             return
@@ -131,7 +149,7 @@ class Details:
             self.usage[key]["microUsd"] += amount or 0
         for mode in modes(row, self.fields, self.table):
             self.mode[key, mode].update(measured)
-        if "performance" not in self.fields or not row.duration or self.responses >= 100_000:
+        if not delta["requests"] or "performance" not in self.fields or not row.duration or self.responses >= 100_000:
             return
         self.responses += 1
         ms = delta["measuredMs"]
@@ -204,7 +222,7 @@ class Details:
     def _sources(self):
         for source in SOURCES.values():
             live, delta = self.live[source], self.delta[source]
-            if not (live["generating"] or live["tools"] or live["total"] or delta["requests"]):
+            if not (live["generating"] or live["tools"] or live["total"] or any(delta.values())):
                 continue
             row = dict(source=source, agents=counters(live, ("generating", "tools", "active")),
                        live=dict(outputTokS=rounded(live["output"], 1), totalTokS=rounded(live["total"], 1),

@@ -41,12 +41,9 @@ class CatalogueTests(unittest.TestCase):
                 self.assertEqual(result, case["expect"])
 
     def test_deepseek_utc_boundaries_holidays_and_historical_prices(self):
-        for stamp, rate in [
-            ("2026-12-21T00:59Z", 1.98), ("2026-12-21T01:00Z", 3.96),
-            ("2026-12-21T04:00Z", 1.98), ("2026-12-21T06:00Z", 3.96),
-            ("2026-12-21T10:00Z", 1.98), ("2026-12-26T01:00Z", 1.98),
-            ("2026-10-01T01:00Z", 1.98), ("2026-06-10T01:00Z", 0.87),
-        ]:
+        cases = Path(__file__).parent / "tests/fixtures/price-windows.json"
+        for case in json.loads(cases.read_bytes()):
+            stamp, rate = case["utc"], case["output"]
             with self.subTest(stamp=stamp):
                 self.assertEqual(api_estimate("deepseek-v4-pro", 0, 0, 10**6, stamp=instant(stamp)), rate)
         self.assertAlmostEqual(api_estimate("deepseek-v4-pro", 10**6, 500000, 0,

@@ -31,7 +31,7 @@ def worker_payload(*, history=False):
     # install, filesystem writes, shell interpolation or user configuration.
     code = ["import sys, types"]
     worker = "history_worker" if history else "live_worker"
-    for name in ("codex_session_usage", "local_performance", "activity_reader", worker):
+    for name in ("codex_session_usage", "claude_session_usage", "local_performance", "activity_reader", worker):
         src = Path(__file__).with_name(name + ".py").read_text(encoding="utf-8")
         code.extend([f"m = sys.modules[{name!r}] = types.ModuleType({name!r})",
                      f"exec(compile({src!r}, {name!r}, 'exec'), m.__dict__)"])
@@ -73,15 +73,16 @@ def timestamp(value):
 
 
 def response(row):
-    require(type(row) is list and len(row) in (12, 14))
+    require(type(row) is list and len(row) in (12, 14, 15, 16))
     start, end, inputs, output, model, tier, final, first, cached, reasoning, writes, hour = row[:12]
-    effort, recorded = row[12:] or ("", False)
+    effort, recorded = row[12:14] or ("", False)
+    aliases = tuple(digest(value) for value in row[14:])
     require(type(recorded) is bool)
     require(type(final) is bool)
     return Response(timestamp(start), timestamp(end), counter(inputs), counter(output),
                     text(model), text(tier), final, timestamp(first),
                     None if cached is None else counter(cached), counter(reasoning),
-                    counter(writes), counter(hour), text(effort), recorded)
+                    counter(writes), counter(hour), text(effort), recorded, aliases)
 
 
 class ClockSamples:

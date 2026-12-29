@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 
 import claude_usage
-from claude_session_usage import TOKEN_FIELDS, UsageCounts, UsageRecord, file_scoped_key, local_date, merge_record
+from claude_session_usage import (TOKEN_FIELDS, UsageCounts, UsageRecord, collapse_requests,
+                                  file_scoped_key, local_date, merge_record)
 from ssh_usage import SSHUsageSnapshots
 
 MESSAGE_KEY = re.compile(r"(?:file:)?[0-9a-f]{64}")
@@ -16,7 +17,10 @@ def valid_file(row):
     if type(row["errors"]) is not int or row["errors"] < 0 or not isinstance(row["messages"], dict):
         return False
     for key, message in row["messages"].items():
-        if not MESSAGE_KEY.fullmatch(key) or not isinstance(message, dict) or message.keys() != {"model", "time", "usage"}:
+        if not MESSAGE_KEY.fullmatch(key) or not isinstance(message, dict) or message.keys() != {"model", "time", "usage", "alias", "final"}:
+            return False
+        if (type(message["final"]) is not bool or not isinstance(message["alias"], str)
+                or message["alias"] and not re.fullmatch("[0-9a-f]{64}", message["alias"])):
             return False
         model, stamp, usage = message["model"], message["time"], message["usage"]
         if not isinstance(model, str) or not model or len(model) > 256:
@@ -37,8 +41,9 @@ def remote_records(host, files):
             counters = message["usage"]
             stamp = message["time"]
             record = UsageRecord(key, stamp, local_date(stamp), message["model"], "", "", "",
-                                 UsageCounts(*counters, sum(counters)))
+                                 UsageCounts(*counters, sum(counters)), message["alias"], message["final"])
             merge_record(records, identity, record)
+    collapse_requests(records)
     return records
 
 
@@ -50,7 +55,8 @@ def summary(records, days, errors):
 
 class ClaudeHostUsage:
     def __init__(self, cache_directory):
-        self.snapshots = SSHUsageSnapshots(cache_directory / "claude-ssh-usage", "claude_session_usage.py",
+        # Old composite fingerprints cannot be compared to message fingerprints.
+        self.snapshots = SSHUsageSnapshots(cache_directory / "claude-ssh-usage-v2", "claude_session_usage.py",
                                           valid_file, "Claude projects directory unavailable")
 
     def collect(self, home, hosts, days, *, force=False):
@@ -89,6 +95,7 @@ class ClaudeHostUsage:
                 for key, record in remote.items():
                     merge_record(records, key, record)
 
+        collapse_requests(records)
         combined = summary(records, days, errors) if local is not None or by_host else None
         total = combined["totals"]["total_tokens"] if combined is not None else None
         return {"combined": combined, "local": local, "hosts": by_host, "status": statuses,

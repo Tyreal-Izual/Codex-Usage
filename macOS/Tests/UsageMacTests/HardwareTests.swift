@@ -52,12 +52,7 @@ final class HardwareTests: XCTestCase {
                 XCTAssertEqual(document.frame.width,expected,accuracy:2)
                 XCTAssertGreaterThan(scroll.contentSize.height,100)
                 XCTAssertLessThan(view.fittingSize.height,360)
-                let before = scroll.contentView.bounds.minX
-                let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:2,
-                                                  wheel1:0,wheel2:-70,wheel3:0))
-                document.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent:event)))
-                try await Task.sleep(for:.milliseconds(140))
-                XCTAssertGreaterThan(scroll.contentView.bounds.minX,before)
+                try await checkWheel(scroll, axis: .horizontal)
             }
         }
         XCTAssertEqual(model.sshHosts,hosts)
