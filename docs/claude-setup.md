@@ -35,7 +35,7 @@ HELPER="$APP/Contents/Resources/helper/usage-helper"
 
 Complete a response in a compatible Claude Code client, then refresh Usage. The hook waits for a payload with usable limits. An existing custom status line is preserved unless you explicitly add `--force` to the install command. Reinstall if you move Usage.
 
-For a local build, replace `/Applications/Usage.app` with the actual bundle path. From a checkout, use `python3 claude_usage_statusline.py` in place of `"$HELPER" --statusline`. The app shows the appropriate install command when a snapshot is missing.
+For a local build, replace `/Applications/Usage.app` with the actual bundle path. From a checkout, use `python3 backend/claude_usage_statusline.py` in place of `"$HELPER" --statusline`. The app shows the appropriate install command when a snapshot is missing.
 
 ## Optional scheduled refresh
 
@@ -51,7 +51,7 @@ In the same terminal, change into that trusted project before running these comm
 "$HELPER" --refresh-claude --status
 ```
 
-From a checkout, substitute `python3 claude_usage_refresher.py` for `"$HELPER" --refresh-claude`. The per-user job checks every minute while logged in and awake. It usually refreshes at ten minutes, checks shortly after a recorded reset and backs off for 5–40 minutes after failures. Reinstall after moving the app, trusted project or CLI.
+From a checkout, substitute `python3 backend/claude_usage_refresher.py` for `"$HELPER" --refresh-claude`. The per-user job checks every minute while logged in and awake. It usually refreshes at ten minutes, checks shortly after a recorded reset and backs off for 5–40 minutes after failures. Reinstall after moving the app, trusted project or CLI.
 
 ## If limits are missing or stale
 

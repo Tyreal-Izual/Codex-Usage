@@ -10,8 +10,8 @@ Build 58 · These simulated SSH tasks show the thread name above the device labe
 
 | Neon cockpit / 霓虹坐舱 | English | 中文 |
 | --- | --- | --- |
-| 340 pt | [Thread names and models](../img/macos/ssh-threads-en.png) | [线程名与模型](../img/macos/ssh-threads-zh.png) |
-| 280 pt | [Compact ranking](../img/macos/ssh-threads-small-en.png) | [紧凑排行](../img/macos/ssh-threads-small-zh.png) |
+| 340 pt | [Thread names and models](images/macos/ssh-threads-en.png) | [线程名与模型](images/macos/ssh-threads-zh.png) |
+| 280 pt | [Compact ranking](images/macos/ssh-threads-small-en.png) | [紧凑排行](images/macos/ssh-threads-small-zh.png) |
 
 ## v0.3.11
 
@@ -21,7 +21,7 @@ Build 57 · The simulated menu panel shows the cockpit on and the meter off. API
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Menu bar panel / 菜单栏面板 | [Meter and Cockpit controls](../img/macos/menu-controls-en.png) | [悬浮球与霓虹坐舱开关](../img/macos/menu-controls-zh.png) |
+| Menu bar panel / 菜单栏面板 | [Meter and Cockpit controls](images/macos/menu-controls-en.png) | [悬浮球与霓虹坐舱开关](images/macos/menu-controls-zh.png) |
 
 ## v0.3.10
 
@@ -31,9 +31,9 @@ Build 56 · Simulated data in the two-minute cockpit and the two Daily history p
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Neon cockpit / 霓虹坐舱 | [Two-minute Live chart](../img/macos/neon-live-en.png) | [两分钟实时曲线](../img/macos/neon-live-zh.png) |
-| Codex | [Daily history by session start](../img/macos/codex-daily-en.png) | [按会话开始日统计](../img/macos/codex-daily-zh.png) |
-| Claude Code | [Daily history by request date](../img/macos/claude-daily-en.png) | [按请求日期统计](../img/macos/claude-daily-zh.png) |
+| Neon cockpit / 霓虹坐舱 | [Two-minute Live chart](images/macos/neon-live-en.png) | [两分钟实时曲线](images/macos/neon-live-zh.png) |
+| Codex | [Daily history by session start](images/macos/codex-daily-en.png) | [按会话开始日统计](images/macos/codex-daily-zh.png) |
+| Claude Code | [Daily history by request date](images/macos/claude-daily-en.png) | [按请求日期统计](images/macos/claude-daily-zh.png) |
 
 ## v0.3.9
 
@@ -43,7 +43,7 @@ Build 55 · Five simulated machines share a single row. The example shows the se
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Overview → SSH hardware / 总览 → SSH 硬件监控 | [Horizontal scrolling](../img/macos/ssh-scroll-en.png) | [横向浏览设备](../img/macos/ssh-scroll-zh.png) |
+| Overview → SSH hardware / 总览 → SSH 硬件监控 | [Horizontal scrolling](images/macos/ssh-scroll-en.png) | [横向浏览设备](images/macos/ssh-scroll-zh.png) |
 
 ## v0.3.8
 
@@ -53,7 +53,7 @@ Build 53 · In this simulated session, the first connection and one reconnect bo
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Settings → API / 设置 → API | [Connection counters](../img/macos/reconnect-en.png) | [连接计数](../img/macos/reconnect-zh.png) |
+| Settings → API / 设置 → API | [Connection counters](images/macos/reconnect-en.png) | [连接计数](images/macos/reconnect-zh.png) |
 
 ## v0.3.7
 
@@ -63,7 +63,7 @@ Build 51 · The example selects all eight public groups and leaves local preview
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Settings → API / 设置 → API | [Public and local fields](../img/macos/public-fields-en.png) | [公开上报与本地预览](../img/macos/public-fields-zh.png) |
+| Settings → API / 设置 → API | [Public and local fields](images/macos/public-fields-en.png) | [公开上报与本地预览](images/macos/public-fields-zh.png) |
 
 ## v0.3.5
 
@@ -71,10 +71,10 @@ Build 43 · Screenshots use demo data. / 构建 43 · 截图使用演示数据�
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Full-screen Overview / 全屏总览 | [Embedded cockpit](../img/macos/overview-cockpit-en.png) | [嵌入霓虹坐舱](../img/macos/overview-cockpit-zh.png) |
-| SSH card order / 设备排序 | [Configure](../img/macos/ssh-order-en.png) | [配置监控](../img/macos/ssh-order-zh.png) |
-| SSH hardware / 硬件监控 | [Device cards](../img/macos/ssh-hardware-en.png) | [设备卡片](../img/macos/ssh-hardware-zh.png) |
-| Overview / 总览 | [Limits and 30-day history](../img/macos/overview-limits-en.png) | [额度与近 30 天用量](../img/macos/overview-limits-zh.png) |
+| Full-screen Overview / 全屏总览 | [Embedded cockpit](images/macos/overview-cockpit-en.png) | [嵌入霓虹坐舱](images/macos/overview-cockpit-zh.png) |
+| SSH card order / 设备排序 | [Configure](images/macos/ssh-order-en.png) | [配置监控](images/macos/ssh-order-zh.png) |
+| SSH hardware / 硬件监控 | [Device cards](images/macos/ssh-hardware-en.png) | [设备卡片](images/macos/ssh-hardware-zh.png) |
+| Overview / 总览 | [Limits and 30-day history](images/macos/overview-limits-en.png) | [额度与近 30 天用量](images/macos/overview-limits-zh.png) |
 
 ## v0.3.4
 
@@ -84,11 +84,11 @@ Hover over the price rows to scroll through models. In a short window, scroll ou
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Prices / 模型价格 | [Short window](../img/macos/prices-compact-en.png) | [完整页面](../img/macos/prices-scroll-zh.png) |
+| Prices / 模型价格 | [Short window](images/macos/prices-compact-en.png) | [完整页面](images/macos/prices-scroll-zh.png) |
 
 ## v0.3.3
 
-![Three ranked agent groups and a 30-second trace / 三行排行和 30 秒曲线](../img/macos/neon-ranking.png)
+![Three ranked agent groups and a 30-second trace / 三行排行和 30 秒曲线](images/macos/neon-ranking.png)
 
 The cockpit above uses simulated data and a fixed scale. The settings examples show the default 3 rows and 5 seconds in Chinese and a custom 4 rows and 12 seconds in English.
 
@@ -96,11 +96,11 @@ The cockpit above uses simulated data and a fixed scale. The settings examples s
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Agent ranking / Agent 排行 | [Custom settings](../img/macos/ranking-en.png) | [默认设置](../img/macos/ranking-zh.png) |
+| Agent ranking / Agent 排行 | [Custom settings](images/macos/ranking-en.png) | [默认设置](images/macos/ranking-zh.png) |
 
 ## v0.3.2
 
-![Eight floating dials using simulated data / 八种悬浮球的模拟读数](../img/macos/orb-styles.png)
+![Eight floating dials using simulated data / 八种悬浮球的模拟读数](images/macos/orb-styles.png)
 
 The eight styles use the same output scale. The two settings captures show the Claude meter after splitting, with its own performance readout. All values are simulated.
 
@@ -108,13 +108,13 @@ The eight styles use the same output scale. The two settings captures show the C
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Floating meters / 多悬浮球 | [Light settings](../img/macos/meters-en.png) | [深色设置](../img/macos/meters-zh.png) |
+| Floating meters / 多悬浮球 | [Light settings](images/macos/meters-en.png) | [深色设置](images/macos/meters-zh.png) |
 
 [Choose and manage meters](../README.md#live-activity-and-floating-meter) · [选择与管理悬浮球](../README.zh-CN.md#悬浮球与特效)
 
 ## v0.3.1
 
-![A new leader gains one rank in Neon cockpit / 坐舱模拟超车与领跑提示](../img/macos/neon-overtake.jpg)
+![A new leader gains one rank in Neon cockpit / 坐舱模拟超车与领跑提示](images/macos/neon-overtake.jpg)
 
 The colored badge shows places gained. Hover over a live score to inspect the agent behind it. When an expanded group would displace other groups, it opens in a scrollable list.
 
@@ -126,12 +126,12 @@ All captures use demo data. The cockpit follows the devices selected for live re
 
 截图全部使用模拟数据。坐舱跟随实时设备选择，用量历史默认汇总全部已配置设备，可单独切换。
 
-![Neon cockpit with five agents / 霓虹坐舱与五个示例任务](../img/macos/neon-cockpit.jpg)
+![Neon cockpit with five agents / 霓虹坐舱与五个示例任务](images/macos/neon-cockpit.jpg)
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Floating windows / 悬浮窗 | [Neon cockpit](../img/macos/cockpit-en.png) | [霓虹坐舱](../img/macos/cockpit-zh.png) |
-| Usage history / 用量历史 | [Cost across devices](../img/macos/history-en.jpg) | [全部设备每日输出](../img/macos/history-zh.jpg) |
+| Floating windows / 悬浮窗 | [Neon cockpit](images/macos/cockpit-en.png) | [霓虹坐舱](images/macos/cockpit-zh.png) |
+| Usage history / 用量历史 | [Cost across devices](images/macos/history-en.jpg) | [全部设备每日输出](images/macos/history-zh.jpg) |
 
 ## v0.2.x
 
@@ -139,20 +139,20 @@ Previous screens show the original dashboard, menu and settings. The current too
 
 以下是 v0.2.x Mac 界面的模拟数据截图。设置窗口会按当前标签页内容调整高度。点击语言可查看完整图片。账户额度、速率和金额仅作示例。
 
-![Day and night dials during a rate change / 速度变化时的日夜表盘](../img/macos/day-night.png)
+![Day and night dials during a rate change / 速度变化时的日夜表盘](images/macos/day-night.png)
 
 | View / 界面 | English | 中文 |
 | --- | --- | --- |
-| Dashboard / 主窗口 | [Overview](../img/macos/overview-en.jpg) | [总览](../img/macos/overview-zh.jpg) |
-| Live activity / 实时活动 | [Menu bar panel](../img/macos/menu-en.jpg) | [菜单栏面板](../img/macos/menu-zh.jpg) |
-| Idle timers / 空闲行为 | [Floating meter](../img/macos/meter-en.jpg) | [悬浮球](../img/macos/meter-zh.jpg) |
-| Preview / 效果预览 | [Effects](../img/macos/effects-en.jpg) | [特效](../img/macos/effects-zh.jpg) |
-| Prices by tier / 按档位查看单价 | [Prices](../img/macos/prices-en.jpg) | [模型价格](../img/macos/prices-zh.jpg) |
-| Sampled transfers / 网速与累计量 | [Network traffic](../img/macos/network-en.jpg) | [网络流量](../img/macos/network-zh.jpg) |
+| Dashboard / 主窗口 | [Overview](images/macos/overview-en.jpg) | [总览](images/macos/overview-zh.jpg) |
+| Live activity / 实时活动 | [Menu bar panel](images/macos/menu-en.jpg) | [菜单栏面板](images/macos/menu-zh.jpg) |
+| Idle timers / 空闲行为 | [Floating meter](images/macos/meter-en.jpg) | [悬浮球](images/macos/meter-zh.jpg) |
+| Preview / 效果预览 | [Effects](images/macos/effects-en.jpg) | [特效](images/macos/effects-zh.jpg) |
+| Prices by tier / 按档位查看单价 | [Prices](images/macos/prices-en.jpg) | [模型价格](images/macos/prices-zh.jpg) |
+| Sampled transfers / 网速与累计量 | [Network traffic](images/macos/network-en.jpg) | [网络流量](images/macos/network-zh.jpg) |
 
 ## Menu dial · 菜单栏仪表
 
-![Idle, all 13 speed tiers and two day-mode examples / 待机、13 种动态造型和两款日间车身](../img/macos/vehicles.png)
+![Idle, all 13 speed tiers and two day-mode examples / 待机、13 种动态造型和两款日间车身](images/macos/vehicles.png)
 
 Choose **Settings → Effects → Vehicle** and press **Preview effects**. The last two dials show the car and sports car in daylight. To explore without using an account, quit Usage first and launch the installed app with `open -b com.tyreal.codex-usage.mac --args --demo`.
 
@@ -164,10 +164,10 @@ The links below preserve the previous [web](web-dashboard.md) and [CLI](cli.md) 
 
 | Web view | Historical image |
 | --- | --- |
-| Overview and usage | [Overview](../img/dashboard/1.jpg) · [Codex](../img/dashboard/2.jpg) · [Claude](../img/dashboard/3.jpg) |
-| Isambard | [Status](../img/dashboard/4.jpg) · [Maintenance](../img/dashboard/5.jpg) |
-| Layout and model highlights | [Narrow](../img/dashboard/6.jpg) · [Models](../img/dashboard/8.jpg) |
-| Degradation score cards | [Public benchmark snapshot](../img/dashboard/degradation-score-cards.jpg) |
-| Retired benchmarks | [IQ chart](../img/dashboard/7.jpg) · [RadarBench cards](../img/dashboard/radar-score-cards.jpg) |
+| Overview and usage | [Overview](images/web/1.jpg) · [Codex](images/web/2.jpg) · [Claude](images/web/3.jpg) |
+| Isambard | [Status](images/web/4.jpg) · [Maintenance](images/web/5.jpg) |
+| Layout and model highlights | [Narrow](images/web/6.jpg) · [Models](images/web/8.jpg) |
+| Degradation score cards | [Public benchmark snapshot](images/web/degradation-score-cards.jpg) |
+| Retired benchmarks | [IQ chart](images/web/7.jpg) · [RadarBench cards](images/web/radar-score-cards.jpg) |
 
-CLI gallery · [1](../img/1.png) · [2](../img/2.png) · [3](../img/3.png) · [4](../img/4.png) · [5](../img/5.png) · [6](../img/6.png)
+CLI gallery · [1](images/cli/1.png) · [2](images/cli/2.png) · [3](images/cli/3.png) · [4](images/cli/4.png) · [5](images/cli/5.png) · [6](images/cli/6.png)

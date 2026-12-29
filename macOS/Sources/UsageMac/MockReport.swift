@@ -47,6 +47,13 @@ struct PreviewSample: Codable {
     let frame: Frame?
     let connected: Int // Local status only.
 
+    static func decode(_ value: JSONValue) throws -> Self {
+        // Optional model details are validated separately. Avoid serializing
+        // the whole breakdown again just to decode the mandatory fields.
+        let fields = ["live": value["live"], "frame": value["frame"], "connected": value["connected"]]
+        return try JSONDecoder().decode(Self.self, from: JSONEncoder().encode(fields))
+    }
+
     static let example = Self(
         live: Live(outputTokS: 122, totalTokS: 422, estimatedShare: 0,
                    agents: Agents(generating: 3, tools: 0, active: 3)),
@@ -65,7 +72,7 @@ struct ReportClient: Codable, Equatable {
               let number = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               number.count <= 32,
               number.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil
-        else { return "0.3.16" }
+        else { return "0.3.17" }
         return number
     }
     static let current = Self(app: "AgentSpeed", // Required by the v1 schema. The HTTP user agent identifies Usage.

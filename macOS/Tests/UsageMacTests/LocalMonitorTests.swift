@@ -65,7 +65,7 @@ final class LocalMonitorTests: XCTestCase {
     func testAllModelPricesIncludeFreeAliasesAndUTCOffPeakRates() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let data = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: root.appendingPathComponent("model-prices.json")))
+        let data = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: root.appendingPathComponent("backend/model-prices.json")))
         let monday = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-21T01:00:00Z"))
         let rows = ModelPrice.rows(data, mode: .standard, now: monday)
         XCTAssertEqual(Set(rows.map(\.model)).count, 214)
@@ -482,7 +482,7 @@ final class LocalMonitorTests: XCTestCase {
         XCTAssertEqual(monitor.data["history"].items.count, 300)
         XCTAssertEqual(model.reports, reports)
         monitor.options.orbSource = "codex"
-        XCTAssertEqual(monitor.orbReading.speed, monitor.data["sources"]["codex"]["speed"].number)
+        XCTAssertEqual(monitor.reading(for: monitor.options.primary).speed, monitor.data["sources"]["codex"]["speed"].number)
         monitor.options.floating = true
         monitor.showPanel(false)
         XCTAssertNotEqual(monitor.data, .null)

@@ -126,7 +126,7 @@ final class CollectorClient: CollectorConnection {
                     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             let python = environment["USAGE_PYTHON"] ?? "/usr/bin/env"
             task.executableURL = URL(fileURLWithPath: python)
-            task.arguments = (python == "/usr/bin/env" ? ["python3"] : []) + ["-B", root.appendingPathComponent("native_backend.py").path]
+            task.arguments = (python == "/usr/bin/env" ? ["python3"] : []) + ["-B", root.appendingPathComponent("backend/native_backend.py").path]
             #endif
         }
         // Configuration is applied before any network collectors start.

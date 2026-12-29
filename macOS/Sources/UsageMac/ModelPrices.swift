@@ -106,7 +106,7 @@ final class PriceBook {
         #if !USAGE_PACKAGED_RELEASE
         if url == nil {
             url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("model-prices.json")
+                .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("backend/model-prices.json")
         }
         #endif
         if let url, let data = try? Data(contentsOf: url), let value = try? JSONDecoder().decode(JSONValue.self, from: data) {

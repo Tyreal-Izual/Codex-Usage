@@ -7,7 +7,34 @@ env:
 permissions:
   contents: read
 jobs:
+  previous:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      reuse: ${{ steps.check.outputs.reuse }}
+    steps:
+      - name: Look for a successful main run at the tagged commit
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A simultaneous branch push may still be running. Fall back to
+          # full coverage for standalone tags, errors and expired waits.
+          for attempt in {1..20}; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA" \
+              --jq '.workflow_runs[0] | .conclusion // .status // "missing"') || break
+            case "$state" in
+              success) echo "reuse=true" >> "$GITHUB_OUTPUT"; break ;;
+              queued|in_progress|waiting|pending) sleep 30 ;;
+              *) break ;;
+            esac
+          done
   regression:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.outputs.reuse != 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -30,11 +57,13 @@ jobs:
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           sys.exit(0 if result.wasSuccessful() and not result.skipped else 1)
   native:
+    needs: previous
+    if: ${{ !cancelled() }}
     runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.10', '3.14']
+        python: ${{ fromJSON(needs.previous.outputs.reuse == 'true' && '["3.14"]' || '["3.10","3.14"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,13 +74,14 @@ jobs:
           source scripts/xcode_env.sh
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
       - name: Native app, pipe and cross-language report tests
+        if: needs.previous.outputs.reuse != 'true'
         env:
           USAGE_PYTHON: ${{ env.pythonLocation }}/bin/python3
           USAGE_TEST_MODEL_WINDOWS: ${{ runner.temp }}/model-windows.json
           USAGE_TEST_PUBLIC_FIXTURES: ${{ runner.temp }}/report-fixtures
         run: |
           mkdir -p "$USAGE_TEST_PUBLIC_FIXTURES"
-          python3 -B -m unittest test_report_models.ModelWindowTests.test_real_windows_cover_entire_catalogue_without_replaying_mirrors
+          python3 -B -m unittest tests.test_report_models.ModelWindowTests.test_real_windows_cover_entire_catalogue_without_replaying_mirrors
           swift test --package-path macOS --scratch-path .build/swift
           python3 -m pip install jsonschema==4.26.0
           python3 -B scripts/check_report_schema.py "$USAGE_TEST_PUBLIC_FIXTURES"
@@ -65,7 +95,7 @@ jobs:
         if: matrix.python == '3.14'
         run: python3 -B scripts/check_installer.py dist/Usage.app
       - name: Verify build-mode cleanup
-        if: matrix.python == '3.14'
+        if: matrix.python == '3.14' && needs.previous.outputs.reuse != 'true'
         run: |
           ./scripts/build_macos.sh --development
           python3 scripts/check_bundle.py dist/Usage.app --development

@@ -127,6 +127,35 @@ final class QuotaBook {
     }
 }
 
+/// Simulation and publishing use separate instances. Only the publisher
+/// supplies an installation ID, and only when a read is actually due.
+@MainActor
+final class ReportQuotaSampler {
+    private(set) var book = QuotaBook()
+    private var task: Task<Void, Never>?
+    private var nextRead = ContinuousClock.now
+
+    func refresh(_ monitor: LocalMonitor, installation: () -> String? = { nil }) {
+        guard !monitor.model.demo, task == nil, ContinuousClock.now >= nextRead else { return }
+        nextRead = ContinuousClock.now.advanced(by: .seconds(15))
+        let install = installation()
+        task = Task { [weak self, weak monitor, book] in
+            defer {
+                if self?.book === book { self?.task = nil }
+            }
+            guard let monitor, !Task.isCancelled else { return }
+            await book.refresh(monitor, preview: true, reportInstall: install)
+        }
+    }
+
+    func reset() {
+        task?.cancel()
+        task = nil
+        nextRead = .now
+        book = QuotaBook()
+    }
+}
+
 enum QuotaMoney {
     static func compact(_ n: Double) -> String {
         if n > 0 && n < 0.01 { return "<0.01" }

@@ -651,8 +651,6 @@ final class LocalMonitor {
         sources.reduce(0) { $0 + (data["sources"][$1][key].number ?? 0) }
     }
 
-    var orbReading: OrbReadout { reading(for: options.primary) }
-
     func reading(for profile: OrbProfile) -> OrbReadout {
         OrbReadout(data: data, enabled: sources, selection: profile.orbSource,
                    rates: traffic.current, auxiliary: profile.auxiliary, online: onlineDeviceCount > 0,

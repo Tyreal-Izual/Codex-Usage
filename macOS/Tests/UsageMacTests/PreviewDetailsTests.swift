@@ -6,6 +6,34 @@ final class PreviewDetailsTests: XCTestCase {
     private let all = Set(PreviewField.allCases)
 
     @MainActor
+    func testQuotaSamplingIsPerSessionAndDoesNotCreateDemoIdentity() {
+        let preview = ReportQuotaSampler()
+        let publisher = ReportQuotaSampler()
+        let original = preview.book
+        let publicBook = publisher.book
+        XCTAssertFalse(original === publicBook)
+        let monitor = LocalMonitor(model: DashboardModel(demo: true))
+        defer { monitor.stop() }
+        publisher.refresh(monitor) {
+            XCTFail("Demo mode must not load or create a publishing identity")
+            return nil
+        }
+        preview.reset()
+        XCTAssertFalse(preview.book === original)
+        XCTAssertTrue(publisher.book === publicBook)
+    }
+
+    func testRequiredSampleIgnoresOptionalBreakdownDuringDecoding() throws {
+        let example = PreviewSample.example
+        var value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(example)).object
+        value["previewDetails"] = .object(["ignored": .number(.nan)])
+        let decoded = try PreviewSample.decode(.object(value))
+        XCTAssertEqual(decoded.frame?.delta.output, example.frame?.delta.output)
+        value.removeValue(forKey: "live")
+        XCTAssertThrowsError(try PreviewSample.decode(.object(value)))
+    }
+
+    @MainActor
     func testSharingSwitchesAreLocalOffAndConstrained() throws {
         let simulation = ReportSimulation()
         XCTAssertTrue(simulation.fields.isEmpty)

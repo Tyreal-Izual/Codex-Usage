@@ -32,7 +32,7 @@
 快照保存在[缓存目录](development.md#configuration)下的 `codex_radar_snapshot.json`。从源码手动更新前请完全退出 Usage，按需选用一条命令，结束后重新打开应用。
 
 ```sh
-python3 codex_radar.py --force
+python3 backend/codex_radar.py --force
 # 或指定独立的缓存文件
-python3 codex_radar.py --cache /tmp/radar.json --force
+python3 backend/codex_radar.py --cache /tmp/radar.json --force
 ```

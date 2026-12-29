@@ -18,7 +18,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from test_report_preview import synthetic_sample
+from tests.test_report_preview import synthetic_sample
 
 HEADERS = {"Host", "Content-Type", "Content-Length", "Accept", "User-Agent", "X-AgentSpeed-Device",
            "X-AgentSpeed-Timestamp", "X-AgentSpeed-Nonce", "X-AgentSpeed-Signature"}

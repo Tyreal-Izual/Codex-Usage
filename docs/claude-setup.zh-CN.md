@@ -35,7 +35,7 @@ HELPER="$APP/Contents/Resources/helper/usage-helper"
 
 在兼容的 Claude Code 客户端中完成一次回复，再刷新 Usage。收到有效额度字段后才会更新快照。默认保留已有自定义状态栏。只有明确要替换时才在安装命令中加 `--force`。移动应用后需重新安装采集。
 
-本地构建时，将 `/Applications/Usage.app` 换成实际的应用路径。直接使用源码时，将 `"$HELPER" --statusline` 换成 `python3 claude_usage_statusline.py`。缺少快照时，应用也会显示安装命令。
+本地构建时，将 `/Applications/Usage.app` 换成实际的应用路径。直接使用源码时，将 `"$HELPER" --statusline` 换成 `python3 backend/claude_usage_statusline.py`。缺少快照时，应用也会显示安装命令。
 
 ## 可选后台刷新
 
@@ -51,7 +51,7 @@ HELPER="$APP/Contents/Resources/helper/usage-helper"
 "$HELPER" --refresh-claude --status
 ```
 
-使用源码时，将 `"$HELPER" --refresh-claude` 换成 `python3 claude_usage_refresher.py`。用户已登录且 Mac 唤醒时，定时任务每分钟检查一次，通常约 10 分钟刷新一次。已记录的重置时间过后会优先检查，失败后退避 5–40 分钟。移动应用、项目或 CLI 后需重新安装任务。
+使用源码时，将 `"$HELPER" --refresh-claude` 换成 `python3 backend/claude_usage_refresher.py`。用户已登录且 Mac 唤醒时，定时任务每分钟检查一次，通常约 10 分钟刷新一次。已记录的重置时间过后会优先检查，失败后退避 5–40 分钟。移动应用、项目或 CLI 后需重新安装任务。
 
 ## 额度缺失或过期
 

@@ -2,6 +2,26 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases)
 
+## v0.3.17
+
+**Apple silicon · macOS 14.4+ · Build 63**
+
+### English
+
+- Codex corrections update the original completion day. A late event ordinal links ID-less archive copies without combining distinct response IDs.
+- Claude details keep omitted input counts on the final streaming update and exclude error and synthetic messages. SSH identity changes now transfer only the affected records.
+- Public reports and simulation reconcile pending requests before calculating totals, model usage, costs and performance. Corrections to previously counted responses add only positive differences, with zero new requests.
+- Daily history reads v2 summaries and writes to a separate v3 cache. If a closed day's request count falls, the saved total is retained unless a complete scan confirms the same identities have merged. No automatic rebuild is needed.
+- Source commands now live under `backend/`. The installer URL and existing Claude automation paths stay the same. See the [CLI guide](docs/cli.md).
+
+### 简体中文
+
+- Codex 修正用量时保留首次完成日期。后补的事件序号可以关联缺少 ID 的归档副本，不同正式响应 ID 仍分别计数。
+- Claude 详情保留流式终态省略的输入计数，过滤错误及模拟消息。SSH 补全 ID 时只传输发生变化的记录。
+- 公开上报和本机模拟在窗口结算前合并已确认的重复请求，再统一计算总量、模型明细、费用和性能。已计入的响应只补记正向差额，不增加请求次数。
+- 每日历史可读取旧版 v2 汇总，新数据另存到 v3 缓存。已结束日期的请求数减少时，只有完整扫描能确认同一批记录发生合并，才会调低原汇总。升级无需重建历史。
+- 源码命令移入 `backend/`，详见[命令行指南](docs/cli.md)。一键安装地址和已有的 Claude 自动任务路径保持不变。
+
 ## v0.3.16
 
 **Apple silicon · macOS 14.4+ · Build 62**
@@ -306,7 +326,7 @@
 
 - **History and pricing.** A closed day with fewer surviving requests can use the saved daily totals. A notice identifies those days. Rebuild from logs after confirmation. Unfinished Claude replies are counted separately until finalized. More model names resolve to the correct price, including context and routing suffixes.
 - **SSH.** Connections shows round-trip time. Hover for the clock offset, last sync and missing log directories. Live measurements compensate for remote clock drift.
-- **[Neon cockpit](img/macos/neon-overtake.jpg).** Sustained passes can gain multiple places at once. A short badge shows the gain, and gold lights accelerate on a lead change. Large groups open a scrollable list. Hover over a scored row to see the contributor. Estimated output without a measured cost shows a dash.
+- **[Neon cockpit](docs/images/macos/neon-overtake.jpg).** Sustained passes can gain multiple places at once. A short badge shows the gain, and gold lights accelerate on a lead change. Large groups open a scrollable list. Hover over a scored row to see the contributor. Estimated output without a measured cost shows a dash.
 - **Efficiency.** Append-only updates reuse the daily totals and touched chart buckets. When device scopes match, the meter and reporting share a deduplicated index. Small amounts use consistent currency markers.
 - **API.** Public sharing remains off on launch. One unsent window can wait in memory for confirmation of the previous one. Expired or replaced windows are counted in Settings. Stopping clears the pending window.
 
@@ -314,7 +334,7 @@
 
 - **历史与定价**　已结束的日期若可见请求变少，可沿用已保存的每日汇总，并标出日期。确认后可从现存日志重建。Claude 未结束回复单独计数，收到完整记录后再计入。补齐带上下文和路由后缀的模型名识别。
 - **SSH**　「连接」显示往返时间，悬停可看时钟偏差、最近同步时间和缺失的日志目录。实时读数自动校准远端时差。
-- **[霓虹坐舱](img/macos/neon-overtake.jpg)**　支持连续超越多组，短暂显示上升名次。领跑变化时金色流光加速。子任务过多时在独立列表中滚动，保留主组排名。悬停有分数的行可查看贡献该分数的任务。仅有估算速度时每秒费用显示「—」。
+- **[霓虹坐舱](docs/images/macos/neon-overtake.jpg)**　支持连续超越多组，短暂显示上升名次。领跑变化时金色流光加速。子任务过多时在独立列表中滚动，保留主组排名。悬停有分数的行可查看贡献该分数的任务。仅有估算速度时每秒费用显示「—」。
 - **计算与显示**　追加记录时增量更新每日统计和受影响的曲线区间。设备范围一致时，仪表与上报复用去重结果。统一小额费用的符号和精度。
 - **API**　公开上报仍在每次启动时关闭。上一批等待确认时，内存中最多保留一批待发数据。设置页显示超时或被替换的批次数，停止上报立即清空。
 
@@ -345,13 +365,13 @@
 ### English
 
 - The car and sports car now face right with trails behind them. The sedan, low sports coupe and open-wheel race car have distinct silhouettes.
-- The menu dial uses [13 vector models](img/macos/vehicles.png) from [Agent Speed](macOS/ThirdParty/AgentSpeed.txt) under MIT. Walking, pedaling, wheels, rails and exhaust animate with speed. Off and Reduce Motion retain the illustrations without movement.
+- The menu dial uses [13 vector models](docs/images/macos/vehicles.png) from [Agent Speed](macOS/ThirdParty/AgentSpeed.txt) under MIT. Walking, pedaling, wheels, rails and exhaust animate with speed. Off and Reduce Motion retain the illustrations without movement.
 - In **Settings → Effects**, pick a vehicle and press **Preview effects** to isolate a tier. **Automatic** still cycles through sample speeds. The floating meter keeps its numeric readout and existing speed thresholds.
 
 ### 简体中文
 
 - 汽车和跑车都改为车头向右、尾迹向左。轿车、带尾翼的低趴跑车和开轮赛车各有独立轮廓。
-- 菜单栏仪表采用 [Agent Speed](macOS/ThirdParty/AgentSpeed.txt) 按 MIT 许可发布的 [13 套矢量造型](img/macos/vehicles.png)。步行、脚踏、车轮、轨道和尾焰随速度变化。关闭特效或开启系统「减弱动态效果」时保留静态造型。
+- 菜单栏仪表采用 [Agent Speed](macOS/ThirdParty/AgentSpeed.txt) 按 MIT 许可发布的 [13 套矢量造型](docs/images/macos/vehicles.png)。步行、脚踏、车轮、轨道和尾焰随速度变化。关闭特效或开启系统「减弱动态效果」时保留静态造型。
 - 在 **设置 → 特效 → 预览载具** 中选定一个档位，再点 **预览特效** 即可单独观看。选择「自动切换」可恢复变速演示。悬浮球仍显示数字，速度分档保持不变。
 
 ## v0.2.0

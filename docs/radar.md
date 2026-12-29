@@ -34,7 +34,7 @@ If the public feed fails during the same published round, the preview retains it
 The snapshot lives at `codex_radar_snapshot.json` in the [cache directory](development.md#configuration). To refresh it from a checkout, quit Usage first and reopen it afterward. Choose one of the following commands.
 
 ```sh
-python3 codex_radar.py --force
+python3 backend/codex_radar.py --force
 # Or use a separate cache file
-python3 codex_radar.py --cache /tmp/radar.json --force
+python3 backend/codex_radar.py --cache /tmp/radar.json --force
 ```

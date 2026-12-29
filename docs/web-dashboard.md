@@ -9,14 +9,14 @@ The browser dashboard runs as a separate Python process. Its settings apply to i
 From the checkout root with Python 3.10 or later, inspect the options and run the read-only setup check.
 
 ```sh
-python3 codex_claude_usage_web.py --help
-python3 codex_claude_usage_web.py --check
+python3 backend/codex_claude_usage_web.py --help
+python3 backend/codex_claude_usage_web.py --check
 ```
 
 Start the server in a terminal and leave it running while using the dashboard.
 
 ```sh
-python3 codex_claude_usage_web.py --sources auto
+python3 backend/codex_claude_usage_web.py --sources auto
 ```
 
 Open the private access URL printed by the server. Use `Ctrl-C` to stop it. The default bind address is `127.0.0.1:8765`. The startup token sets a browser cookie and is removed from the URL. An API client can use `Authorization: Bearer <token>`. Tokens change on restart. Keep the startup URL private.

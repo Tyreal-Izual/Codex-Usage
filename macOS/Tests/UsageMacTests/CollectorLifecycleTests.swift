@@ -308,7 +308,8 @@ private struct HelperFixture {
     let root: URL
     init() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let backend = root.appendingPathComponent("backend")
+        try FileManager.default.createDirectory(at: backend, withIntermediateDirectories: true)
         let script = #"""
         import json, os, sys, threading, time
         from pathlib import Path
@@ -370,14 +371,14 @@ private struct HelperFixture {
             if action == 'exit_idle':
                 threading.Timer(0.15, lambda: os._exit(0)).start()
         """#
-        try script.write(to: root.appendingPathComponent("native_backend.py"), atomically: true, encoding: .utf8)
+        try script.write(to: backend.appendingPathComponent("native_backend.py"), atomically: true, encoding: .utf8)
     }
     @MainActor func client(reportTimeout: Duration = .seconds(120), controlTimeout: Duration = .seconds(15), heldReport: String = "queued") -> CollectorClient {
         CollectorClient(environment: ["USAGE_PROJECT_DIR": root.path, "CODEX_HOME": root.path, "CLAUDE_CONFIG_DIR": root.path,
                                       "USAGE_TEST_HOLD_REPORT": heldReport],
                         reportTimeout: reportTimeout, controlTimeout: controlTimeout)
     }
-    func actions() -> String { (try? String(contentsOf: root.appendingPathComponent("actions.txt"), encoding: .utf8)) ?? "" }
+    func actions() -> String { (try? String(contentsOf: root.appendingPathComponent("backend/actions.txt"), encoding: .utf8)) ?? "" }
     func heldDays() -> [Int] {
         actions().split(separator: "\n").compactMap { $0.hasPrefix("held:") ? Int($0.dropFirst(5)) : nil }
     }

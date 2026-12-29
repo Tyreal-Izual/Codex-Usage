@@ -59,9 +59,7 @@ final class ReportUploader {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var pending: (sample: PreviewSample, captured: Date, details: JSONValue)?
     @ObservationIgnored private weak var monitor: LocalMonitor?
-    @ObservationIgnored private var quotaBook = QuotaBook()
-    @ObservationIgnored private var quotaTask: Task<Void, Never>?
-    @ObservationIgnored private var nextQuotaRead = ContinuousClock.now
+    private let quotaSampler = ReportQuotaSampler()
     @ObservationIgnored private var quotaCadence = ReportQuotaCadence()
     @ObservationIgnored private var cycle = UUID()
     @ObservationIgnored private var sequence = 0
@@ -163,28 +161,19 @@ final class ReportUploader {
     }
 
     func refreshQuotasIfNeeded(_ monitor: LocalMonitor) {
-        guard enabled, runID != nil, activeFields.contains(.quotas), !monitor.model.demo,
-              quotaTask == nil, ContinuousClock.now >= nextQuotaRead else { return }
-        nextQuotaRead = ContinuousClock.now.advanced(by: .seconds(15))
-        let book = quotaBook
-        let install: String
-        if let saved = defaults.string(forKey: Preference.quotaInstall) {
-            install = saved
-        } else {
-            install = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        guard enabled, runID != nil, activeFields.contains(.quotas) else { return }
+        quotaSampler.refresh(monitor) {
+            if let saved = defaults.string(forKey: Preference.quotaInstall) { return saved }
+            let install = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
             defaults.set(install, forKey: Preference.quotaInstall)
-        }
-        quotaTask = Task { [weak self, weak monitor] in
-            guard let monitor, !Task.isCancelled else { return }
-            await book.refresh(monitor, preview: true, reportInstall: install)
-            if !Task.isCancelled { self?.quotaTask = nil }
+            return install
         }
     }
 
     private func quotaEntries(at now: Date) -> [JSONValue] {
-        guard activeFields.contains(.quotas), let monitor, !quotaBook.failed else { return [] }
+        guard activeFields.contains(.quotas), let monitor, !quotaSampler.book.failed else { return [] }
         return monitor.quotaWindows.compactMap { window in
-            let entry = quotaBook.entry(window, now: now)
+            let entry = quotaSampler.book.entry(window, now: now)
             let source = window.source == "codex" ? "codex" : "claudeCode"
             guard !entry["reportTag"].text.isEmpty else { return nil }
             return PreviewDetails.quota(window, entry: entry, tags: [source: entry["reportTag"].text], now: now)
@@ -311,7 +300,7 @@ final class ReportUploader {
         guard !demo, enabled, signer != nil, service != nil else { return }
         self.monitor = monitor
         do {
-            let sample = try JSONDecoder().decode(PreviewSample.self, from: JSONEncoder().encode(value))
+            let sample = try PreviewSample.decode(value)
             speed = sample.live.outputTokS
             connected = sample.connected
             guard sample.frame != nil else { return }
@@ -380,10 +369,7 @@ final class ReportUploader {
         activeFields = []
         omitted = []
         monitor = nil
-        quotaTask?.cancel()
-        quotaTask = nil
-        nextQuotaRead = .now
-        quotaBook = QuotaBook()
+        quotaSampler.reset()
         quotaCadence = ReportQuotaCadence()
         service?.cancel()
         service = nil

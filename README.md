@@ -34,7 +34,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.16
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.17
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
@@ -43,9 +43,9 @@ Use an absolute directory path. `--version` selects the release assets. The inst
 
 [Download for Apple silicon](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip) · [SHA-256](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest/download/Usage-macOS-arm64.zip.sha256) · [Release notes](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases/latest) · [Screenshots](docs/screenshots.md) · [Build from source](docs/development.md#build-and-checks)
 
-![Eight floating meter styles showing simulated rates, performance and cost](img/macos/orb-styles.png)
+![Eight floating meter styles showing simulated rates, performance and cost](docs/images/macos/orb-styles.png)
 
-> **[v0.3.16 · Build 62](CHANGELOG.md#v0316)** fixes double counting on midnight replays and late IDs, aligns simulated and public report deltas, and reduces menu traffic.
+> **[v0.3.17 · Build 63](CHANGELOG.md#v0317)** reconciles corrections across midnight and within report windows, reduces SSH transfers and preserves old daily caches without a manual rebuild.
 
 ## Download
 
@@ -57,7 +57,7 @@ Unzip the verified download, move `Usage.app` to Applications and open it.
 
 ## First launch
 
-1. Click the arc in the menu bar to open the [live panel](img/macos/menu-controls-en.png). Choose **Open Usage** at the top left for the dashboard. The gear opens Settings directly and the power button quits the app.
+1. Click the arc in the menu bar to open the [live panel](docs/images/macos/menu-controls-en.png). Choose **Open Usage** at the top left for the dashboard. The gear opens Settings directly and the power button quits the app.
 2. In **Settings → General → On manual launch**, choose **Remember last state** (default), **Menu bar only** or **Open main window**. By default, quitting with the dashboard open brings it back next time. Close it before quitting to start in the menu bar. The Dock icon disappears when both the dashboard and Settings close. Floating meters and the cockpit keep their own settings.
 3. Check the detected local Codex and Claude installations in **Settings → Data sources**. Codex Radar starts on and Isambard starts off. Either client works independently.
 
@@ -71,7 +71,7 @@ open -b com.tyreal.codex-usage.mac --args --demo
 
 ## Daily history on Codex and Claude Code
 
-Open **Codex** or **Claude Code** and scroll to **Daily history**. Choose this Mac, an SSH host or all hosts. [Codex](img/macos/codex-daily-en.png) groups session totals by start date. [Claude Code](img/macos/claude-daily-en.png) groups requests by request date. The headings show which rule applies.
+Open **Codex** or **Claude Code** and scroll to **Daily history**. Choose this Mac, an SSH host or all hosts. [Codex](docs/images/macos/codex-daily-en.png) groups session totals by start date. [Claude Code](docs/images/macos/claude-daily-en.png) groups requests by request date. The headings show which rule applies.
 
 Select total tokens, input, output or the activity count (Codex sessions or Claude requests). The summary and bars cover all loaded dates with a value for that metric. A recorded zero counts toward the average. Missing values and unknown dates do not. Hover for exact values or click a bar to find its row. Use the range menu below the table to jump between pages of seven records. Widen the window for extra columns such as cache reads, cache writes and reasoning output when available.
 
@@ -79,7 +79,7 @@ Select total tokens, input, output or the activity count (Codex sessions or Clau
 
 ## Usage history
 
-Choose **Usage → [Usage history](img/macos/history-en.jpg)** in the sidebar. Overview remains the default. Filter by Codex, Claude Code or Claude Desktop and choose a preset or a custom range of up to 365 days. Comparisons use the immediately preceding interval of the same length. The default is 30 days.
+Choose **Usage → [Usage history](docs/images/macos/history-en.jpg)** in the sidebar. Overview remains the default. Filter by Codex, Claude Code or Claude Desktop and choose a preset or a custom range of up to 365 days. Comparisons use the immediately preceding interval of the same length. The default is 30 days.
 
 Switch between daily output, API-equivalent cost and sampled network traffic. Hover to inspect a day. The line shows average output speed for timed requests. Hatching marks today. **Export CSV** saves daily totals for the selected dates and sources. Cost includes subscription usage at estimated API rates and excludes unpriced requests.
 
@@ -110,7 +110,7 @@ Choose **Rebuild** beside the saved-day notice to replace the saved totals for t
 
 ## Neon cockpit
 
-![Simulated cockpit with a two-minute Live chart, average and maximum speed](img/macos/ssh-threads-en.png)
+![Simulated cockpit with a two-minute Live chart, average and maximum speed](docs/images/macos/ssh-threads-en.png)
 
 **Live** shows the last **2 minutes** by default. Right-click the cockpit and choose **Live chart range** or use **Settings → Floating windows → Neon cockpit → Readouts**. Choose 30 seconds, 1 minute, 2 minutes or 5 minutes. The floating and docked views share the saved range.
 
@@ -121,17 +121,17 @@ The dashed line marks the time-weighted **Avg** over the observed part of the ch
 
 **Manual placement** · With the cockpit enabled, click **Float cockpit** next to Refresh in the full-screen Overview toolbar. Click **Dock cockpit** in the same spot to restore automatic docking. You can also toggle **Auto-dock in full screen** in the cockpit’s context menu or under **Settings → Floating windows → Neon cockpit**. Usage remembers your choice on this Mac.
 
-**Full-screen Overview** · With the cockpit enabled, enter macOS full screen on Overview. The [live cockpit](img/macos/overview-cockpit-en.png) moves between the limits and 30-day history. Limits take about a quarter of the available width. History moves below the cockpit if the display is narrow. With multiple displays, the cockpit stays embedded while full-screen Overview remains visible, even when another app has focus on a different display. Hiding or fully covering the window, switching away from its Space, leaving Overview or exiting full screen restores the floating panel at its saved position. On a single display, switching apps also restores the panel. Desktop opacity, idle fading and click-through apply only when floating. The round meters remain independent.
+**Full-screen Overview** · With the cockpit enabled, enter macOS full screen on Overview. The [live cockpit](docs/images/macos/overview-cockpit-en.png) moves between the limits and 30-day history. Limits take about a quarter of the available width. History moves below the cockpit if the display is narrow. With multiple displays, the cockpit stays embedded while full-screen Overview remains visible, even when another app has focus on a different display. Hiding or fully covering the window, switching away from its Space, leaving Overview or exiting full screen restores the floating panel at its saved position. On a single display, switching apps also restores the panel. Desktop opacity, idle fading and click-through apply only when floating. The round meters remain independent.
 
 While you scroll Overview or the docked cockpit is out of view, its decorative animations pause. Rates, rankings and the live trace keep updating. Animations resume once scrolling stops and the cockpit is visible.
 
 Open **Settings → Floating windows → Neon cockpit**. This independent ranking board starts off. Preview the three sizes and day or night appearance without turning it on. The settings sample runs on simulated data. The live board follows the devices selected in Connections. Choose Codex, Claude or both independently of the floating meter.
 
-**SSH thread names.** The cockpit, menu and performance card show the thread name when the remote client provides one. The device label uses **SSH hardware → Display name**. A blank name falls back to the SSH host without its username. The effort level remains visible in [compact rows](img/macos/ssh-threads-small-en.png). Hover for the model and full rate. Duplicate and unnamed threads use a short tag to help tell them apart. Turn off **Settings → Menu bar → Project folders and SSH thread names** to show only the host for remote agents. [How names are handled](docs/privacy.md#local-data-and-previews)
+**SSH thread names.** The cockpit, menu and performance card show the thread name when the remote client provides one. The device label uses **SSH hardware → Display name**. A blank name falls back to the SSH host without its username. The effort level remains visible in [compact rows](docs/images/macos/ssh-threads-small-en.png). Hover for the model and full rate. Duplicate and unnamed threads use a short tag to help tell them apart. Turn off **Settings → Menu bar → Project folders and SSH thread names** to show only the host for remote agents. [How names are handled](docs/privacy.md#local-data-and-previews)
 
 The main cockpit readouts and the ranking show up to four digits for PERF and tok/s without thousands separators. Higher values use a suffix such as `12k`.
 
-Under [**Agent ranking**](img/macos/ranking-en.png), choose the visible row count and the delay before returning to the top. Defaults are 3 rows and 5 seconds. The 280, 340 and 420 pt panels fit up to 3, 5 and 7 rows respectively. A smaller panel temporarily caps the count. Scroll for more agents. The delay is adjustable from 1 to 60 seconds and pauses while a subagent popover is open.
+Under [**Agent ranking**](docs/images/macos/ranking-en.png), choose the visible row count and the delay before returning to the top. Defaults are 3 rows and 5 seconds. The 280, 340 and 420 pt panels fit up to 3, 5 and 7 rows respectively. A smaller panel temporarily caps the count. Scroll for more agents. The delay is adjustable from 1 to 60 seconds and pauses while a subagent popover is open.
 
 Drag to move, release near an edge to snap and right-click for quick controls. Click a group with `+N` to see subagents. Their speeds already count toward the group. The side gauge can show performance, measured reasoning speed and estimated cost per second. Restore interaction in Settings if click-through is enabled.
 
@@ -143,7 +143,7 @@ A badge like `▲2` shows places gained. Large subagent groups open in a scrolla
 
 ## Live activity and floating meter
 
-Open [**Settings → Floating windows → Floating meter**](img/macos/meters-en.png) with `⌘,`. Turn on **Enable meters**. Start with one combined meter or use **+** to create another. The picker beside the switch chooses which meter you are editing. Your existing meter keeps its settings when you upgrade.
+Open [**Settings → Floating windows → Floating meter**](docs/images/macos/meters-en.png) with `⌘,`. Turn on **Enable meters**. Start with one combined meter or use **+** to create another. The picker beside the switch chooses which meter you are editing. Your existing meter keeps its settings when you upgrade.
 
 <details>
 <summary>Meter actions, appearance and effects</summary>
@@ -190,7 +190,7 @@ Idle time, sleep and time away count on the next reading. **Fixed** pauses the c
 <details>
 <summary>Prices, estimates and network details</summary>
 
-Use **Settings → Prices** to search by model ID, alias or provider. Scroll inside the [table](img/macos/prices-compact-en.png) to browse models. Scroll outside it to reach the other controls in a short window. Switch between Standard, Fast and Ultrafast to see prices, long-context thresholds and temporary rates. Usage checks whether an update is due about one minute after launch and every 24 hours thereafter. You can disable automatic checks or select **Check now**. If an update fails, Usage keeps the last valid cache or [bundled price table](model-prices.json). The next live read after an update reprices today's requests.
+Use **Settings → Prices** to search by model ID, alias or provider. Scroll inside the [table](docs/images/macos/prices-compact-en.png) to browse models. Scroll outside it to reach the other controls in a short window. Switch between Standard, Fast and Ultrafast to see prices, long-context thresholds and temporary rates. Usage checks whether an update is due about one minute after launch and every 24 hours thereafter. You can disable automatic checks or select **Check now**. If an update fails, Usage keeps the last valid cache or [bundled price table](backend/model-prices.json). The next live read after an update reprices today's requests.
 
 Click a price to compare request counts and subtotals by tier. The bundled Agent Speed catalogue covers 214 models from 13 providers. Three models are free, 33 have Fast prices and four have Ultrafast prices. DeepSeek peak and off-peak prices use the UTC completion time. Updates can change this coverage. The recorded request tier takes priority over session settings. Usage treats `priority` as Fast and `superfast` as Ultrafast, applying the applicable rate period at response completion. Missing tier prices are excluded and flagged. Check your provider's statement for actual subscription charges, credits and spending.
 
@@ -228,14 +228,14 @@ Press `⌘,` to open Settings. Use the native toolbar at the top to switch betwe
 | Data sources | Codex, Claude, Isambard and Codex Radar switches, log locations and online sources |
 | Connections | SSH hosts, live device switches, history scope, setup checks and collector reconnection |
 | Menu bar | Rate, chart, agent metric, project names, prices, history, network and system load |
-| Floating windows | Independent controls for the [floating meters](img/macos/meters-en.png) and neon cockpit, including source, size and position |
-| [Effects](img/macos/effects-en.jpg) | Off, Soft, Vivid, Max and individual vehicle previews |
-| [Network traffic](img/macos/network-en.jpg) | Interface rates, process sampling and a shortcut to per-meter readouts |
-| [Prices](img/macos/prices-en.jpg) | Daily updates, manual checks and searchable model prices by tier |
+| Floating windows | Independent controls for the [floating meters](docs/images/macos/meters-en.png) and neon cockpit, including source, size and position |
+| [Effects](docs/images/macos/effects-en.jpg) | Off, Soft, Vivid, Max and individual vehicle previews |
+| [Network traffic](docs/images/macos/network-en.jpg) | Interface rates, process sampling and a shortcut to per-meter readouts |
+| [Prices](docs/images/macos/prices-en.jpg) | Daily updates, manual checks and searchable model prices by tier |
 | API | Opt-in public reporting, nickname, device ID, local simulation and request inspection. Off at launch. |
 | About | Version and build, software updates, source code, privacy and notices |
 
-The [Overview](img/macos/overview-limits-en.png) shows Codex and Claude limits on the left and the last 30 days of usage on the right. The panels stack in narrow windows or when only one provider is enabled. The summary includes all enabled providers on this Mac and configured SSH hosts. Filters on the full history page stay independent. Switch between daily output, cost and local network traffic. Hover over a day for details or over the API cost for the full estimate.
+The [Overview](docs/images/macos/overview-limits-en.png) shows Codex and Claude limits on the left and the last 30 days of usage on the right. The panels stack in narrow windows or when only one provider is enabled. The summary includes all enabled providers on this Mac and configured SSH hosts. Filters on the full history page stay independent. Switch between daily output, cost and local network traffic. Hover over a day for details or over the API cost for the full estimate.
 
 Click the offline count next to **Usage history** to see which devices are missing and which used a saved sync. **Stale** beside Claude Code means the quota snapshot is out of date. When an account reports only a weekly limit, its bar fills the card width. Click a card header for account and capture details. Click **Back to overview** in the toolbar or press `⌘[` to return. Below the summary are Isambard, model statistics, Codex reset credits and Radar. Select **Planned maintenance** to read the schedule. Changed values briefly light up.
 
@@ -253,7 +253,7 @@ Click the offline count next to **Usage history** to see which devices are missi
 
 Use **Test with sample data** or **Simulate locally** for in-memory verification. Neither mode contacts the leaderboard. Demo mode blocks public sharing.
 
-If output rises from 100 to 150 on a completed request, the next report adds 50 tokens and zero requests. Corrections apply to requests already counted in this run and still within the two-minute sampling window. Starting or reconnecting never backfills earlier activity.
+When an ID link arrives before the window closes, Usage merges the pending copies. Previously sent reports cannot be withdrawn. Only positive corrections are added later. If output rises from 100 to 150 on a completed request, the next report adds 50 tokens and zero requests. Corrections apply to requests already counted in this run and still within the two-minute sampling window. Starting or reconnecting never backfills earlier activity.
 
 **Model reporting.** Local simulation and confirmed public reports recognize all 214 bundled model IDs, including third-party models recorded in Codex and Claude logs. Enable models to include canonical IDs and enable costs to include API equivalents. Raw aliases and private route names stay local. A report lists up to 16 models. If more are active, the top 15 by output are listed separately and the rest are grouped as `other`. A lower service limit takes precedence. The model and client breakdowns describe the same requests as the overall total.
 
@@ -262,13 +262,13 @@ If output rises from 100 to 150 on a completed request, the next report adds 50 
 
 Under **Settings → API → Local preview fields**, select fields and choose **Test with sample data**. For real measurements, start **Simulate locally** and choose **Review local data** after a reporting window. All eight options start off. They cover sources, models and generating counts, requests per client, acceleration, reasoning effort, performance, API-equivalent costs and subscription windows. See [privacy and scope](docs/privacy.md#local-preview-fields). Changing the preview never changes what you share.
 
-Choose what to share in **Settings → API → [Public report fields](img/macos/public-fields-en.png)**. All eight options are off by default. Turn off sharing to change them. Checking client counts, speed modes, effort or performance also checks models. Quotas include a service-specific account tag, the plan and window costs even when cost sharing is off. Your choices stay on this Mac. To try them offline, choose **Copy public selection** under **Local preview fields**, then test with sample data.
+Choose what to share in **Settings → API → [Public report fields](docs/images/macos/public-fields-en.png)**. All eight options are off by default. Turn off sharing to change them. Checking client counts, speed modes, effort or performance also checks models. Quotas include a service-specific account tag, the plan and window costs even when cost sharing is off. Your choices stay on this Mac. To try them offline, choose **Copy public selection** under **Local preview fields**, then test with sample data.
 
 To publish, enable **Share for this launch** and confirm the listed fields. Usage checks [Codex Radar](https://deng.codexradar.com/), uses a dedicated Keychain key to identify the device, and sends required aggregates and supported selections for enabled providers across this Mac and all configured SSH hosts. History and meter filters are independent. No historical requests are replayed. **Review requests** shows the last accepted report. A field can be absent if the server does not support it, a packet reaches its size limit, or no fresh data is available. [See what the service receives](docs/privacy.md#public-reporting).
 
 **Device registration.** Usage registers a new device once. After a disconnect, it checks the service and reuses the existing device ID and signing key. Only an explicit `unknown_device` response triggers registration again, at most once per hour. Changing the nickname sends a signed update.
 
-**[Connection counters](img/macos/reconnect-en.png).** Settings → API counts reconnection attempts, identity reuse attempts, registration requests and rate limits for the current sharing session. The initial connection can reuse an identity, so the reuse count can be one higher than the reconnect count. Each new sharing session starts the counters at zero.
+**[Connection counters](docs/images/macos/reconnect-en.png).** Settings → API counts reconnection attempts, identity reuse attempts, registration requests and rate limits for the current sharing session. The initial connection can reuse an identity, so the reuse count can be one higher than the reconnect count. Each new sharing session starts the counters at zero.
 
 A network interruption, DNS error, timeout, temporary server failure or local collector outage leaves the sharing switch on. Status shows the stage, reason and countdown. Retries start at 5 seconds and double up to 5 minutes. Rate limits and server instructions can delay the next attempt further. Certificate, identity, signature and nickname failures stop sharing and require attention.
 
@@ -282,11 +282,11 @@ The menu panel shows **API** in orange when connected and gray when off, connect
 
 In **Settings → Connections → SSH hardware**, select Linux or Windows for each machine you want to monitor. Each host starts off, with an optional local display name. Usage supports up to 16 enabled machines without a separate terminal.
 
-Overview hides SSH hardware until you enable a machine. With four or more enabled, scroll horizontally or use the left and right arrows to browse [one row of device cards](img/macos/ssh-scroll-en.png). Narrow windows show fewer cards at a time. Offline machines keep their place. Use **Configure** in Overview to change the selection.
+Overview hides SSH hardware until you enable a machine. With four or more enabled, scroll horizontally or use the left and right arrows to browse [one row of device cards](docs/images/macos/ssh-scroll-en.png). Narrow windows show fewer cards at a time. Offline machines keep their place. Use **Configure** in Overview to change the selection.
 
-In [Configure](img/macos/ssh-order-en.png), drag a row by the left handle or click its up and down arrows. Overview updates immediately and remembers the order on this Mac. Turning off a host hides its card and preserves its position. Reordering leaves SSH connections and usage filters unchanged.
+In [Configure](docs/images/macos/ssh-order-en.png), drag a row by the left handle or click its up and down arrows. Overview updates immediately and remembers the order on this Mac. Turning off a host hides its card and preserves its position. Reordering leaves SSH connections and usage filters unchanged.
 
-[Device cards](img/macos/ssh-hardware-en.png) show the first NVIDIA GPU, VRAM, temperature, power, CPU, RAM and host network rates. A machine participating in the live meter also shows tok/s when available. Click for additional GPUs, core clocks, fans and storage. Missing readings appear as a dash. Old data disappears after three seconds without a sample. Each host reconnects independently.
+[Device cards](docs/images/macos/ssh-hardware-en.png) show the first NVIDIA GPU, VRAM, temperature, power, CPU, RAM and host network rates. A machine participating in the live meter also shows tok/s when available. Click for additional GPUs, core clocks, fans and storage. Missing readings appear as a dash. Old data disappears after three seconds without a sample. Each host reconnects independently.
 
 Linux needs Python 3.7+. Windows hardware monitoring requires PowerShell as the OpenSSH shell. GPU counters require an existing `nvidia-smi`. While expanded on Overview, hardware sampling uses one extra read-only SSH session per enabled host with a one-second target interval. Collapse the panel to pause it independently of usage collection. A separate terminal monitor running at the same time will sample independently.
 
@@ -318,6 +318,10 @@ All hosts shows local usage, additional deduplicated SSH usage and the full tota
 | No reports after a connection change | Open **Settings → Connections → Check setup**, then reconnect the collectors if necessary. |
 
 ## Reference
+
+[Documentation](docs/README.md) · [Mac app](macOS/) · [Collectors and CLI](backend/README.md) · [Tests](tests/) · [Build tools](scripts/)
+
+From a checkout, use the `backend/` prefix for commands such as `python3 backend/codex_usage.py local-usage`. The two root Python launchers keep existing Claude automation working. Installed apps need no configuration changes.
 
 [Development and checks](docs/development.md) · [Radar rules](docs/radar.md) · [CLI and SSH commands](docs/cli.md) · [Legacy web API](docs/web-dashboard.md)
 

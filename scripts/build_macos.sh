@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+BACKEND="$ROOT/backend"
 if [[ "$(uname -s)" != Darwin ]]; then
   echo "This app builds on macOS only." >&2
   exit 1
@@ -33,7 +34,7 @@ if [[ "$MODE" == --development ]]; then
   # This runner deliberately keeps the checkout dependency for fast iteration.
   HELPER_SOURCE="$ROOT/.build/development-helper"
   rm -rf "$HELPER_SOURCE"
-  "$PYTHON" - "$HELPER_SOURCE/usage-helper" "$ROOT/native_backend.py" <<'PY'
+  "$PYTHON" - "$HELPER_SOURCE/usage-helper" "$BACKEND/native_backend.py" <<'PY'
 import pathlib, shlex, sys
 path = pathlib.Path(sys.argv[1])
 path.parent.mkdir(parents=True, exist_ok=True)
@@ -49,11 +50,17 @@ else
   if [[ ! -x .build/python/bin/python ]]; then "$PYTHON" -m venv .build/python; fi
   .build/python/bin/python -m pip install --disable-pip-version-check -r scripts/requirements-build.txt
   export PYINSTALLER_CONFIG_DIR="$ROOT/.build/pyinstaller-cache"
-  .build/python/bin/python -m PyInstaller --noconfirm --onedir --name usage-helper \
-    --distpath "$ROOT/.build/frozen" --workpath "$ROOT/.build/pyinstaller" \
-    --add-data "$ROOT/activity_reader.py:." --add-data "$ROOT/local_performance.py:." --add-data "$ROOT/live_worker.py:." --add-data "$ROOT/history_worker.py:." \
-    --add-data "$ROOT/hardware_linux.py:." --add-data "$ROOT/hardware_windows.ps1:." \
-    --add-data "$ROOT/claude_session_usage.py:." --add-data "$ROOT/codex_session_usage.py:." --specpath "$ROOT/.build" --log-level WARN native_backend.py
+  # Resolve imports from the collector directory, away from legacy launchers.
+  (
+    cd "$BACKEND"
+    "$ROOT/.build/python/bin/python" -m PyInstaller --noconfirm --onedir --name usage-helper \
+      --distpath "$ROOT/.build/frozen" --workpath "$ROOT/.build/pyinstaller" \
+      --add-data "$BACKEND/activity_reader.py:." --add-data "$BACKEND/local_performance.py:." \
+      --add-data "$BACKEND/live_worker.py:." --add-data "$BACKEND/history_worker.py:." \
+      --add-data "$BACKEND/hardware_linux.py:." --add-data "$BACKEND/hardware_windows.ps1:." \
+      --add-data "$BACKEND/claude_session_usage.py:." --add-data "$BACKEND/codex_session_usage.py:." \
+      --specpath "$ROOT/.build" --log-level WARN native_backend.py
+  )
   HELPER_SOURCE="$ROOT/.build/frozen/usage-helper"
   # Remove linker debug records containing the build machine's paths before signing.
   xcrun strip -S "$APP/Contents/MacOS/UsageMac"
@@ -81,7 +88,7 @@ fi
 rm -rf "$APP/Contents/Resources/helper"
 cp -R "$HELPER_SOURCE" "$APP/Contents/Resources/helper"
 cp macOS/Info.plist "$APP/Contents/Info.plist"
-cp model-prices.json "$APP/Contents/Resources/model-prices.json"
+cp "$BACKEND/model-prices.json" "$APP/Contents/Resources/model-prices.json"
 cp macOS/Resources/vehicles.json "$APP/Contents/Resources/vehicles.json"
 cp macOS/Resources/report-preview.json "$APP/Contents/Resources/report-preview.json"
 cp LICENCE "$APP/Contents/Resources/LICENCE"

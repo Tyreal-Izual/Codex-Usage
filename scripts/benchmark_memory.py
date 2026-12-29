@@ -16,7 +16,7 @@ import tracemalloc
 import types
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "backend"))
 
 
 def measure(collect):
@@ -32,6 +32,10 @@ def measure(collect):
 
 def baseline_module(filename, baseline_ref):
     baseline = types.ModuleType('usage_memory_baseline')
+    # Historical revisions predate the backend/ directory.
+    candidate = "backend/" + filename
+    if subprocess.check_output(["git", "ls-tree", baseline_ref, "--", candidate], cwd=ROOT):
+        filename = candidate
     baseline.__file__ = str(ROOT / filename)
     sys.modules[baseline.__name__] = baseline
     source = subprocess.check_output(['git', 'show', f'{baseline_ref}:{filename}'], cwd=ROOT, text=True)

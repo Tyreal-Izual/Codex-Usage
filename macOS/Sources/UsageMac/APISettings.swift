@@ -5,9 +5,7 @@ import SwiftUI
 @MainActor @Observable
 final class ReportSimulation {
     @ObservationIgnored private var session: MockSession?
-    @ObservationIgnored private var quotaBook = QuotaBook()
-    @ObservationIgnored private var quotaTask: Task<Void, Never>?
-    @ObservationIgnored private var nextQuotaRead = ContinuousClock.now
+    private let quotaSampler = ReportQuotaSampler()
     private(set) var fields: Set<PreviewField> = []
     private(set) var omitted: [String] = []
     private(set) var quotaCount = 0
@@ -28,23 +26,13 @@ final class ReportSimulation {
     }
 
     func refreshQuotasIfNeeded(_ monitor: LocalMonitor) {
-        guard enabled, fields.contains(.quotas), !monitor.model.demo, quotaTask == nil,
-              ContinuousClock.now >= nextQuotaRead else { return }
-        nextQuotaRead = ContinuousClock.now.advanced(by: .seconds(15))
-        let book = quotaBook
-        quotaTask = Task { [weak self, weak monitor] in
-            guard let monitor else { return }
-            await book.refresh(monitor, preview: true)
-            if !Task.isCancelled { self?.quotaTask = nil }
-        }
+        guard enabled, fields.contains(.quotas) else { return }
+        quotaSampler.refresh(monitor)
     }
 
     func setEnabled(_ value: Bool) {
         guard enabled != value else { return }
-        quotaTask?.cancel()
-        quotaTask = nil
-        nextQuotaRead = .now
-        quotaBook = QuotaBook()
+        quotaSampler.reset()
         omitted = []
         quotaCount = 0
         session = nil
@@ -75,13 +63,13 @@ final class ReportSimulation {
     func consume(_ value: JSONValue, monitor: LocalMonitor? = nil) {
         guard let session else { return }
         do {
-            let sample = try JSONDecoder().decode(PreviewSample.self, from: JSONEncoder().encode(value))
+            let sample = try PreviewSample.decode(value)
             if sample.frame != nil {
                 let now = Date.now
                 var quotas = [JSONValue]()
-                if let monitor, fields.contains(.quotas), !quotaBook.failed {
+                if let monitor, fields.contains(.quotas), !quotaSampler.book.failed {
                     quotas = monitor.quotaWindows.compactMap {
-                        PreviewDetails.quota($0, entry: quotaBook.entry($0, now: now), tags: session.quotaTags, now: now)
+                        PreviewDetails.quota($0, entry: quotaSampler.book.entry($0, now: now), tags: session.quotaTags, now: now)
                     }
                 }
                 let catalog = fields.isEmpty ? [] : monitor?.prices.reportModelIDs ?? []
