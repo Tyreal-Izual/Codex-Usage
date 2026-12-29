@@ -285,7 +285,7 @@ struct AgentActivityRow: View {
                 AgentModeBadge(effort: row["effort"].text, tier: row["tier"].text)
                 Text(measure).fontWeight(.semibold).frame(width: 54, alignment: .trailing)
                     .foregroundStyle(phase == "idle" ? .secondary : .primary)
-                Text(row["speed"].number.map { MeterPalette.liveSpeed($0, estimated: row["estimated"].flag == true) } ?? "—")
+                Text(row["speed"].number.map(MeterPalette.speed) ?? "—")
                     .fontWeight(.semibold).frame(width: 54, alignment: .trailing)
             }
             .lineLimit(1).minimumScaleFactor(0.74)

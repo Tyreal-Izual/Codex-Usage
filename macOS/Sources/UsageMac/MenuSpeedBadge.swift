@@ -5,10 +5,10 @@ struct MenuSpeedBadge: Equatable {
     let steps: Int
     let showsValue: Bool
 
-    init(speed: Double?, scale: Double, showsValue: Bool, estimated: Bool = false) {
+    init(speed: Double?, scale: Double, showsValue: Bool) {
         let rate = max(0, speed ?? 0)
         self.showsValue = showsValue
-        value = showsValue ? speed.map { MeterPalette.liveSpeed($0, estimated: estimated) } ?? "—" : ""
+        value = showsValue ? speed.map(MeterPalette.speed) ?? "—" : ""
         steps = showsValue ? Int((MeterPalette.heat(rate, scale: scale) * 32).rounded()) : 13
     }
 

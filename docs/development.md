@@ -274,7 +274,7 @@ A shared response identity prevents copied logs from doubling totals. For a lega
 
 The first completed usage record fixes the billing timestamp, daily bucket and response identity. For multi-block Claude responses, the meter tracks the last distinct text or tool block separately. Thinking-only records and text preceding an expected tool call do not provide a throughput sample. Only ephemeral block signatures for the current reply are compared locally. SSH sends the optional timing endpoint alongside the existing anonymous counters.
 
-A log with explicit API starts waits for the next start after tool use. Older logs track pending agent calls and can use a user event as a fallback. A speed marked `≈` includes an in-flight estimate. Charges and token deltas exclude estimates. In the reporting pipeline, a pre-terminal block can wait up to the two-minute eligibility cutoff for its tail. If no tail arrives, the next window counts its usage without measured time. Closed windows cannot be retracted.
+A log with explicit API starts waits for the next start after tool use. Older logs track pending agent calls and can use a user event as a fallback. Cockpit tooltips identify in-flight estimates while the numeric readouts stay unprefixed. Charges and token deltas exclude estimates. In the reporting pipeline, a pre-terminal block can wait up to the two-minute eligibility cutoff for its tail. If no tail arrives, the next window counts its usage without measured time. Closed windows cannot be retracted.
 
 ### Neon cockpit
 

@@ -166,7 +166,7 @@ private struct HardwareTokenRate: View {
         } else if LiveDeviceStatus.hasReading(info), let speed = info["speed"].number,
                   monitor?.model.liveDevices.contains(.remote(host)) == true {
             let held = LiveDeviceStatus.isHeld(info)
-            Text((held ? "≈" : "") + MeterPalette.speed(speed) + " tok/s")
+            Text(MeterPalette.speed(speed) + " tok/s")
                 .foregroundStyle(held ? DashboardTheme.warning : DashboardTheme.accent)
         }
     }

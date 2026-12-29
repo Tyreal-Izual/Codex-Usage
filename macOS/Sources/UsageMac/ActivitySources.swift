@@ -95,7 +95,7 @@ private struct SourceGroup: View {
                 }
                 Text(value["output"].number.map(MeterFormat.tokens) ?? "—")
                     .foregroundStyle(.secondary).frame(width: SourceColumns.output, alignment: .trailing)
-                Text(monitor.onlineDeviceCount == 0 ? "—" : value["speed"].number.map { MeterPalette.liveSpeed($0, estimated: value["estimated"].flag == true) } ?? "—")
+                Text(monitor.onlineDeviceCount == 0 ? "—" : value["speed"].number.map(MeterPalette.speed) ?? "—")
                     .fontWeight(.semibold).frame(width: SourceColumns.speed, alignment: .trailing)
             }
             .frame(height: 22).lineLimit(1).minimumScaleFactor(0.78)

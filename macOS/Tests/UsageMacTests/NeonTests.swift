@@ -67,19 +67,17 @@ final class NeonTests: XCTestCase {
         XCTAssertEqual(cycle.reduce(0) { $0+$1.speed },30)
     }
 
-    func testGroupIncludesOnlyActiveSpeedsAndMarksChildEstimate() throws {
+    func testEstimatedGroupKeepsTooltipStateAndDisplaysPlainNumbers() throws {
         let root = agent("parent", 0)
         var child = agent("child", 275.49, "parent")
         child.estimated = true
         let group = try XCTUnwrap(NeonReading.groups([root, child]).first)
         XCTAssertEqual(group.speed, child.speed)
         XCTAssertTrue(group.estimated)
-        XCTAssertEqual(NeonRankFormat.speed(group.speed, estimated: group.estimated), "≈275")
         XCTAssertEqual(NeonRankFormat.speed(group.speed), "275")
-        XCTAssertEqual(NeonRankFormat.speed(0, estimated: true), "—")
-        XCTAssertEqual(MenuSpeedBadge(speed: 140, scale: 250, showsValue: true, estimated: true).value, "≈140")
-        XCTAssertEqual(MeterPalette.liveSpeed(140, estimated: false), "140")
-        XCTAssertEqual(MeterPalette.liveSpeed(0, estimated: true), "0")
+        XCTAssertEqual(NeonRankFormat.speed(group.speed, idle: "0"), "275")
+        XCTAssertEqual(MenuSpeedBadge(speed: group.speed, scale: 250, showsValue: true).value, "275")
+        XCTAssertEqual(MeterPalette.speed(group.speed), "275")
     }
 
     func testRankingNearTieRequiresSustainedLeadAndNewEntriesDoNotCelebrate() {

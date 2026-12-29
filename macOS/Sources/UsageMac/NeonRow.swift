@@ -8,7 +8,6 @@ struct NeonPass {
 /// Four monospaced digits, shared by the cockpit readout and its ranking.
 enum NeonRankFormat {
     static let width: CGFloat = 30
-    static let speedWidth: CGFloat = 38  // Reserve the estimate sign without shifting the columns.
 
     static func number(_ value: Double?) -> String {
         guard let value, value.isFinite, value >= 0 else { return "—" }
@@ -23,10 +22,10 @@ enum NeonRankFormat {
         return "1P+"
     }
 
-    static func speed(_ rate: Double, idle: String = "—", estimated: Bool = false) -> String {
+    static func speed(_ rate: Double, idle: String = "—") -> String {
         guard rate.isFinite, rate >= 0 else { return "—" }
         if rate == 0 { return idle }
-        return (estimated ? "≈" : "") + (rate < 9.95 ? MeterPalette.speed(rate) : number(rate))
+        return rate < 9.95 ? MeterPalette.speed(rate) : number(rate)
     }
 
     static func fullSpeed(_ rate: Double, _ language: Language) -> String {
@@ -71,11 +70,11 @@ struct NeonRow: View {
                     .foregroundStyle(row.working ? ink.score : ink.dim)
                     .minimumScaleFactor(0.7).frame(width: NeonRankFormat.width, alignment: .trailing)
             }
-            Text(NeonRankFormat.speed(row.speed, estimated: row.estimated))
+            Text(NeonRankFormat.speed(row.speed))
                 .font(.system(size:12,weight:.bold,design:.monospaced))
                 .contentTransition(.numericText(value:row.speed))
                 .foregroundStyle(row.speed > 0 ? (passed ? ink.gold : ink.primary) : ink.dim)
-                .minimumScaleFactor(0.78).frame(width: NeonRankFormat.speedWidth, alignment: .trailing)
+                .minimumScaleFactor(0.78).frame(width: NeonRankFormat.width, alignment: .trailing)
         }
         .frame(height:height)
         .padding(.horizontal,5)

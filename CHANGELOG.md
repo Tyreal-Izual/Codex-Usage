@@ -2,6 +2,20 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases)
 
+## v0.3.19
+
+**Apple silicon · macOS 14.4+ · Build 65**
+
+### English
+
+- The menu bar, floating meters, cockpit, agent rows and SSH hardware cards now show tok/s without the `≈` prefix. Hover over the cockpit speed or a task row to see whether it includes an estimate.
+- This display update keeps the Claude timing fixes from v0.3.18. Token counting, deduplication and saved history are unchanged.
+
+### 简体中文
+
+- 菜单栏、悬浮球、霓虹坐舱、任务列表和 SSH 硬件卡片的 tok/s 读数去掉了 `≈` 前缀。悬停坐舱主读数或任务行，仍可查看是否含估速。
+- 保留 v0.3.18 的 Claude 测速修复。Token 计数、去重逻辑和已有历史记录保持不变。
+
 ## v0.3.18
 
 **Apple silicon · macOS 14.4+ · Build 64**

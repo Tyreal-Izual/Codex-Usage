@@ -34,7 +34,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.18
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.19
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
@@ -45,7 +45,7 @@ Use an absolute directory path. `--version` selects the release assets. The inst
 
 ![Eight floating meter styles showing simulated rates, performance and cost](docs/images/macos/orb-styles.png)
 
-> **[v0.3.18 · Build 64](CHANGELOG.md#v0318)** corrects Claude response timing and parent estimates during delegated work. A speed with `≈` includes an estimate.
+> **[v0.3.19 · Build 65](CHANGELOG.md#v0319)** shows tok/s without a prefix. Hover over a cockpit reading to check whether it includes an estimate.
 
 ## Download
 
@@ -104,7 +104,7 @@ Choose **Rebuild** beside the saved-day notice to replace the saved totals for t
 | Today | Output, input including cache, requests, average speed and peak. **History** shows up to 14 of the most recent local daily rows for the selected client. |
 | Network and system | Transfer rates appear during traffic. CPU and memory sampling runs only while the panel is open and the section is enabled. |
 
-**Reading the meter.** A value such as `≈275` includes estimated output. Unmarked speeds use log timestamps and include time to first output. A cockpit row with `+1` already includes one child. Expanding it shows the breakdown. Claude’s xhigh label indicates reasoning effort and has no speed multiplier.
+**Reading the meter.** Hover over the cockpit speed or a task row to see whether the reading includes an estimate. A cockpit row with `+1` already includes one child. Expanding it shows the breakdown. Claude’s xhigh label indicates reasoning effort and has no speed multiplier.
 
 **Speed** combines concurrent output over the last three seconds, including first-token latency. During generation, recent responses inform the estimate. Usage corrects it as token records arrive. Live totals cover the devices selected in Connections and use the request end date in the Mac’s time zone. The chart continues across midnight. A warning flags unreadable complete records. Dashboard totals can differ because of session dates, archives and SSH deduplication. See [data boundaries](docs/development.md#data-boundaries).
 

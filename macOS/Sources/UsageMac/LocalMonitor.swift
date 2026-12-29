@@ -588,7 +588,7 @@ final class LocalMonitor {
 
     private func updateBadge() {
         let next = MenuSpeedBadge(speed: onlineDeviceCount == 0 ? nil : total("speed"), scale: speedScale(),
-                                  showsValue: options.showBarSpeed, estimated: panelReading.estimated)
+                                  showsValue: options.showBarSpeed)
         if badge != next { badge = next }
     }
 

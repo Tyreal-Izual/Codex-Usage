@@ -14,7 +14,7 @@ struct ActivityHero: View {
         let color = MeterPalette.spectrum(MeterPalette.heat(speed, scale: scale))
         let tier = SpeedScale.tier(speed, scale: scale)
         let animated = !reduceMotion && monitor.options.effects != .off
-        let value = monitor.onlineDeviceCount == 0 ? "—" : MeterPalette.liveSpeed(speed, estimated: reading.estimated)
+        let value = monitor.onlineDeviceCount == 0 ? "—" : MeterPalette.speed(speed)
         let tools = data["tools"].number ?? 0
         HStack(spacing: 20) {
             SpeedOrb(speed: speed, scale: scale, style: monitor.options.menuStyle,
