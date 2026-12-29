@@ -159,7 +159,7 @@ class PreviewWindow:
             else:
                 # Reporting always covers all configured devices. A filtered
                 # meter must never narrow that scope.
-                records = indexed_responses(sessions)
+                records = indexed_responses(sessions, live=True)
                 self._recent = recent_responses(records.values())
             # The two-minute eligibility cutoff is not a replay deadline.
             # A late mirror may have a newer timestamp but the same response ID.

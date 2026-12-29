@@ -34,7 +34,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main
 将指定版本安装到个人应用程序目录。
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.19
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.20
 ```
 
 目录请用绝对路径。`--version` 指定要安装的发布版本，脚本仍来自 `main` 分支。如果想先查看脚本，可保存 [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh)，检查后在保存目录执行 `/bin/sh install.sh`。
@@ -45,7 +45,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main
 
 ![八种悬浮球样式，展示模拟速度、性能和费用](docs/images/macos/orb-styles.png)
 
-> **[v0.3.19 · 构建 65](CHANGELOG.md#v0319)** 速度直接显示数字，悬停坐舱读数仍可查看是否含估速。
+> **[v0.3.20 · 构建 66](CHANGELOG.md#v0320)** 修正 Claude 同一回复中工具调用和结果交错时的测速。每条回复仍只计一次。
 
 ## 手动安装
 

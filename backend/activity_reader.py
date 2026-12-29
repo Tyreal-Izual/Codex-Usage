@@ -63,8 +63,14 @@ class Response:
     recorded_tier: bool = False
     aliases: tuple[str, ...] = ()
     # end is immutable for billing, day assignment and report eligibility.
-    # A zero timing endpoint means we have only a nonterminal content block.
+    # A zero timing endpoint means the sample has no reliable end yet.
     timing_end: float | None = None
+    tool_pending: bool = False
+
+    def live_sample(self):
+        # Until we know whether the tool result is interleaved, keep its
+        # tokens but don't seed a rate or publish a premature duration.
+        return replace(self, timing_end=0., tool_pending=False) if self.tool_pending else self
 
     @property
     def finished(self):
@@ -445,8 +451,15 @@ class Session:
         return any(b.get("type") in ("tool_use", "server_tool_use") or
                    (stop != "tool_use" and b.get("type") == "text") for b in blocks)
 
-    def end_claude_turn(self, stamp):
+    def close_blocks(self):
+        key = self.block_key
+        row = self.responses.get(key)
+        if row and row.tool_pending:
+            self.revise(key, row, replace(row, tool_pending=False))
         self.block_key = None
+
+    def end_claude_turn(self, stamp):
+        self.close_blocks()
         self.delegated.clear()
         self.phase, self.start, self.precise_start = "idle", 0, False
         self.turn_end = max(self.turn_end, stamp)
@@ -516,18 +529,30 @@ class Session:
                 # Grow counters once per message. Only distinct blocks from
                 # the still-current reply can refine the timing endpoint.
                 timing_end = old.timing_end
+                tool_pending = old.tool_pending
                 stop = msg.get("stop_reason")
-                if (key == self.block_key and stop is not None and old.end <= stamp
+                if (key == self.block_key and old.end <= stamp
+                        and (stop is not None or any(obj(b).get("type") == "tool_use" for b in blocks))
                         and (not aliases or not old.aliases or aliases == old.aliases)
                         and stamp - (old.start or old.end) <= 900):
                     fresh = self.new_blocks(blocks)
                     if self.timing_block(fresh, stop):
                         timing_end = max(old.finished, stamp)
+                        # A mirror can still be one line behind the first
+                        # result. Hold the first legacy call from the outset.
+                        tool_pending = (not old.finished and stop == "tool_use"
+                                        and not self.has_api_starts and not self.delegated)
                         self.last = max(self.last, stamp)
+                        # A later call in this reply invalidates the fallback
+                        # generation start inferred from an earlier result.
+                        if stamp >= old.finished and any(
+                                b.get("type") in ("tool_use", "server_tool_use") for b in fresh):
+                            self.phase, self.start = "tools", 0
                         for block in fresh:
                             self.tools.consume(block, stamp)
                 updated = replace(old, **claude_counters(obj(msg.get("usage")), old),
-                                  timing_end=timing_end, aliases=old.aliases or aliases,
+                                  timing_end=timing_end, tool_pending=tool_pending,
+                                  aliases=old.aliases or aliases,
                                   model=old.model or label(msg.get("model")))
                 self.revise(key, old, updated)
                 return
@@ -546,7 +571,7 @@ class Session:
                 self.tools.consume(block, stamp)
 
         if kind == "api-request":
-            self.block_key = None
+            self.close_blocks()
             self.delegated.clear()
             self.begin(stamp)
             self.has_api_starts = self.precise_start = True
@@ -557,14 +582,26 @@ class Session:
                 self.end_claude_turn(stamp)
             elif not self.precise_start:
                 results = [obj(b) for b in blocks if obj(b).get("type") == "tool_result"]
+                current = self.responses.get(self.block_key)
+                if (not results and row.get("isMeta") and current
+                        and (self.phase == "tools" or current.tool_pending)):
+                    # Claude can insert a tool annotation as a user text row.
+                    return
+                delegated = bool(self.delegated)
                 for result in results:
                     self.delegated.discard(identifier(result.get("tool_use_id")))
-                if self.phase == "tools" and (self.has_api_starts or self.delegated):
-                    # A tool result is not a new model request. Explicit API
-                    # starts allow parallel parent generation to resume.
-                    return
-                self.block_key = None
-                self.delegated.clear()
+                if results:
+                    # Results can interleave with more blocks of the same
+                    # message. Keep its identity and signatures even when a
+                    # legacy log uses this timestamp to time the next reply.
+                    if self.phase == "tools" and (self.has_api_starts or self.delegated):
+                        return
+                    if (self.phase == "tools" and not delegated and current
+                            and current.final and not current.tool_pending):
+                        self.revise(self.block_key, current, replace(current, tool_pending=True))
+                else:
+                    self.close_blocks()
+                    self.delegated.clear()
                 self.begin(stamp)
         elif kind == "system" and row.get("subtype") in ("api_error", "turn_duration", "stop_hook_summary"):
             self.end_claude_turn(stamp)
@@ -579,12 +616,14 @@ class Session:
                 self.effort = label(row.get("perTurnEffort") or row.get("effort"))
             stop = msg.get("stop_reason")
             if key != self.block_key:
+                self.close_blocks()
                 self.block_key = key
                 self.block_signatures.clear()
             self.new_blocks(blocks)
             timing_end = None
             if stop is not None and blocks and not self.timing_block(map(obj, blocks), stop):
                 timing_end = 0.
+            tool_pending = stop == "tool_use" and not self.has_api_starts and not self.delegated
             start = old.start if old else self.start
             if (usage or old) and stamp >= self.midnight - 1800:
                 tier = old.tier if old and "speed" not in usage else self.tier
@@ -597,7 +636,8 @@ class Session:
                     start, end, model=label(msg.get("model")) or (old.model if old else self.model), tier=tier,
                     effort=old.effort if old and "perTurnEffort" not in row and "effort" not in row else self.effort,
                     recorded_tier=bool(tier), aliases=aliases or (old.aliases if old else ()),
-                    final=stop is not None, timing_end=timing_end, first=min(old.first, stamp) if old else stamp,
+                    final=stop is not None, timing_end=timing_end, tool_pending=tool_pending,
+                    first=min(old.first, stamp) if old else stamp,
                     **claude_counters(usage, old))
                 self.changed = True
             self.precise_start = False

@@ -34,7 +34,7 @@ curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main
 Install a specific version in your user Applications folder.
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.19
+curl -qfsSL https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh | /bin/sh -s -- --dir "$HOME/Applications" --version v0.3.20
 ```
 
 Use an absolute directory path. `--version` selects the release assets. The installer still comes from `main`. To review the script before running it, save [install.sh](https://raw.githubusercontent.com/Tyreal-Izual/MultiAgent-Usage/main/install.sh) and run `/bin/sh install.sh` from the folder where you saved it.
@@ -45,7 +45,7 @@ Use an absolute directory path. `--version` selects the release assets. The inst
 
 ![Eight floating meter styles showing simulated rates, performance and cost](docs/images/macos/orb-styles.png)
 
-> **[v0.3.19 · Build 65](CHANGELOG.md#v0319)** shows tok/s without a prefix. Hover over a cockpit reading to check whether it includes an estimate.
+> **[v0.3.20 · Build 66](CHANGELOG.md#v0320)** corrects Claude speed when one tool returns before the next call in the same reply. Each reply still counts once.
 
 ## Download
 

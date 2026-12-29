@@ -110,7 +110,7 @@ def metrics(session, reset):
     for key in keys:
         r = session.responses.get(key)
         if r is not None:
-            rows[fingerprint(key)] = wire_response(r)
+            rows[fingerprint(key)] = wire_response(r.live_sample())
     session.pending.clear()
     removed = [] if reset else [fingerprint(k) for k in session.removed]
     session.removed.clear()

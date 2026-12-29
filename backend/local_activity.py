@@ -29,7 +29,7 @@ def response_identity(session, key):
     return source_family(session.source), session.response_key(key)
 
 
-def indexed_responses(sessions):
+def indexed_responses(sessions, *, live=False):
     """Choose one response across devices, including during an archive hand-off."""
     def rank(session, response):
         # An inherited child copy must not override its parent's settings.
@@ -59,7 +59,7 @@ def indexed_responses(sessions):
                 continue
             for alias in response.aliases:
                 links.setdefault((identity[0], alias), identity)
-            merge(identity, session, response)
+            merge(identity, session, response.live_sample() if live else response)
     for provisional, primary in links.items():
         if provisional in seen and primary != provisional:
             merge(primary, *seen.pop(provisional))
@@ -158,7 +158,7 @@ class LiveDay:
                 return None
             for key in reversed(list(islice(reversed(session.responses), size - count))):
                 identity = response_identity(session, key)
-                response = session.responses[key]
+                response = session.responses[key].live_sample()
                 if identity in self.seen or identity in additions or identity in aliases:
                     return None  # A duplicate can change ownership or price.
                 for digest in response.aliases:
@@ -179,7 +179,7 @@ class LiveDay:
         if not incremental:
             self.reset()
             self.scoped = {key: defaultdict(float) for key in subsets}
-            rows = indexed_responses(sessions)
+            rows = indexed_responses(sessions, live=True)
             # Never resurrect a legacy counter when its precise copy arrived first.
             self.seen.update(response_identity(s, k) for s in sessions for k in s.replaced_legacy)
         self.positions, self.scope = positions, scope
@@ -191,7 +191,7 @@ class LiveDay:
         elif incremental:
             live = {k: v for k, v in rows.items() if v[0].host not in offline}
         else:
-            live = indexed_responses(s for s in sessions if s.host not in offline)
+            live = indexed_responses((s for s in sessions if s.host not in offline), live=True)
         recent_responses(live.values(), self.recent)
         # Keep only the report eligibility window. Avoid pinning old remote file
         # snapshots by referring to the session key instead of a mutable session.

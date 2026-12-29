@@ -2,6 +2,22 @@
 
 [English guide](README.md) · [中文指南](README.zh-CN.md) · [Screenshots / 界面截图](docs/screenshots.md) · [Releases](https://github.com/Tyreal-Izual/MultiAgent-Usage/releases)
 
+## v0.3.20
+
+**Apple silicon · macOS 14.4+ · Build 66**
+
+### English
+
+- Claude now keeps timing a reply when an early tool result arrives before another tool call in the same message. A later call switches the meter back to tool activity and stops the generation estimate.
+- Live readings, SSH and optional reports wait for more timing evidence when the first tool call in an older log may be incomplete. Recent speed and performance scores can change as more blocks arrive.
+- Each reply still counts once. The original accounting date and price timestamp stay fixed. No history rebuild is required.
+
+### 简体中文
+
+- 修复 Claude 同一回复中工具调用与结果交错时的计时偏短问题。后续工具调用出现时，仪表恢复为工具运行状态并停止生成估速。
+- 旧格式日志中首个工具调用的耗时尚未确定时，实时测速、SSH 和可选上报会暂缓采用该样本。后续内容到齐后，速度和性能评分随之更新。
+- 同一回复仍只计一次，保留原记账日期和计价时间，升级无需重建历史。
+
 ## v0.3.19
 
 **Apple silicon · macOS 14.4+ · Build 65**

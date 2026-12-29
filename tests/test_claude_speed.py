@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from activity_reader import Session
 from history_worker import inventory
 from live_worker import Stream
 from local_activity import LocalActivity, indexed_responses
@@ -218,3 +219,157 @@ class ClaudeSpeedTests(unittest.TestCase):
         self.append(event(self.t+12, "system", subtype="turn_duration"),
                     self.block(16, "m", 1000, "tool_use", "late"))
         self.assertEqual(self.sample(16)["speed"], 0)
+
+    def tool_result(self, at, tag, **fields):
+        return event(self.t + at, "user", sessionId="thread",
+                     message={"content": [{"type": "tool_result", "tool_use_id": tag}]}, **fields)
+
+    def test_interleaved_result_keeps_the_reply_open_and_stops_the_estimate(self):
+        self.append(event(self.t, "user", sessionId="thread", message={"content": "fixture"}),
+                    self.block(.957, "a", 3901, "thinking"),
+                    self.block(1.261, "a", 3901, "tool_use", "one"),
+                    self.tool_result(1.279, "one"))
+        first = self.sample(2)
+        self.append(self.block(29.105, "a", 3901, "tool_use", "two"))
+        active = self.sample(29.105)
+        self.assertAlmostEqual(active["average"], 3901 / 29.105, places=4)
+        self.assertAlmostEqual(active["speed"], 3901 / 29.105, places=4)
+        self.assertEqual((active["tools"], active["generating"], active["estimated"]), (1, 0, False))
+        self.assertEqual(active["sources"]["claude"]["cost"], first["sources"]["claude"]["cost"])
+        self.assertEqual(active["sources"]["claude"]["requests"], 1)
+        self.assertEqual(active["sources"]["claude"]["output"], 3901)
+        self.assertEqual(self.sample(34)["speed"], 0)
+        self.append(self.tool_result(35, "two"), self.block(40, "b", 100, "text", "done", stop="end_turn"))
+        after = self.sample(40)
+        self.assertEqual(after["sources"]["claude"]["requests"], 2)
+        self.assertEqual(after["sources"]["claude"]["output"], 4001)
+        self.assertEqual(after["agents"][0]["performance"]["calls"], 2)
+        self.assertAlmostEqual(after["average"], 4001 / 34.105, places=4)
+
+    def test_tool_result_preserves_identity_but_a_new_prompt_or_request_closes_it(self):
+        for boundary in (event(self.t+5, "user", message={"content": "next"}), self.request(5),
+                         self.block(5, "b", 5, "text", "next", stop="end_turn")):
+            with self.subTest(boundary=boundary):
+                self.path.write_text(event(self.t, "user", message={"content": "fixture"})
+                                     + self.block(1, "a", 100, "tool_use", "one")
+                                     + self.tool_result(2, "one")
+                                     + self.block(4, "a", 100, "tool_use", "two")
+                                     + boundary + self.block(8, "a", 100, "tool_use", "stale"))
+                s = Session(self.path, "claude", self.t)
+                s.read(self.path.stat())
+                self.assertEqual(s.responses["a"].duration, 4)
+                self.assertNotIn("stale", s.tools.calls)
+                self.assertNotEqual(s.phase, "tools")
+
+    def test_legacy_interleaving_patches_ssh_and_report_once(self):
+        stream = Stream(self.root, self.root, "fixture")
+        preview = PreviewWindow("tools", {"models", "performance", "sources", "cost"})
+        state = Snapshot()
+        def poll(at):
+            nonlocal state
+            state = state.apply("lab", {"claude"}, stream.read({"claude"}, self.t), self.t+at)
+            self.sample(at, remote={"lab": state})
+            return preview.sample(self.live, {"lab": state}, self.t+at, at)
+        poll(0)
+        self.append(event(self.t+1, "user", sessionId="thread", message={"content": "fixture"}),
+                    self.block(2, "a", 3901, "tool_use", "one"), self.tool_result(3, "one"))
+        for t in range(5, 30, 5):
+            early = poll(t)
+            self.assertEqual(early["live"]["outputTokS"], 0)
+            self.assertFalse(any(early["frame"]["delta"].values()))
+        self.append(self.block(29, "a", 3901, "tool_use", "two"))
+        report = poll(30)
+        remote, = state.files.values()
+        self.assertEqual((remote.phase, remote.start), ("tools", 0))
+        self.assertEqual(len(remote.responses), 1)
+        delta = report["frame"]["delta"]
+        self.assertEqual((delta["requests"], delta["output"], delta["measuredMs"]), (1, 3901, 28000))
+        self.assertEqual(report["live"]["estimatedShare"], 0)
+        stats, = report["previewDetails"]["models"][0]["perfStats"]
+        self.assertEqual((stats["n"], stats["durationMsSum"]), (1, 28000))
+
+        self.assertFalse(any(poll(35)["frame"]["delta"].values()))
+
+    def test_tool_annotation_and_replayed_calls_do_not_break_the_timing_span(self):
+        for marked in (True, False):
+            with self.subTest(api_request=marked):
+                s = Session(self.path, "claude", self.t)
+                start = self.request(0) if marked else event(self.t, "user", message={"content": "fixture"})
+                self.path.write_text(start + self.block(1, "a", 500, "tool_use", "one")
+                                     + self.tool_result(2, "one")
+                                     + event(self.t+2, "user", isMeta=True,
+                                             message={"content": [{"type": "text", "text": "annotation"}]})
+                                     + self.block(5, "a", 500, "tool_use", "two")
+                                     + self.block(8, "a", 500, "tool_use", "one"))
+                s.read(self.path.stat())
+                self.assertEqual(s.responses["a"].duration, 5)
+                self.assertEqual(len(s.tools.calls), 2)
+                self.assertEqual((s.phase, s.start), ("tools", 0))
+
+    def test_last_tool_result_starts_next_legacy_reply_without_adding_tool_wait(self):
+        self.append(event(self.t, "user", message={"content": "fixture"}),
+                    self.block(2, "a", 100, "tool_use", "one"), self.tool_result(8, "one"))
+        first = self.sample(9)
+        self.assertEqual(first["sources"]["claude"]["requests"], 1)
+        self.assertEqual(first["sources"]["claude"]["output"], 100)
+        self.append(self.block(12, "b", 200, "text", "answer", stop="end_turn"))
+        final = self.sample(12)
+        self.assertEqual((final["average"], final["speed"]), (50, 50))
+        self.assertEqual(final["sources"]["claude"]["requests"], 2)
+
+    def test_interruption_or_tool_ending_the_turn_blocks_late_continuation(self):
+        for end in (self.tool_result(2, "one", toolEndsTurn=True),
+                    event(self.t+2, "user", message={"content": "[Request interrupted by user]"})):
+            s = Session(self.path, "claude", self.t)
+            self.path.write_text(event(self.t, "user", message={"content": "fixture"})
+                                 + self.block(1, "a", 100, "tool_use", "one") + end
+                                 + self.block(10, "a", 100, "tool_use", "two"))
+            s.read(self.path.stat())
+            self.assertEqual((s.phase, s.responses["a"].duration), ("idle", 1))
+
+    def test_slow_mirror_cannot_publish_the_first_tool_as_a_complete_reply(self):
+        stream = Stream(self.root, self.root, "fixture")
+        preview = PreviewWindow("mirror", {"models", "performance"})
+        state = Snapshot()
+
+        def poll(t, sync=True):
+            nonlocal state
+            if sync:
+                state = state.apply("lab", {"claude"}, stream.read({"claude"}, self.t), self.t+t)
+            self.sample(t, remote={"lab": state})
+            return preview.sample(self.live, {"lab": state}, self.t+t, t)
+
+        poll(0)
+        self.append(event(self.t+.1, "user", sessionId="thread", message={"content": "fixture"}),
+                    self.block(.9, "a", 3901, "thinking"),
+                    self.block(1.361, "a", 3901, "tool_use", "one"))
+        poll(1.37)
+        self.append(self.tool_result(1.38, "one"))
+        early = poll(5, sync=False)
+        self.assertEqual(early["live"]["outputTokS"], 0)
+        self.assertFalse(any(early["frame"]["delta"].values()))
+        for t in (10, 20):
+            poll(t)
+        self.append(self.block(29.205, "a", 3901, "tool_use", "two"))
+        delta = poll(30, sync=False)["frame"]["delta"]
+        self.assertEqual((delta["requests"], delta["output"], delta["measuredMs"]), (1, 3901, 29105))
+        self.assertFalse(any(poll(35)["frame"]["delta"].values()))
+
+    def test_interleaved_tool_across_midnight_keeps_one_closed_day_after_restart(self):
+        midnight = self.t + 43200
+        self.append(event(midnight-10, "user", sessionId="thread", message={"content": "fixture"}),
+                    self.block(43192, "a", 3901, "tool_use", "one"), self.tool_result(43193, "one"))
+        first = datetime.fromtimestamp(self.t).date().isoformat()
+
+        def read():
+            history = UsageHistory(self.root, self.root, self.root)
+            row, = history.report({"claude"}, BUNDLED, first, force=True)["rows"]
+            self.assertEqual((row["day"], row["requests"], row["output"]), (first, 1, 3901))
+            return row
+
+        before = read()
+        self.append(self.block(43219, "a", 3901, "tool_use", "two"))
+        after = read()
+        self.assertEqual((before["seconds"], after["seconds"]), (2, 29))
+        self.assertEqual(after["cost"], before["cost"])
+        self.assertEqual(read(), after)
