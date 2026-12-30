@@ -10,14 +10,13 @@ from functools import lru_cache
 from http.client import HTTPException
 import json
 import math
-from pathlib import Path
 import re
-import sys
 import threading
 import time
 from typing import NamedTuple
 from urllib.request import build_opener, HTTPSHandler, HTTPRedirectHandler, Request
 
+from desktop_platform import price_catalogue
 from usage_common import atomic_write_json, ssl_context
 
 PRICE_URLS = (
@@ -29,8 +28,7 @@ DAY = 24 * 60 * 60
 MODES = ("standard", "fast", "ultrafast")
 # Only use normalization rules shipped with the app. A downloaded table
 # can update rates and aliases, but cannot change routing or reporting rules.
-_directory = Path(sys.executable).resolve().parents[1] if getattr(sys, "frozen", False) else Path(__file__).parent
-_bundle = json.loads((_directory / "model-prices.json").read_text(encoding="utf-8"))
+_bundle = json.loads(price_catalogue().read_text(encoding="utf-8"))
 PROVIDERS = frozenset(_bundle["providers"])
 RULES = _bundle["normalize"]
 LEGACY_CACHE_PROVIDERS = {"openai", "anthropic"}

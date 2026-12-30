@@ -1,6 +1,5 @@
 """No test connects to a real SSH host."""
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -141,12 +140,6 @@ class HardwareTest(unittest.TestCase):
         self.assertEqual(link.read(13), {"state": "delayed"})
 
     def test_one_local_pipe_multiple_frames_and_expiry(self):
-        if os.name == "nt":
-            # Windows hosts run the PowerShell probe, not the Mac select loop.
-            command, script = hw.payload("windows")
-            self.assertIn(b"Test-Session", script)
-            self.assertIn("OpenStandardInput", command)
-            return
         start = subprocess.Popen
         launched = []
         def launch(args, **kwargs):

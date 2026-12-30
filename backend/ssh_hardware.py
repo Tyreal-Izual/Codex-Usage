@@ -1,13 +1,13 @@
 """On-demand SSH hardware streams for Overview. No transcript or reporting state."""
 from __future__ import annotations
 
+from contextlib import closing
 from functools import lru_cache
 import json
 import math
 import os
 from pathlib import Path
 import re
-import select
 import signal
 import subprocess
 import sys
@@ -15,6 +15,7 @@ import threading
 import time
 
 import hardware_linux
+import hardware_pipes
 from ssh_usage import host_list, ssh_command
 
 LEASE = 8
@@ -166,51 +167,21 @@ class HardwareLink:
 
     def stream(self):
         _, source = payload(self.platform)
-        if self.platform == "windows":
-            # Use the same packaged helper as a local guard, never a system Python.
+        windows = sys.platform == "win32"
+        if self.platform == "windows" and not windows:
+            # Only POSIX clients use the signal-based guard for PowerShell.
+            # Windows clients supervise the SSH process directly.
             args = [sys.executable]
             if not getattr(sys, "frozen", False):
                 args.extend(["-B", str(Path(__file__).with_name("native_backend.py"))])
             args.extend(["--guard-hardware", str(os.getpid()), self.host])
         else:
             args = command_for(self.host, self.platform)
-        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, start_new_session=True) as proc:
-            try:
-                os.set_blocking(proc.stdin.fileno(), False)
-                pending = memoryview(source)
-                buffer = bytearray()
-                deadline = time.monotonic() + TIMEOUT
-                heartbeat = time.monotonic() + 5
-                while self.active():
-                    now = time.monotonic()
-                    if now >= deadline:
-                        raise TimeoutError
-                    if self.platform == "linux" and now >= heartbeat and not pending:
-                        pending = memoryview(b".")
-                        heartbeat = now + 5
-                    ready, writable, _ = select.select([proc.stdout], [proc.stdin] if pending else [], [], 0.2)
-                    if writable:
-                        pending = pending[os.write(proc.stdin.fileno(), pending):]
-                    if ready:
-                        chunk = os.read(proc.stdout.fileno(), 65536)
-                        if not chunk:
-                            raise ConnectionError
-                        buffer.extend(chunk)
-                        if len(buffer) > MAX_FRAME:
-                            raise ValueError("Oversized frame")
-                        while b"\n" in buffer:
-                            line, _, buffer = buffer.partition(b"\n")
-                            if line.strip():
-                                yield decode(self.platform, line)
-                                deadline = time.monotonic() + TIMEOUT
-            finally:
-                if proc.poll() is None:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
+        frames = hardware_pipes.frames(args, source, windows=windows, heartbeat=self.platform == "linux",
+                                       active=self.active, timeout=TIMEOUT, limit=MAX_FRAME)
+        with closing(frames):
+            for line in frames:
+                yield decode(self.platform, line)
 
 
 class HardwareHosts:

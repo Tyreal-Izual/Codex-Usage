@@ -12,6 +12,7 @@
 
 ## Development
 
+- [Windows 开发交接与桌面协议](windows-handoff.zh-CN.md)
 - [Build the app, run tests and understand data flow](development.md)
 - [Find a collector, worker or report implementation](../backend/README.md)
 - [Use the CLI and SSH commands](cli.md)

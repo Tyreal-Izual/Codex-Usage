@@ -37,7 +37,7 @@ class NativeBackendTest(unittest.TestCase):
     def test_manual_refresh_bypasses_every_source_cache_and_updates_poll_results(self):
         self.backend.handle({"action": "configure", "sources": ["codex", "claude", "isambard"]})
         with (patch.object(native.codex_usage, "admin_api_key", return_value="fixture"),
-              patch("claude_usage_refresher.refresh_for_dashboard", return_value=None) as capture,
+              patch("desktop_platform.refresh_claude", return_value=None) as capture,
               patch.object(native.codex_usage, "collect_resets") as resets,
               patch.object(native.codex_usage, "collect_local_usage") as local,
               patch.object(native.codex_usage, "collect_online_usage") as online,
@@ -57,7 +57,7 @@ class NativeBackendTest(unittest.TestCase):
 
     def test_manual_refresh_respects_disabled_sources_and_uses_last_claude_snapshot(self):
         request = {"action": "report", "report": "claude-usage", "force": True}
-        with (patch("claude_usage_refresher.refresh_for_dashboard", return_value="capture_failed") as capture,
+        with (patch("desktop_platform.refresh_claude", return_value="capture_failed") as capture,
               patch.object(claude_usage, "collect_usage", return_value={
                   "rate_limits": {"captured_at_epoch": 123}, "local_usage": {"total": 12}})):
             self.assertTrue(self.backend.handle(request)["data"]["disabled"])

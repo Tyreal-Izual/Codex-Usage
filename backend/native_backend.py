@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private JSON-lines bridge for the macOS app. No HTTP listener or web assets."""
+"""Private JSON-lines bridge for desktop clients. No HTTP listener or web assets."""
 from __future__ import annotations
 
 import argparse
@@ -28,6 +28,8 @@ from usage_reports import MAX_HISTORY_DAYS, REPORTS, collect_report, report_has_
 from usage_sources import SOURCES, SourceCache, check_environment, resolve_sources
 
 MAX_LINE_BYTES = 64 * 1024
+# Protocol v1 names are shared by desktop clients, independent of their OS.
+DESKTOP_REPORTS = frozenset({"mac-live", "mac-prices", "mac-quota", "mac-history"})
 
 
 class NativeBackend:
@@ -215,7 +217,8 @@ def serve(backend: NativeBackend, incoming: TextIO, outgoing: TextIO) -> None:
     # waiting in SourceCache, and blocked reports cannot consume another's capacity.
     # Reserve slots for manual Radar, pricing, subscription windows, history and the local meter. Ordinary snapshot reads
     # and control requests still return immediately on the input thread.
-    pool = ThreadPoolExecutor(max_workers=len(REPORTS) + 5, thread_name_prefix="usage-source")
+    reports = REPORTS | DESKTOP_REPORTS
+    pool = ThreadPoolExecutor(max_workers=len(reports) + 1, thread_name_prefix="usage-source")
 
     def reply(payload: dict[str, Any]) -> None:
         try:
@@ -260,7 +263,7 @@ def serve(backend: NativeBackend, incoming: TextIO, outgoing: TextIO) -> None:
                 manual_radar = request.get("action") == "radar" and request.get("force") is True
                 if request.get("action") == "report" or manual_radar:
                     report = "radar" if manual_radar else request.get("report")
-                    if not manual_radar and (not isinstance(report, str) or (report not in REPORTS and report not in ("mac-live", "mac-prices", "mac-quota", "mac-history"))):
+                    if not manual_radar and (not isinstance(report, str) or report not in reports):
                         raise ValueError("Unknown action or report")
                     with report_lock:
                         busy = report in running
@@ -319,6 +322,10 @@ def main() -> None:
         print(json.dumps(check_environment(codex_usage.CODEX_HOME, sources, args.cache_dir)))
         return
     # Reserve stdout for the wire protocol, including any future collector prints.
+    # Redirected Windows pipes can otherwise inherit an ANSI code page.
+    # Do this only in bridge mode, after CLI and status-line dispatch.
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     wire = sys.stdout
     sys.stdout = sys.stderr
     serve(NativeBackend(sources=sources, cache_dir=args.cache_dir), sys.stdin, wire)

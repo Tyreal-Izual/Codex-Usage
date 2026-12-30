@@ -13,6 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import desktop_platform
+
 
 # Source checkouts previously kept the collectors at the repository root.
 # A frozen helper keeps its original module-relative paths.
@@ -125,13 +127,7 @@ def cache_directory() -> Path:
     configured = os.environ.get("CODEX_USAGE_CACHE_DIR")
     if configured:
         return Path(configured).expanduser()
-    if sys.platform == "darwin":
-        base = Path.home() / "Library" / "Caches"
-    elif sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    else:
-        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    return base / "codex-usage"
+    return desktop_platform.cache_root() / "codex-usage"
 
 
 def export_directory() -> Path:
@@ -159,8 +155,7 @@ def ssl_context() -> ssl.SSLContext:
     configured = os.environ.get("SSL_CERT_FILE")
     if configured:
         return ssl.create_default_context(cafile=configured)
-    for bundle in ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt",
-                   "/etc/pki/tls/certs/ca-bundle.crt"):
+    for bundle in desktop_platform.system_ca_bundles():
         if Path(bundle).is_file():
             return ssl.create_default_context(cafile=bundle)
     return ssl.create_default_context()
@@ -197,8 +192,7 @@ def tls_diagnostics(*, probe: bool = False) -> dict[str, Any]:
 
 def find_claude_binary(explicit: Path | None = None) -> Path | None:
     candidates = [explicit, os.environ.get("CLAUDE_BIN"), shutil.which("claude"),
-                  Path.home() / ".local/bin/claude", "/opt/homebrew/bin/claude",
-                  "/usr/local/bin/claude"]
+                  *desktop_platform.claude_locations()]
     for candidate in candidates:
         if candidate:
             path = Path(candidate).expanduser().absolute()

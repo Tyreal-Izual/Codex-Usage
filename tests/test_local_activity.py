@@ -487,7 +487,8 @@ class ActivityTests(unittest.TestCase):
 
     def test_traffic_selection_change_never_reuses_a_disabled_source(self):
         traffic = ProcessTraffic()
-        with patch("time.monotonic", side_effect=[10, 12, 13]), patch("subprocess.run") as run:
+        with (patch("sys.platform", "darwin"), patch("time.monotonic", side_effect=[10, 12, 13]),
+              patch("subprocess.run") as run):
             run.return_value.stdout = ",bytes_in,bytes_out,\nClaude.42,100,0,\n"
             self.assertEqual(traffic.sample({"claude"}), {})
             run.return_value.stdout = ",bytes_in,bytes_out,\nClaude.42,120,0,\n"
@@ -498,7 +499,8 @@ class ActivityTests(unittest.TestCase):
         helper = NativeBackend(sources=frozenset({"codex"}), cache_dir=self.root)
         self.addCleanup(helper.close)
         request = dict(action="report", report="mac-live", codex=True, traffic=True, trafficOnly=True)
-        with patch("time.monotonic", side_effect=[10, 12, 13, 15, 16]), patch("subprocess.run") as run:
+        with (patch("sys.platform", "darwin"), patch("time.monotonic", side_effect=[10, 12, 13, 15, 16]),
+              patch("subprocess.run") as run):
             def sample(n):
                 run.return_value.stdout = f",bytes_in,bytes_out,\nCodex.42,{n},0,\n"
                 return helper.handle(request)["traffic"]

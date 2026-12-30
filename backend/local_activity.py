@@ -1,4 +1,4 @@
-"""Mac activity meter. History reports retain their own accounting rules."""
+"""Desktop activity meter. History reports retain their own accounting rules."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -8,6 +8,7 @@ import math
 import time
 from typing import NamedTuple
 
+import desktop_platform
 from activity_reader import Response, Session, TranscriptReader, completion_timing, zstd
 from local_performance import performance
 from local_prices import BUNDLED, CostParts, price_mode, response_cost
@@ -578,7 +579,6 @@ class ProcessTraffic:
         self.result = None
 
     def sample(self, enabled):
-        import subprocess
         if self.selection != enabled:
             self.selection = frozenset(enabled)
             self.previous.clear()
@@ -587,10 +587,8 @@ class ProcessTraffic:
         now = time.monotonic()
         if now - self.last < 2 and self.last:
             return self.result
-        try:
-            text = subprocess.run(["/usr/bin/nettop", "-P", "-n", "-x", "-L", "1", "-J", "bytes_in,bytes_out"],
-                                  capture_output=True, timeout=1.5, check=True, text=True, errors="replace").stdout
-        except (OSError, subprocess.SubprocessError):
+        text = desktop_platform.process_traffic()
+        if text is None:
             self.last, self.previous, self.result = now, {}, None
             return None
         return self.update(text, now, enabled)

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import claude_usage
+import desktop_platform
 from claude_host_usage import ClaudeHostUsage
 import codex_usage
 from codex_host_usage import HostUsage
@@ -89,8 +90,7 @@ def collect_report(
         # Only a native manual refresh may start the configured /usage capture.
         warning = None
         if force_refresh:
-            from claude_usage_refresher import refresh_for_dashboard
-            warning = refresh_for_dashboard()
+            warning = desktop_platform.refresh_claude()
         result = claude_usage.collect_usage(top_n=top, days=history_days)
         if warning:
             result["rate_limits"]["manual_refresh_error"] = warning
